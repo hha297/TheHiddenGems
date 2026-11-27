@@ -1,0 +1,12 @@
+-- Development seed data (categories only — no fake production places).
+
+insert into public.categories (slug, name, description) values
+  ('nature', 'Nature', 'Natural landscapes, trails, viewpoints, and outdoor discoveries'),
+  ('food-drink', 'Food & Drink', 'Cafés, restaurants, bakeries, and local food finds'),
+  ('shops', 'Shops', 'Retail stores and local shopping discoveries'),
+  ('services', 'Services', 'Useful local services and workshops'),
+  ('accommodation', 'Accommodation', 'Places to stay recommended by the community'),
+  ('work-study', 'Work & Study', 'Coworking spaces, libraries, and quiet work spots'),
+  ('attractions', 'Attractions', 'Cultural sites, landmarks, and experiences'),
+  ('housing', 'Housing', 'Residential buildings and neighborhoods with community notes')
+on conflict (slug) do nothing;

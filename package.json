@@ -1,0 +1,39 @@
+{
+  "name": "the-hidden-gems",
+  "private": true,
+  "version": "0.0.0",
+  "description": "The Hidden Gems — global place-discovery and community platform",
+  "packageManager": "pnpm@10.14.0",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "dev": "turbo run dev",
+    "dev:web": "turbo run dev --filter=@hiddengems/web",
+    "dev:mobile": "turbo run dev --filter=@hiddengems/mobile",
+    "build": "turbo run build",
+    "build:web": "turbo run build --filter=@hiddengems/web",
+    "lint": "turbo run lint",
+    "typecheck": "turbo run typecheck",
+    "test": "turbo run test",
+    "format": "prettier --write \"**/*.{ts,tsx,js,jsx,json,md,css}\"",
+    "format:check": "prettier --check \"**/*.{ts,tsx,js,jsx,json,md,css}\"",
+    "db:link": "supabase link --project-ref xmpdomdfpxhjvhzvmebo",
+    "db:push": "supabase db push",
+    "db:login": "supabase login",
+    "clean": "turbo run clean && rimraf node_modules"
+  },
+  "devDependencies": {
+    "@hiddengems/config": "workspace:*",
+    "prettier": "^3.5.3",
+    "rimraf": "^6.0.1",
+    "supabase": "^3.4.0",
+    "turbo": "^2.5.4",
+    "typescript": "^5.8.3"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "esbuild"
+    ]
+  }
+}

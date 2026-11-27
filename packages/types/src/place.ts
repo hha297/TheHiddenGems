@@ -1,0 +1,38 @@
+import type { ISODateString, UUID } from './common.js';
+import type { Coordinates } from './geo.js';
+
+export type PlaceStatus = 'draft' | 'published' | 'archived' | 'hidden';
+export type ModerationStatus = 'pending' | 'approved' | 'flagged' | 'rejected';
+
+export type Place = {
+  id: UUID;
+  slug: string;
+  name: string;
+  description: string | null;
+  coordinates: Coordinates;
+  addressLine: string | null;
+  locality: string | null;
+  region: string | null;
+  countryCode: string | null;
+  status: PlaceStatus;
+  moderationStatus: ModerationStatus;
+  createdBy: UUID;
+  createdAt: ISODateString;
+  updatedAt: ISODateString;
+};
+
+export type PlaceSummary = Pick<
+  Place,
+  'id' | 'slug' | 'name' | 'coordinates' | 'locality' | 'countryCode' | 'status'
+> & {
+  primaryCategorySlug: string | null;
+  coverMediaUrl: string | null;
+};
+
+export type Category = {
+  id: UUID;
+  slug: string;
+  name: string;
+  description: string | null;
+  parentId: UUID | null;
+};

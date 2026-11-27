@@ -1,0 +1,41 @@
+{
+  "name": "@hiddengems/web",
+  "version": "0.0.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev --turbopack --port 3000",
+    "build": "next build",
+    "start": "next start",
+    "lint": "eslint .",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run --passWithNoTests",
+    "clean": "rimraf .next .turbo"
+  },
+  "dependencies": {
+    "@hiddengems/api": "workspace:*",
+    "@hiddengems/core": "workspace:*",
+    "@hiddengems/design-tokens": "workspace:*",
+    "@hiddengems/schemas": "workspace:*",
+    "@hiddengems/types": "workspace:*",
+    "@supabase/ssr": "^0.12.7",
+    "@supabase/supabase-js": "^2.50.0",
+    "mapbox-gl": "^3.12.0",
+    "next": "^15.3.3",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "zod": "^3.25.51"
+  },
+  "devDependencies": {
+    "@hiddengems/config": "workspace:*",
+    "@tailwindcss/postcss": "^4.1.8",
+    "@types/mapbox-gl": "^3.4.1",
+    "@types/node": "^22.15.29",
+    "@types/react": "^19.1.6",
+    "@types/react-dom": "^19.1.5",
+    "eslint": "^9.28.0",
+    "rimraf": "^6.0.1",
+    "tailwindcss": "^4.1.8",
+    "typescript": "^5.8.3",
+    "vitest": "^3.2.1"
+  }
+}

@@ -1,0 +1,12 @@
+node_modules
+.turbo
+.next
+dist
+build
+coverage
+pnpm-lock.yaml
+apps/mobile/.expo
+apps/mobile/android
+apps/mobile/ios
+supabase/.temp
+*.min.js
