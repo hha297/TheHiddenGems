@@ -1,0 +1,85 @@
+import type { Resource } from 'i18next';
+import type { AppLocale } from './locales.js';
+
+import enCommon from './locales/en/common.json' with { type: 'json' };
+import enNavigation from './locales/en/navigation.json' with { type: 'json' };
+import enMap from './locales/en/map.json' with { type: 'json' };
+import enPlaces from './locales/en/places.json' with { type: 'json' };
+import enForms from './locales/en/forms.json' with { type: 'json' };
+import enCategories from './locales/en/categories.json' with { type: 'json' };
+import enAuth from './locales/en/auth.json' with { type: 'json' };
+
+import fiCommon from './locales/fi/common.json' with { type: 'json' };
+import fiNavigation from './locales/fi/navigation.json' with { type: 'json' };
+import fiMap from './locales/fi/map.json' with { type: 'json' };
+import fiPlaces from './locales/fi/places.json' with { type: 'json' };
+import fiForms from './locales/fi/forms.json' with { type: 'json' };
+import fiCategories from './locales/fi/categories.json' with { type: 'json' };
+import fiAuth from './locales/fi/auth.json' with { type: 'json' };
+
+import svCommon from './locales/sv/common.json' with { type: 'json' };
+import svNavigation from './locales/sv/navigation.json' with { type: 'json' };
+import svMap from './locales/sv/map.json' with { type: 'json' };
+import svPlaces from './locales/sv/places.json' with { type: 'json' };
+import svForms from './locales/sv/forms.json' with { type: 'json' };
+import svCategories from './locales/sv/categories.json' with { type: 'json' };
+import svAuth from './locales/sv/auth.json' with { type: 'json' };
+
+import viCommon from './locales/vi/common.json' with { type: 'json' };
+import viNavigation from './locales/vi/navigation.json' with { type: 'json' };
+import viMap from './locales/vi/map.json' with { type: 'json' };
+import viPlaces from './locales/vi/places.json' with { type: 'json' };
+import viForms from './locales/vi/forms.json' with { type: 'json' };
+import viCategories from './locales/vi/categories.json' with { type: 'json' };
+import viAuth from './locales/vi/auth.json' with { type: 'json' };
+
+export const NAMESPACES = [
+  'common',
+  'navigation',
+  'map',
+  'places',
+  'forms',
+  'categories',
+  'auth',
+] as const;
+
+export type TranslationNamespace = (typeof NAMESPACES)[number];
+
+export const resources = {
+  en: {
+    common: enCommon,
+    navigation: enNavigation,
+    map: enMap,
+    places: enPlaces,
+    forms: enForms,
+    categories: enCategories,
+    auth: enAuth,
+  },
+  fi: {
+    common: fiCommon,
+    navigation: fiNavigation,
+    map: fiMap,
+    places: fiPlaces,
+    forms: fiForms,
+    categories: fiCategories,
+    auth: fiAuth,
+  },
+  sv: {
+    common: svCommon,
+    navigation: svNavigation,
+    map: svMap,
+    places: svPlaces,
+    forms: svForms,
+    categories: svCategories,
+    auth: svAuth,
+  },
+  vi: {
+    common: viCommon,
+    navigation: viNavigation,
+    map: viMap,
+    places: viPlaces,
+    forms: viForms,
+    categories: viCategories,
+    auth: viAuth,
+  },
+} as const satisfies Record<AppLocale, Resource>;

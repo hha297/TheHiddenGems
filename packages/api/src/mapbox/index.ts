@@ -2,6 +2,7 @@ export {
   boundsFromCamera,
   createMapProviderConfig,
   DEFAULT_MAPBOX_STYLES,
+  WORLD_CAMERA,
   type MapCameraState,
   type MapProviderConfig,
   type MapProviderEvents,
@@ -13,4 +14,5 @@ export {
   suggestPlaces,
   type MapboxSearchClientConfig,
   type MapboxSearchSuggestion,
+  type ReverseGeocodeResult,
 } from './search.js';

@@ -36,6 +36,8 @@ export const baseConfig = [
       '**/.turbo/**',
       '**/.expo/**',
       '**/coverage/**',
+      '**/public/mapbox-gl-csp-worker.js',
+      '**/next-env.d.ts',
     ],
   },
 ];

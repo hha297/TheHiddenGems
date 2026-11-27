@@ -1,0 +1,19 @@
+{
+  "searchPlaceholder": "Tìm địa điểm, thành phố, quốc gia…",
+  "addPlace": "Thêm địa điểm",
+  "moreFilters": "Bộ lọc khác",
+  "moreCategories": "Thêm danh mục",
+  "advancedFilters": "Bộ lọc nâng cao",
+  "filters": "Bộ lọc",
+  "applyFilters": "Áp dụng",
+  "allPlaces": "Tất cả địa điểm",
+  "filterHasLocality": "Có thành phố / địa phương",
+  "filterCountry": "Quốc gia trong vùng xem",
+  "filterNoCountries": "Chưa có dữ liệu quốc gia trong vùng bản đồ hiện tại.",
+  "activeFilters": "{{count}} đang bật",
+  "accountMenu": "Menu tài khoản",
+  "openFilters": "Mở bộ lọc",
+  "introTitle": "Khám phá những nơi đáng biết đến",
+  "introBody": "Bản đồ cộng đồng từ trải nghiệm thật — thiên nhiên, địa điểm địa phương, tìm kiếm hữu ích và những góc khuất đáng nhớ.",
+  "dismissIntro": "Đã hiểu"
+}

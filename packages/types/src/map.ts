@@ -1,11 +1,7 @@
 import type { Coordinates, GeoBounds } from './geo.js';
 
-export type MapStyleId =
-  | 'standard'
-  | 'satellite'
-  | 'satellite-streets'
-  | 'outdoors'
-  | '3d';
+/** Product map styles — provider URIs live in @hiddengems/api map provider. */
+export type MapStyleId = 'standard' | 'satellite' | 'outdoors' | 'light' | 'dark';
 
 export type MapViewport = {
   center: Coordinates;
@@ -20,4 +16,14 @@ export type MapMarker = {
   coordinates: Coordinates;
   selected?: boolean;
   label?: string;
+  categorySlug?: string | null;
+};
+
+export type TemporaryMapPin = {
+  coordinates: Coordinates;
+  featureName?: string | null;
+  address?: string | null;
+  locality?: string | null;
+  region?: string | null;
+  countryCode?: string | null;
 };

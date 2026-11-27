@@ -24,23 +24,24 @@ export async function suggestPlaces(params: {
   query: string;
   proximity?: Coordinates;
   bbox?: GeoBounds;
+  language?: string;
   limit?: number;
   signal?: AbortSignal;
 }): Promise<MapboxSearchSuggestion[]> {
-  const { config, query, proximity, bbox, limit = 5, signal } = params;
+  const { config, query, proximity, bbox, language, limit = 5, signal } = params;
   if (!query.trim()) return [];
 
-  const baseUrl = config.baseUrl ?? 'https://api.mapbox.com/search/searchbox/v1/suggest';
-  const url = new URL(baseUrl);
-  url.searchParams.set('q', query);
+  // Geocoding API returns coordinates directly — preferred for map camera moves.
+  const url = new URL(
+    `https://api.mapbox.com/geocoding/v5/mapbox.places/${encodeURIComponent(query)}.json`,
+  );
   url.searchParams.set('access_token', config.accessToken);
   url.searchParams.set('limit', String(limit));
-  url.searchParams.set('session_token', crypto.randomUUID());
-
+  url.searchParams.set('autocomplete', 'true');
+  if (language) url.searchParams.set('language', language);
   if (proximity) {
     url.searchParams.set('proximity', `${proximity.longitude},${proximity.latitude}`);
   }
-
   if (bbox) {
     url.searchParams.set(
       'bbox',
@@ -59,34 +60,48 @@ export async function suggestPlaces(params: {
   }
 
   const payload = (await response.json()) as {
-    suggestions?: Array<{
-      mapbox_id: string;
-      name: string;
-      full_address?: string;
-      feature_type?: string;
+    features?: Array<{
+      id?: string;
+      text?: string;
+      place_name?: string;
+      center?: [number, number];
+      place_type?: string[];
     }>;
   };
 
-  return (payload.suggestions ?? []).map((item) => ({
-    mapboxId: item.mapbox_id,
-    name: item.name,
-    fullAddress: item.full_address ?? null,
-    coordinates: null,
-    featureType: item.feature_type ?? null,
+  return (payload.features ?? []).map((item) => ({
+    mapboxId: item.id ?? item.place_name ?? crypto.randomUUID(),
+    name: item.text ?? item.place_name ?? 'Result',
+    fullAddress: item.place_name ?? null,
+    coordinates: item.center
+      ? { longitude: item.center[0], latitude: item.center[1] }
+      : null,
+    featureType: item.place_type?.[0] ?? null,
   }));
 }
+
+export type ReverseGeocodeResult = {
+  placeName: string | null;
+  fullAddress: string | null;
+  locality: string | null;
+  region: string | null;
+  countryCode: string | null;
+};
 
 export async function reverseGeocode(params: {
   config: MapboxSearchClientConfig;
   coordinates: Coordinates;
+  language?: string;
   signal?: AbortSignal;
-}): Promise<{ placeName: string | null; fullAddress: string | null }> {
-  const { config, coordinates, signal } = params;
+}): Promise<ReverseGeocodeResult> {
+  const { config, coordinates, language, signal } = params;
   const url = new URL(
     `https://api.mapbox.com/geocoding/v5/mapbox.places/${coordinates.longitude},${coordinates.latitude}.json`,
   );
   url.searchParams.set('access_token', config.accessToken);
   url.searchParams.set('limit', '1');
+  url.searchParams.set('types', 'address,poi,place,locality,neighborhood,region,country');
+  if (language) url.searchParams.set('language', language);
 
   const response = await fetch(url, { signal });
   if (!response.ok) {
@@ -94,12 +109,35 @@ export async function reverseGeocode(params: {
   }
 
   const payload = (await response.json()) as {
-    features?: Array<{ place_name?: string; text?: string }>;
+    features?: Array<{
+      place_name?: string;
+      text?: string;
+      context?: Array<{ id?: string; text?: string; short_code?: string }>;
+      place_type?: string[];
+      properties?: { short_code?: string };
+    }>;
   };
 
   const feature = payload.features?.[0];
+  const context = feature?.context ?? [];
+  const findContext = (prefix: string) =>
+    context.find((item) => typeof item.id === 'string' && item.id.startsWith(prefix));
+
+  const placeCtx = findContext('place.');
+  const localityCtx = findContext('locality.') ?? findContext('neighborhood.');
+  const regionCtx = findContext('region.');
+  const countryCtx = findContext('country.');
+
+  const countryCode =
+    countryCtx?.short_code?.toUpperCase() ??
+    feature?.properties?.short_code?.toUpperCase() ??
+    null;
+
   return {
     placeName: feature?.text ?? null,
     fullAddress: feature?.place_name ?? null,
+    locality: localityCtx?.text ?? placeCtx?.text ?? null,
+    region: regionCtx?.text ?? null,
+    countryCode: countryCode ? countryCode.slice(-2) : null,
   };
 }

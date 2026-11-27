@@ -1,0 +1,19 @@
+{
+  "searchPlaceholder": "Sök platser, städer, länder…",
+  "addPlace": "Lägg till plats",
+  "moreFilters": "Fler filter",
+  "moreCategories": "Fler kategorier",
+  "advancedFilters": "Avancerade filter",
+  "filters": "Filter",
+  "applyFilters": "Tillämpa",
+  "allPlaces": "Alla platser",
+  "filterHasLocality": "Har stad / ort",
+  "filterCountry": "Land i vyn",
+  "filterNoCountries": "Ingen landdata i den aktuella kartvyn ännu.",
+  "activeFilters": "{{count}} aktiva",
+  "accountMenu": "Kontomeny",
+  "openFilters": "Öppna filter",
+  "introTitle": "Upptäck platser värda att känna till",
+  "introBody": "En communitykarta av verkliga upplevelser — natur, lokala favoriter, användbara fynd och förbisedda hörn.",
+  "dismissIntro": "Jag förstår"
+}

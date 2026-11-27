@@ -1,0 +1,104 @@
+'use client';
+
+import * as React from 'react';
+import * as SelectPrimitive from '@radix-ui/react-select';
+import { Check, ChevronDown } from 'lucide-react';
+import { cn } from '@/lib/utils';
+
+export type SelectOption = {
+  value: string;
+  label: string;
+};
+
+type SelectProps = {
+  value: string;
+  onValueChange: (value: string) => void;
+  options: SelectOption[];
+  placeholder?: string;
+  disabled?: boolean;
+  className?: string;
+  triggerClassName?: string;
+  id?: string;
+  name?: string;
+  'aria-label'?: string;
+  'aria-invalid'?: boolean;
+};
+
+/**
+ * Styled select — replaces native `<select>` so menus match the design system.
+ */
+export function Select({
+  value,
+  onValueChange,
+  options,
+  placeholder,
+  disabled,
+  className,
+  triggerClassName,
+  id,
+  name,
+  'aria-label': ariaLabel,
+  'aria-invalid': ariaInvalid,
+}: SelectProps) {
+  return (
+    <SelectPrimitive.Root
+      value={value || undefined}
+      onValueChange={onValueChange}
+      disabled={disabled}
+      name={name}
+    >
+      <SelectPrimitive.Trigger
+        id={id}
+        aria-label={ariaLabel}
+        aria-invalid={ariaInvalid}
+        className={cn(
+          'inline-flex h-11 w-full cursor-pointer items-center justify-between gap-2 rounded-[var(--radius-sm)] border border-[var(--color-border)] bg-[var(--color-surface)] px-3 text-left text-sm text-[var(--color-ink)] transition',
+          'hover:border-[var(--color-border-strong)]',
+          'focus:border-[var(--color-primary)] focus:shadow-[var(--focus-ring)] focus:outline-none',
+          'data-[placeholder]:text-[var(--color-muted)]',
+          'disabled:cursor-not-allowed disabled:opacity-50',
+          'aria-[invalid=true]:border-[var(--color-danger)]',
+          triggerClassName,
+          className,
+        )}
+      >
+        <SelectPrimitive.Value placeholder={placeholder} />
+        <SelectPrimitive.Icon asChild>
+          <ChevronDown className="h-4 w-4 shrink-0 text-[var(--color-muted)]" aria-hidden />
+        </SelectPrimitive.Icon>
+      </SelectPrimitive.Trigger>
+
+      <SelectPrimitive.Portal>
+        <SelectPrimitive.Content
+          position="popper"
+          sideOffset={6}
+          className={cn(
+            'z-[80] max-h-[min(18rem,var(--radix-select-content-available-height))] w-[var(--radix-select-trigger-width)] overflow-hidden',
+            'rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface)] p-1.5 shadow-[var(--shadow-medium)]',
+          )}
+        >
+          <SelectPrimitive.Viewport className="flex flex-col gap-0.5">
+            {options.map((option) => (
+              <SelectPrimitive.Item
+                key={option.value}
+                value={option.value}
+                className={cn(
+                  'relative flex cursor-pointer items-center gap-2 rounded-[var(--radius-sm)] py-2.5 pr-3 pl-8 text-sm text-[var(--color-ink)] outline-none select-none',
+                  'data-[highlighted]:bg-[var(--color-surface-soft)] data-[highlighted]:text-[var(--color-primary)]',
+                  'data-[state=checked]:bg-[var(--color-primary-soft)] data-[state=checked]:font-medium data-[state=checked]:text-[var(--color-primary)]',
+                )}
+              >
+                <span className="absolute top-1/2 left-2.5 flex h-4 w-4 -translate-y-1/2 items-center justify-center">
+                  <SelectPrimitive.ItemIndicator>
+                    <Check className="h-3.5 w-3.5" strokeWidth={2.5} aria-hidden />
+                  </SelectPrimitive.ItemIndicator>
+                </span>
+                <SelectPrimitive.ItemText>{option.label}</SelectPrimitive.ItemText>
+              </SelectPrimitive.Item>
+            ))}
+          </SelectPrimitive.Viewport>
+        </SelectPrimitive.Content>
+      </SelectPrimitive.Portal>
+    </SelectPrimitive.Root>
+  );
+}

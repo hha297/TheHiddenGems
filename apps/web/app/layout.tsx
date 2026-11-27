@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import { Manrope, DM_Serif_Display } from 'next/font/google';
+import { AppProviders } from '@/components/providers/AppProviders';
 import './globals.css';
 
 const manrope = Manrope({
@@ -30,8 +31,10 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className={`${manrope.variable} ${dmSerif.variable}`}>
-      <body className="min-h-screen font-sans antialiased">{children}</body>
+    <html lang="en" className={`${manrope.variable} ${dmSerif.variable}`} suppressHydrationWarning>
+      <body className="min-h-screen font-sans antialiased">
+        <AppProviders>{children}</AppProviders>
+      </body>
     </html>
   );
 }

@@ -1,0 +1,29 @@
+{
+  "loading": "Loading map…",
+  "layers": "Map style",
+  "locateMe": "My location",
+  "zoomIn": "Zoom in",
+  "zoomOut": "Zoom out",
+  "resetNorth": "Reset north",
+  "styles": {
+    "standard": "Standard",
+    "satellite": "Satellite",
+    "outdoors": "Outdoors",
+    "light": "Light",
+    "dark": "Dark"
+  },
+  "styleDescriptions": {
+    "standard": "Streets, labels, and geographic context",
+    "satellite": "3D satellite imagery of the real world",
+    "outdoors": "Terrain and outdoor features",
+    "light": "Minimal light cartography",
+    "dark": "Dark cartography"
+  },
+  "locationDenied": "Location permission was denied",
+  "locationDeniedHelp": "Enable location access for this site in your browser settings, then try again.",
+  "locationUnsupported": "This browser does not support geolocation",
+  "locationUnavailable": "Your location is currently unavailable",
+  "locationTimeout": "Timed out while finding your location",
+  "locationUnknownError": "Could not get your current location",
+  "geocodeFailed": "Could not resolve an address for this point. You can still name the place."
+}

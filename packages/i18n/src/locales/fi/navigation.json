@@ -1,0 +1,19 @@
+{
+  "searchPlaceholder": "Hae paikkoja, kaupunkeja, maita…",
+  "addPlace": "Lisää paikka",
+  "moreFilters": "Lisää suodattimia",
+  "moreCategories": "Lisää kategorioita",
+  "advancedFilters": "Lisäsuodattimet",
+  "filters": "Suodattimet",
+  "applyFilters": "Käytä",
+  "allPlaces": "Kaikki paikat",
+  "filterHasLocality": "Sisältää kaupungin / paikallisuuden",
+  "filterCountry": "Maa näkymässä",
+  "filterNoCountries": "Nykyisessä karttanäkymässä ei ole vielä maatietoja.",
+  "activeFilters": "{{count}} aktiivista",
+  "accountMenu": "Tilivalikko",
+  "openFilters": "Avaa suodattimet",
+  "introTitle": "Löydä paikkoja, jotka kannattaa tuntea",
+  "introBody": "Yhteisön kartta oikeista kokemuksista — luontoa, paikallisia suosikkeja, hyödyllisiä löytöjä ja unohdettuja kulmia.",
+  "dismissIntro": "Selvä"
+}

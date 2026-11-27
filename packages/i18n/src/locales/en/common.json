@@ -1,0 +1,21 @@
+{
+  "appName": "The Hidden Gems",
+  "loading": "Loading…",
+  "save": "Save",
+  "cancel": "Cancel",
+  "close": "Close",
+  "continue": "Continue",
+  "clearAll": "Clear all",
+  "search": "Search",
+  "more": "More",
+  "themeLight": "Light theme",
+  "themeDark": "Dark theme",
+  "language": "Language",
+  "signIn": "Sign in",
+  "signOut": "Sign out",
+  "profile": "Profile",
+  "savedPlaces": "Saved places",
+  "settings": "Settings",
+  "list": "List",
+  "map": "Map"
+}

@@ -1,0 +1,29 @@
+{
+  "loading": "Đang tải bản đồ…",
+  "layers": "Kiểu bản đồ",
+  "locateMe": "Vị trí của tôi",
+  "zoomIn": "Phóng to",
+  "zoomOut": "Thu nhỏ",
+  "resetNorth": "Về hướng Bắc",
+  "styles": {
+    "standard": "Tiêu chuẩn",
+    "satellite": "Vệ tinh",
+    "outdoors": "Ngoài trời",
+    "light": "Sáng",
+    "dark": "Tối"
+  },
+  "styleDescriptions": {
+    "standard": "Đường phố, nhãn và ngữ cảnh địa lý",
+    "satellite": "Ảnh vệ tinh 3D của thế giới thực",
+    "outdoors": "Địa hình và đặc điểm ngoài trời",
+    "light": "Bản đồ sáng tối giản",
+    "dark": "Bản đồ tối"
+  },
+  "locationDenied": "Quyền vị trí bị từ chối",
+  "locationDeniedHelp": "Bật quyền vị trí cho trang này trong cài đặt trình duyệt, rồi thử lại.",
+  "locationUnsupported": "Trình duyệt này không hỗ trợ định vị",
+  "locationUnavailable": "Không lấy được vị trí hiện tại",
+  "locationTimeout": "Hết thời gian khi tìm vị trí của bạn",
+  "locationUnknownError": "Không thể lấy vị trí hiện tại",
+  "geocodeFailed": "Không tìm được địa chỉ. Bạn vẫn có thể đặt tên cho nơi này."
+}
