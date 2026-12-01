@@ -1,8 +1,10 @@
 {
   "appName": "The Hidden Gems",
+  "copyrightLine": "© {{year}} {{name}}",
   "loading": "Laddar…",
   "save": "Spara",
   "cancel": "Avbryt",
+  "confirm": "Bekräfta",
   "close": "Stäng",
   "continue": "Fortsätt",
   "clearAll": "Rensa allt",
@@ -18,5 +20,12 @@
   "savedPlaces": "Sparade platser",
   "settings": "Inställningar",
   "list": "Lista",
-  "map": "Karta"
+  "map": "Karta",
+  "delete": "Radera",
+  "done": "Klar",
+  "edit": "Redigera",
+  "retry": "Försök igen",
+  "showLess": "Visa mindre",
+  "previous": "Föregående",
+  "next": "Nästa"
 }

@@ -23,6 +23,8 @@ type PlacePreviewCardProps = {
   onClose: () => void;
   onPointerEnter?: () => void;
   onPointerLeave?: () => void;
+  onLikeChange?: (liked: boolean, count: number) => void;
+  onDeleted?: () => void;
 };
 
 function contributorFromPosts(posts: PlacePostPreview[]): {
@@ -36,6 +38,7 @@ function contributorFromPosts(posts: PlacePostPreview[]): {
   return {
     person: {
       id: latest.authorId,
+      username: null,
       displayName: latest.authorName,
       avatarUrl: latest.authorAvatarUrl,
     },
@@ -53,6 +56,8 @@ export function PlacePreviewCard({
   onClose,
   onPointerEnter,
   onPointerLeave,
+  onLikeChange,
+  onDeleted,
 }: PlacePreviewCardProps) {
   const { t } = useTranslation(['places', 'categories', 'common']);
   const category = place.primaryCategorySlug
@@ -85,6 +90,7 @@ export function PlacePreviewCard({
         <PlaceCard
           variant="map"
           linkToDetail={false}
+          isOwner={Boolean(details?.isOwner)}
           className="shadow-none ring-0 hover:translate-y-0 hover:shadow-none hover:ring-0"
           place={{
             id: place.id,
@@ -94,7 +100,11 @@ export function PlacePreviewCard({
             countryCode: place.countryCode,
             primaryCategorySlug: place.primaryCategorySlug,
             coverMediaUrl: coverUrl,
+            likeCount: details?.likeCount ?? 0,
+            likedByMe: details?.likedByMe ?? false,
           }}
+          onLikeChange={onLikeChange}
+          onDeleted={onDeleted}
           footer={
             <div className="space-y-3 border-t border-[var(--color-border)]/70 pt-3">
               {!detailsLoading && (details?.createdBy || details?.updatedBy || lastContributedBy) ? (
@@ -123,7 +133,10 @@ export function PlacePreviewCard({
                 </div>
 
                 {postsLoading ? (
-                  <p className="text-sm text-[var(--color-muted)]">{t('common:loading')}</p>
+                  <div className="space-y-1.5" aria-busy aria-label={t('common:loading')}>
+                    <div className="h-12 animate-pulse rounded-[var(--radius-md)] bg-[var(--color-canvas)]" />
+                    <div className="h-12 animate-pulse rounded-[var(--radius-md)] bg-[var(--color-canvas)] opacity-70" />
+                  </div>
                 ) : posts.length === 0 ? (
                   <p className="rounded-[var(--radius-md)] border border-dashed border-[var(--color-border)] px-2.5 py-2.5 text-sm leading-snug text-[var(--color-muted)]">
                     {t('places:noNotesYet')}

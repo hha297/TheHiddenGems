@@ -3,13 +3,57 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import * as Popover from '@radix-ui/react-popover';
-import { Globe2, Layers, LocateFixed, Map as MapIcon, Minus, Navigation2, Plus } from 'lucide-react';
+import {
+  Globe2,
+  Layers,
+  LocateFixed,
+  Map as MapIcon,
+  Minus,
+  Moon,
+  Mountain,
+  Navigation2,
+  Plus,
+  Satellite,
+  Sun,
+  type LucideIcon,
+} from 'lucide-react';
 import { DEFAULT_MAPBOX_STYLES } from '@hiddengems/api/mapbox';
 import type { MapStyleId } from '@hiddengems/types';
 import type { MapProjectionMode } from '@/components/maps/DiscoveryMap';
 import { ViewModeToggle } from '@/components/maps/ViewModeToggle';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
+
+const STYLE_PREVIEWS: Record<
+  MapStyleId,
+  { icon: LucideIcon; tileClass: string; iconClass: string }
+> = {
+  standard: {
+    icon: MapIcon,
+    tileClass: 'bg-[linear-gradient(145deg,#d7e6d4_0%,#9fbf9a_48%,#6f8f7a_100%)]',
+    iconClass: 'text-[#1f3b2d]',
+  },
+  satellite: {
+    icon: Satellite,
+    tileClass: 'bg-[linear-gradient(145deg,#1b2a38_0%,#3d5a40_42%,#8a7a4a_100%)]',
+    iconClass: 'text-white',
+  },
+  outdoors: {
+    icon: Mountain,
+    tileClass: 'bg-[linear-gradient(145deg,#cfe8c4_0%,#7fae6e_45%,#4f7a4a_100%)]',
+    iconClass: 'text-[#243d24]',
+  },
+  light: {
+    icon: Sun,
+    tileClass: 'bg-[linear-gradient(145deg,#f7f4ef_0%,#e7e2d8_55%,#d5d0c6_100%)]',
+    iconClass: 'text-[#5c574e]',
+  },
+  dark: {
+    icon: Moon,
+    tileClass: 'bg-[linear-gradient(145deg,#2a2e33_0%,#1a1d21_55%,#0f1114_100%)]',
+    iconClass: 'text-[#d7dde5]',
+  },
+};
 
 type MapControlsProps = {
   styleId: MapStyleId;
@@ -77,10 +121,12 @@ export function MapControls({
       </Button>
 
       <Button
+        type="button"
         variant="secondary"
         size="icon"
         className="pointer-events-auto cursor-pointer border border-[var(--color-border)] bg-[var(--color-surface)] shadow-[var(--shadow-medium)]"
         aria-label={t('resetNorth')}
+        title={t('resetNorth')}
         onClick={onResetNorth}
       >
         <Navigation2 className="h-4 w-4" />
@@ -118,7 +164,7 @@ export function MapControls({
             side="left"
             align="start"
             sideOffset={10}
-            className="z-[60] w-64 rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface)] p-2 shadow-[var(--shadow-medium)]"
+            className="z-[60] w-[17.5rem] rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface)] p-2 shadow-[var(--shadow-medium)]"
           >
             <p className="px-2 pt-1 pb-2 text-xs font-semibold tracking-wide text-[var(--color-muted)] uppercase">
               {t('layers')}
@@ -126,6 +172,8 @@ export function MapControls({
             <div className="flex flex-col gap-1">
               {(Object.keys(DEFAULT_MAPBOX_STYLES) as MapStyleId[]).map((id) => {
                 const style = DEFAULT_MAPBOX_STYLES[id];
+                const preview = STYLE_PREVIEWS[id];
+                const PreviewIcon = preview.icon;
                 const active = id === styleId;
                 return (
                   <button
@@ -136,14 +184,34 @@ export function MapControls({
                       setOpen(false);
                     }}
                     className={cn(
-                      'cursor-pointer rounded-[var(--radius-sm)] px-3 py-2 text-left transition',
+                      'flex cursor-pointer items-center gap-3 rounded-[var(--radius-sm)] px-2 py-2 text-left transition',
                       active
                         ? 'bg-[var(--color-primary-soft)] text-[var(--color-primary)]'
                         : 'hover:bg-[var(--color-surface-soft)]',
                     )}
                   >
-                    <div className="text-sm font-semibold">{t(style.labelKey)}</div>
-                    <div className="text-xs text-[var(--color-muted)]">{t(style.descriptionKey)}</div>
+                    <span
+                      className={cn(
+                        'inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-[0.75rem] p-[2px] shadow-[var(--shadow-low)]',
+                        active ? 'bg-[var(--color-primary)]' : 'bg-black/15',
+                      )}
+                      aria-hidden
+                    >
+                      <span
+                        className={cn(
+                          'inline-flex h-full w-full items-center justify-center rounded-[0.6rem]',
+                          preview.tileClass,
+                        )}
+                      >
+                        <PreviewIcon className={cn('h-5 w-5', preview.iconClass)} strokeWidth={2.1} />
+                      </span>
+                    </span>
+                    <span className="min-w-0">
+                      <span className="block text-sm font-semibold">{t(style.labelKey)}</span>
+                      <span className="mt-0.5 block text-xs leading-snug text-[var(--color-muted)]">
+                        {t(style.descriptionKey)}
+                      </span>
+                    </span>
                   </button>
                 );
               })}

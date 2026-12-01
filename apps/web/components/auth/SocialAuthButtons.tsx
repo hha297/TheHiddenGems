@@ -5,17 +5,30 @@ import { useTranslation } from 'react-i18next';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { cn } from '@/lib/utils';
 
+type SocialProvider = 'google' | 'github';
+
 type SocialAuthButtonsProps = {
   nextPath?: string | null;
   onError?: (message: string) => void;
+  /** Limit which OAuth buttons render. Default: both. */
+  providers?: SocialProvider[];
+  /** Use primary CTA styling (provider-specific duplicate recovery). */
+  emphasis?: boolean;
 };
 
-export function SocialAuthButtons({ nextPath, onError }: SocialAuthButtonsProps) {
+export function SocialAuthButtons({
+  nextPath,
+  onError,
+  providers = ['google', 'github'],
+  emphasis = false,
+}: SocialAuthButtonsProps) {
   const { t } = useTranslation('auth');
   const { signInWithOAuth } = useAuth();
-  const [pending, setPending] = useState<'google' | 'github' | null>(null);
+  const [pending, setPending] = useState<SocialProvider | null>(null);
+  const showGoogle = providers.includes('google');
+  const showGitHub = providers.includes('github');
 
-  async function start(provider: 'google' | 'github') {
+  async function start(provider: SocialProvider) {
     if (pending) return;
     setPending(provider);
     const result = await signInWithOAuth(provider, nextPath);
@@ -26,22 +39,30 @@ export function SocialAuthButtons({ nextPath, onError }: SocialAuthButtonsProps)
     // On success the browser navigates away to the provider.
   }
 
+  if (!showGoogle && !showGitHub) return null;
+
   return (
     <div className="space-y-2.5">
-      <SocialButton
-        label={t('continueWithGoogle')}
-        pending={pending === 'google'}
-        disabled={pending != null}
-        onClick={() => void start('google')}
-        icon={<GoogleIcon />}
-      />
-      <SocialButton
-        label={t('continueWithGitHub')}
-        pending={pending === 'github'}
-        disabled={pending != null}
-        onClick={() => void start('github')}
-        icon={<GitHubIcon />}
-      />
+      {showGoogle ? (
+        <SocialButton
+          label={t('continueWithGoogle')}
+          pending={pending === 'google'}
+          disabled={pending != null}
+          emphasis={emphasis}
+          onClick={() => void start('google')}
+          icon={<GoogleIcon />}
+        />
+      ) : null}
+      {showGitHub ? (
+        <SocialButton
+          label={t('continueWithGitHub')}
+          pending={pending === 'github'}
+          disabled={pending != null}
+          emphasis={emphasis}
+          onClick={() => void start('github')}
+          icon={<GitHubIcon />}
+        />
+      ) : null}
     </div>
   );
 }
@@ -51,12 +72,14 @@ function SocialButton({
   icon,
   pending,
   disabled,
+  emphasis,
   onClick,
 }: {
   label: string;
   icon: React.ReactNode;
   pending: boolean;
   disabled: boolean;
+  emphasis?: boolean;
   onClick: () => void;
 }) {
   return (
@@ -65,10 +88,12 @@ function SocialButton({
       disabled={disabled}
       onClick={onClick}
       className={cn(
-        'inline-flex h-11 w-full cursor-pointer items-center justify-center gap-2.5 rounded-[var(--radius-sm)] border border-[var(--color-border)] bg-[var(--color-surface)] px-3 text-sm font-semibold text-[var(--color-ink)] transition',
-        'hover:border-[var(--color-border-strong)] hover:bg-[var(--color-surface-soft)]',
+        'inline-flex h-11 w-full cursor-pointer items-center justify-center gap-2.5 rounded-[var(--radius-sm)] px-3 text-sm font-semibold transition',
         'focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]',
         'disabled:cursor-not-allowed disabled:opacity-60',
+        emphasis
+          ? 'bg-[var(--color-primary)] text-[var(--color-on-primary)] hover:opacity-95'
+          : 'border border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-ink)] hover:border-[var(--color-border-strong)] hover:bg-[var(--color-surface-soft)]',
       )}
     >
       {icon}

@@ -25,7 +25,7 @@ export type Place = {
 
 export type PlaceSummary = Pick<
   Place,
-  'id' | 'slug' | 'name' | 'coordinates' | 'locality' | 'countryCode' | 'status'
+  'id' | 'slug' | 'name' | 'coordinates' | 'locality' | 'region' | 'countryCode' | 'status'
 > & {
   primaryCategorySlug: string | null;
   coverMediaUrl: string | null;

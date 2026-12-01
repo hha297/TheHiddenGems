@@ -8,6 +8,7 @@ import enPlaces from './locales/en/places.json' with { type: 'json' };
 import enForms from './locales/en/forms.json' with { type: 'json' };
 import enCategories from './locales/en/categories.json' with { type: 'json' };
 import enAuth from './locales/en/auth.json' with { type: 'json' };
+import enSocial from './locales/en/social.json' with { type: 'json' };
 
 import fiCommon from './locales/fi/common.json' with { type: 'json' };
 import fiNavigation from './locales/fi/navigation.json' with { type: 'json' };
@@ -16,6 +17,7 @@ import fiPlaces from './locales/fi/places.json' with { type: 'json' };
 import fiForms from './locales/fi/forms.json' with { type: 'json' };
 import fiCategories from './locales/fi/categories.json' with { type: 'json' };
 import fiAuth from './locales/fi/auth.json' with { type: 'json' };
+import fiSocial from './locales/fi/social.json' with { type: 'json' };
 
 import svCommon from './locales/sv/common.json' with { type: 'json' };
 import svNavigation from './locales/sv/navigation.json' with { type: 'json' };
@@ -24,6 +26,7 @@ import svPlaces from './locales/sv/places.json' with { type: 'json' };
 import svForms from './locales/sv/forms.json' with { type: 'json' };
 import svCategories from './locales/sv/categories.json' with { type: 'json' };
 import svAuth from './locales/sv/auth.json' with { type: 'json' };
+import svSocial from './locales/sv/social.json' with { type: 'json' };
 
 import viCommon from './locales/vi/common.json' with { type: 'json' };
 import viNavigation from './locales/vi/navigation.json' with { type: 'json' };
@@ -32,6 +35,7 @@ import viPlaces from './locales/vi/places.json' with { type: 'json' };
 import viForms from './locales/vi/forms.json' with { type: 'json' };
 import viCategories from './locales/vi/categories.json' with { type: 'json' };
 import viAuth from './locales/vi/auth.json' with { type: 'json' };
+import viSocial from './locales/vi/social.json' with { type: 'json' };
 
 export const NAMESPACES = [
   'common',
@@ -41,6 +45,7 @@ export const NAMESPACES = [
   'forms',
   'categories',
   'auth',
+  'social',
 ] as const;
 
 export type TranslationNamespace = (typeof NAMESPACES)[number];
@@ -54,6 +59,7 @@ export const resources = {
     forms: enForms,
     categories: enCategories,
     auth: enAuth,
+    social: enSocial,
   },
   fi: {
     common: fiCommon,
@@ -63,6 +69,7 @@ export const resources = {
     forms: fiForms,
     categories: fiCategories,
     auth: fiAuth,
+    social: fiSocial,
   },
   sv: {
     common: svCommon,
@@ -72,6 +79,7 @@ export const resources = {
     forms: svForms,
     categories: svCategories,
     auth: svAuth,
+    social: svSocial,
   },
   vi: {
     common: viCommon,
@@ -81,5 +89,6 @@ export const resources = {
     forms: viForms,
     categories: viCategories,
     auth: viAuth,
+    social: viSocial,
   },
 } as const satisfies Record<AppLocale, Resource>;

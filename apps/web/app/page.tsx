@@ -1,3 +1,4 @@
+import { Suspense } from 'react';
 import { DiscoveryShell } from '@/components/discovery/DiscoveryShell';
 
 export default function HomePage() {
@@ -21,5 +22,15 @@ export default function HomePage() {
     );
   }
 
-  return <DiscoveryShell mapboxToken={token} />;
+  return (
+    <Suspense
+      fallback={
+        <div className="flex min-h-[100dvh] items-center justify-center bg-[var(--color-canvas)] text-sm text-[var(--color-muted)]">
+          Loading…
+        </div>
+      }
+    >
+      <DiscoveryShell mapboxToken={token} />
+    </Suspense>
+  );
 }

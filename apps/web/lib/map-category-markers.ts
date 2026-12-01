@@ -106,6 +106,50 @@ function buildMarkerSvg(color: string, iconName: string, selected = false): stri
 </svg>`;
 }
 
+/** Decoded marker bitmaps — warmed from Place Details before the map mounts. */
+const markerImageCache = new Map<string, Promise<HTMLImageElement>>();
+
+function cachedMarkerImage(
+  id: string,
+  color: string,
+  iconName: string,
+  selected = false,
+): Promise<HTMLImageElement> {
+  const existing = markerImageCache.get(id);
+  if (existing) return existing;
+  const job = loadSvgImage(buildMarkerSvg(color, iconName, selected));
+  markerImageCache.set(id, job);
+  return job;
+}
+
+/**
+ * Warm category marker bitmaps in the browser (no Mapbox instance required).
+ * Call from Place Details so "View on map" can paint the pin immediately.
+ */
+export function prefetchCategoryMarkerImages(categorySlug?: string | null): void {
+  if (typeof window === 'undefined') return;
+
+  void cachedMarkerImage(DEFAULT_MARKER_IMAGE_ID, DEFAULT_CATEGORY_COLOR, 'Home', false);
+  void cachedMarkerImage(
+    `${DEFAULT_MARKER_IMAGE_ID}-selected`,
+    DEFAULT_CATEGORY_COLOR,
+    'Home',
+    true,
+  );
+
+  const category = categorySlug ? getCategoryBySlug(categorySlug) : null;
+  const targets = category ? [category] : PLACE_CATEGORIES;
+  for (const item of targets) {
+    void cachedMarkerImage(categoryMarkerImageId(item.slug), item.color, item.icon, false);
+    void cachedMarkerImage(
+      `${categoryMarkerImageId(item.slug)}-selected`,
+      item.color,
+      item.icon,
+      true,
+    );
+  }
+}
+
 /**
  * Registers category marker images on the Mapbox map (safe to call after style reload).
  */
@@ -115,7 +159,7 @@ export async function ensureCategoryMarkerImages(map: MapboxMap): Promise<void> 
   const add = (id: string, color: string, iconName: string, selected = false) => {
     if (map.hasImage(id)) return;
     jobs.push(
-      loadSvgImage(buildMarkerSvg(color, iconName, selected)).then((image) => {
+      cachedMarkerImage(id, color, iconName, selected).then((image) => {
         if (!map.hasImage(id)) {
           map.addImage(id, image, { pixelRatio: 2 });
         }

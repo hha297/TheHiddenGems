@@ -1,8 +1,9 @@
 'use client';
 
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
-import { useMemo, useState } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
+import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   Bookmark,
@@ -20,31 +21,48 @@ import { AuthRequiredDialog } from '@/components/auth/AuthRequiredDialog';
 import { SiteHeader } from '@/components/layout/SiteHeader';
 import { PlaceAttribution } from '@/components/maps/PlaceAttribution';
 import { PlaceCard } from '@/components/place/PlaceCard';
+import { PlaceEditPanel } from '@/components/place/PlaceEditPanel';
 import { PlaceGallery } from '@/components/place/PlaceGallery';
 import { ReportDialog } from '@/components/place/ReportDialog';
 import { SaveCollectionDialog } from '@/components/place/SaveCollectionDialog';
 import { Button } from '@/components/ui/button';
 import { iconLabelClass, iconLabelStartClass } from '@/components/ui/icon-label';
+import { FollowButton } from '@/components/social/FollowButton';
+import { UserIdentity } from '@/components/social/UserIdentity';
 import { UserAvatar } from '@/components/ui/user-avatar';
+import { isFollowingUser } from '@/lib/social/follows';
 import { persistAuthReturn, useAuth } from '@/components/providers/AuthProvider';
 import { useToast } from '@/components/ui/toast';
 import { buildAuthHref } from '@/lib/auth/redirect';
 import { getCategoryIcon } from '@/lib/category-icons';
 import { formatRelativeTime } from '@/lib/format-relative-time';
+import { prefetchCategoryMarkerImages } from '@/lib/map-category-markers';
+import { buildMapFocusHref, placeDetailToMapSummary } from '@/lib/map-focus';
 import {
   buildExternalMapsUrl,
-  buildMapboxStaticUrl,
   fetchPostComments,
   submitComment,
   submitContribution,
   togglePlaceLike,
   togglePostLike,
-  toggleSavedPlace,
   type PlaceComment,
   type PlaceContribution,
   type PlaceDetailData,
 } from '@/lib/place-detail';
+import { cachePlaceSummaryForMap } from '@/lib/places';
 import { cn } from '@/lib/utils';
+
+const PlaceDetailMap = dynamic(
+  () => import('@/components/maps/PlaceDetailMap').then((mod) => mod.PlaceDetailMap),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="flex aspect-[21/9] min-h-[220px] items-center justify-center rounded-[var(--radius-xl)] bg-[var(--color-surface-soft)] text-sm text-[var(--color-muted)] sm:min-h-[280px]">
+        Loading map…
+      </div>
+    ),
+  },
+);
 
 type PlaceDetailViewProps = {
   initial: PlaceDetailData;
@@ -54,10 +72,12 @@ type PlaceDetailViewProps = {
 export function PlaceDetailView({ initial, mapboxToken }: PlaceDetailViewProps) {
   const { t, i18n } = useTranslation(['places', 'categories', 'common', 'auth']);
   const router = useRouter();
+  const searchParams = useSearchParams();
   const { isAuthenticated, ready: authReady } = useAuth();
   const { pushToast } = useToast();
 
   const [data, setData] = useState(initial);
+  const [editing, setEditing] = useState(false);
   const [authOpen, setAuthOpen] = useState(false);
   const [saveOpen, setSaveOpen] = useState(false);
   const [reportTarget, setReportTarget] = useState<null | {
@@ -65,11 +85,71 @@ export function PlaceDetailView({ initial, mapboxToken }: PlaceDetailViewProps) 
     id: string;
   }>(null);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [creatorFollowing, setCreatorFollowing] = useState(false);
+
+  useEffect(() => {
+    if (searchParams.get('edit') === '1' && data.isOwner) {
+      setEditing(true);
+    }
+  }, [searchParams, data.isOwner]);
+
+  // Warm map focus cache + marker bitmaps while the user is still on details.
+  useEffect(() => {
+    const summary = placeDetailToMapSummary({
+      id: data.id,
+      slug: data.slug,
+      name: data.name,
+      coordinates: data.coordinates,
+      locality: data.locality,
+      region: data.region,
+      countryCode: data.countryCode,
+      status: data.status,
+      primaryCategorySlug: data.primaryCategorySlug,
+      coverMediaUrl: data.media[0]?.url ?? null,
+    });
+    if (summary) {
+      cachePlaceSummaryForMap(summary);
+      router.prefetch(buildMapFocusHref(summary.id));
+    }
+    prefetchCategoryMarkerImages(data.primaryCategorySlug);
+  }, [
+    data.id,
+    data.slug,
+    data.name,
+    data.coordinates,
+    data.locality,
+    data.region,
+    data.countryCode,
+    data.status,
+    data.primaryCategorySlug,
+    data.media,
+    router,
+  ]);
+
+  useEffect(() => {
+    const creatorId = data.createdBy?.id;
+    if (!creatorId || !authReady || !isAuthenticated) {
+      setCreatorFollowing(false);
+      return;
+    }
+    let cancelled = false;
+    void isFollowingUser(creatorId)
+      .then((value) => {
+        if (!cancelled) setCreatorFollowing(value);
+      })
+      .catch(() => {
+        if (!cancelled) setCreatorFollowing(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [data.createdBy?.id, authReady, isAuthenticated]);
   const [composer, setComposer] = useState('');
   const [composerFiles, setComposerFiles] = useState<File[]>([]);
   const [composerPreviews, setComposerPreviews] = useState<string[]>([]);
   const [publishing, setPublishing] = useState(false);
   const [likePulse, setLikePulse] = useState(false);
+  const [likeBusy, setLikeBusy] = useState(false);
   const [openComments, setOpenComments] = useState<Record<string, PlaceComment[] | 'loading'>>(
     {},
   );
@@ -115,9 +195,10 @@ export function PlaceDetailView({ initial, mapboxToken }: PlaceDetailViewProps) 
   }
 
   async function handleLikePlace() {
-    if (!requireAuth()) return;
+    if (!requireAuth() || likeBusy) return;
     const prevLiked = data.likedByMe;
     const prevCount = data.likeCount;
+    setLikeBusy(true);
     setData((d) => ({
       ...d,
       likedByMe: !prevLiked,
@@ -133,23 +214,14 @@ export function PlaceDetailView({ initial, mapboxToken }: PlaceDetailViewProps) 
     } catch {
       setData((d) => ({ ...d, likedByMe: prevLiked, likeCount: prevCount }));
       pushToast({ tone: 'error', title: t('places:actionFailed') });
+    } finally {
+      setLikeBusy(false);
     }
   }
 
-  async function handleSavePlace() {
+  function handleSavePlace() {
     if (!requireAuth()) return;
-    if (data.savedByMe) {
-      setSaveOpen(true);
-      return;
-    }
-    try {
-      const next = await toggleSavedPlace(data.id, false);
-      setData((d) => ({ ...d, savedByMe: next }));
-      pushToast({ tone: 'success', title: t('places:placeSaved') });
-      setSaveOpen(true);
-    } catch {
-      pushToast({ tone: 'error', title: t('places:saveFailed') });
-    }
+    setSaveOpen(true);
   }
 
   async function handleShare() {
@@ -283,10 +355,6 @@ export function PlaceDetailView({ initial, mapboxToken }: PlaceDetailViewProps) 
     }
   }
 
-  const mapHref = data.coordinates
-    ? `/?lat=${data.coordinates.latitude}&lng=${data.coordinates.longitude}&place=${data.slug}`
-    : '/';
-
   return (
     <div className="min-h-screen bg-[var(--color-canvas)]">
       <SiteHeader contextLabel={data.name} />
@@ -301,6 +369,19 @@ export function PlaceDetailView({ initial, mapboxToken }: PlaceDetailViewProps) 
             frameClassName="aspect-[16/10] max-h-[min(62vh,560px)] sm:aspect-[2/1]"
           />
         </section>
+
+        {editing && data.isOwner ? (
+          <div className="mt-6">
+            <PlaceEditPanel
+              place={data}
+              onCancel={() => {
+                setEditing(false);
+                router.replace(`/places/${data.slug}`, { scroll: false });
+              }}
+              onSaved={(next) => setData((prev) => ({ ...prev, ...next }))}
+            />
+          </div>
+        ) : null}
 
         {/* Identity */}
         <section className="mt-7 animate-[place-fade-up_0.45s_ease-out] sm:mt-9">
@@ -350,13 +431,17 @@ export function PlaceDetailView({ initial, mapboxToken }: PlaceDetailViewProps) 
               {menuOpen ? (
                 <div className="absolute top-full right-0 z-20 mt-1 w-44 overflow-hidden rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface)] shadow-[var(--shadow-medium)]">
                   {data.isOwner ? (
-                    <Link
-                      href={`/places/${data.slug}?edit=1`}
-                      className="block px-3 py-2.5 text-sm text-[var(--color-ink)] hover:bg-[var(--color-surface-soft)]"
-                      onClick={() => setMenuOpen(false)}
+                    <button
+                      type="button"
+                      className="block w-full px-3 py-2.5 text-left text-sm text-[var(--color-ink)] hover:bg-[var(--color-surface-soft)]"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        setEditing(true);
+                        router.replace(`/places/${data.slug}?edit=1`, { scroll: false });
+                      }}
                     >
                       {t('places:editPlace')}
-                    </Link>
+                    </button>
                   ) : null}
                   <button
                     type="button"
@@ -378,23 +463,47 @@ export function PlaceDetailView({ initial, mapboxToken }: PlaceDetailViewProps) 
           <div className="mt-6 flex flex-col gap-5 border-y border-[var(--color-border)]/80 py-5 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex min-w-0 flex-wrap items-center gap-x-5 gap-y-3">
               {data.createdBy ? (
-                <div className="flex min-w-0 items-center gap-3">
-                  <UserAvatar
-                    name={data.createdBy.displayName}
-                    imageUrl={data.createdBy.avatarUrl}
-                    size="md"
-                  />
-                  <div className="min-w-0">
-                    <p className="truncate text-sm font-semibold text-[var(--color-ink)]">
-                      {data.createdBy.displayName}
-                    </p>
-                    <p className="text-xs text-[var(--color-muted)]">
-                      {t('places:createdThisPlace')}
-                      {formatRelativeTime(data.createdAt, i18n.language)
-                        ? ` · ${formatRelativeTime(data.createdAt, i18n.language)}`
-                        : ''}
-                    </p>
-                  </div>
+                <div className="flex min-w-0 flex-wrap items-center gap-3">
+                  {data.createdBy.username ? (
+                    <UserIdentity
+                      username={data.createdBy.username}
+                      displayName={data.createdBy.displayName}
+                      avatarUrl={data.createdBy.avatarUrl}
+                      subtitle={`${t('places:createdThisPlace')}${
+                        formatRelativeTime(data.createdAt, i18n.language)
+                          ? ` · ${formatRelativeTime(data.createdAt, i18n.language)}`
+                          : ''
+                      }`}
+                      size="md"
+                    />
+                  ) : (
+                    <div className="flex min-w-0 items-center gap-3">
+                      <UserAvatar
+                        name={data.createdBy.displayName}
+                        imageUrl={data.createdBy.avatarUrl}
+                        size="md"
+                      />
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-semibold text-[var(--color-ink)]">
+                          {data.createdBy.displayName}
+                        </p>
+                        <p className="text-xs text-[var(--color-muted)]">
+                          {t('places:createdThisPlace')}
+                          {formatRelativeTime(data.createdAt, i18n.language)
+                            ? ` · ${formatRelativeTime(data.createdAt, i18n.language)}`
+                            : ''}
+                        </p>
+                      </div>
+                    </div>
+                  )}
+                  {data.createdBy.username ? (
+                    <FollowButton
+                      userId={data.createdBy.id}
+                      initialFollowing={creatorFollowing}
+                      compact
+                      onChange={setCreatorFollowing}
+                    />
+                  ) : null}
                 </div>
               ) : null}
 
@@ -444,29 +553,24 @@ export function PlaceDetailView({ initial, mapboxToken }: PlaceDetailViewProps) 
               <Button
                 variant={data.likedByMe ? 'primary' : 'outline'}
                 size="sm"
-                className={cn('h-10 gap-2 px-4', likePulse && 'animate-[place-like_0.32s_ease-out]')}
+                className={cn('h-10 px-4', likePulse && 'animate-[place-like_0.32s_ease-out]')}
                 onClick={() => void handleLikePlace()}
               >
-                <Heart className={cn('h-4 w-4', data.likedByMe && 'fill-current')} />
-                {data.likeCount > 0 ? data.likeCount : t('places:like')}
+                <Heart className={cn(data.likedByMe && 'fill-current')} />
+                <span>{data.likeCount > 0 ? data.likeCount : t('places:like')}</span>
               </Button>
               <Button
                 variant={data.savedByMe ? 'primary' : 'outline'}
                 size="sm"
-                className="h-10 gap-2 px-4"
-                onClick={() => void handleSavePlace()}
+                className="h-10 px-4"
+                onClick={() => handleSavePlace()}
               >
-                <Bookmark className={cn('h-4 w-4', data.savedByMe && 'fill-current')} />
-                {data.savedByMe ? t('places:saved') : t('places:save')}
+                <Bookmark className={cn(data.savedByMe && 'fill-current')} />
+                <span>{data.savedByMe ? t('places:saved') : t('places:save')}</span>
               </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                className="h-10 gap-2 px-4"
-                onClick={() => void handleShare()}
-              >
-                <Share2 className="h-4 w-4" />
-                {t('places:share')}
+              <Button variant="outline" size="sm" className="h-10 px-4" onClick={() => void handleShare()}>
+                <Share2 />
+                <span>{t('places:share')}</span>
               </Button>
             </div>
           </div>
@@ -841,46 +945,31 @@ export function PlaceDetailView({ initial, mapboxToken }: PlaceDetailViewProps) 
                   </p>
                 )}
               </div>
-              <div className="flex flex-wrap gap-4">
-                <Link
-                  href={mapHref}
-                  className={cn(
-                    iconLabelClass,
-                    'text-sm font-semibold text-[var(--color-primary)] transition hover:opacity-80',
-                  )}
-                >
-                  <MapPin aria-hidden />
-                  <span>{t('places:viewOnMap')}</span>
-                </Link>
-                <a
-                  href={buildExternalMapsUrl(data.coordinates)}
-                  target="_blank"
-                  rel="noreferrer"
-                  className={cn(
-                    iconLabelClass,
-                    'text-sm font-semibold text-[var(--color-ink)] transition hover:opacity-80',
-                  )}
-                >
-                  <Navigation aria-hidden />
-                  <span>{t('places:getDirections')}</span>
-                </a>
+              <a
+                href={buildExternalMapsUrl(data.coordinates)}
+                target="_blank"
+                rel="noreferrer"
+                className={cn(
+                  iconLabelClass,
+                  'text-sm font-semibold text-[var(--color-ink)] transition hover:opacity-80',
+                )}
+              >
+                <Navigation aria-hidden />
+                <span>{t('places:getDirections')}</span>
+              </a>
+            </div>
+            {mapboxToken ? (
+              <PlaceDetailMap
+                accessToken={mapboxToken}
+                coordinates={data.coordinates}
+                placeName={data.name}
+              />
+            ) : (
+              <div className="flex aspect-[21/9] min-h-[220px] items-center justify-center rounded-[var(--radius-xl)] bg-[var(--color-surface-soft)] text-sm text-[var(--color-muted)] sm:min-h-[280px]">
+                <MapPin className="mr-1.5 h-4 w-4" />
+                {locationLine}
               </div>
-            </div>
-            <div className="overflow-hidden rounded-[var(--radius-xl)] bg-[var(--color-surface)] shadow-[var(--shadow-low)] ring-1 ring-[var(--color-border)]/60">
-              {mapboxToken ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
-                  src={buildMapboxStaticUrl(data.coordinates, mapboxToken, 1200, 420)}
-                  alt=""
-                  className="aspect-[21/9] min-h-[200px] w-full object-cover sm:min-h-[260px]"
-                />
-              ) : (
-                <div className="flex aspect-[21/9] min-h-[200px] items-center justify-center bg-[var(--color-surface-soft)] text-sm text-[var(--color-muted)] sm:min-h-[260px]">
-                  <MapPin className="mr-1.5 h-4 w-4" />
-                  {locationLine}
-                </div>
-              )}
-            </div>
+            )}
           </section>
         ) : null}
 
@@ -915,23 +1004,23 @@ export function PlaceDetailView({ initial, mapboxToken }: PlaceDetailViewProps) 
         <div className="mx-auto grid max-w-lg grid-cols-3 gap-2">
           <Button
             variant={data.likedByMe ? 'primary' : 'outline'}
-            className="h-11 gap-1.5"
+            className="h-11"
             onClick={() => void handleLikePlace()}
           >
-            <Heart className={cn('h-4 w-4', data.likedByMe && 'fill-current')} />
-            {data.likeCount > 0 ? data.likeCount : t('places:like')}
+            <Heart className={cn(data.likedByMe && 'fill-current')} />
+            <span>{data.likeCount > 0 ? data.likeCount : t('places:like')}</span>
           </Button>
           <Button
             variant={data.savedByMe ? 'primary' : 'outline'}
-            className="h-11 gap-1.5"
-            onClick={() => void handleSavePlace()}
+            className="h-11"
+            onClick={() => handleSavePlace()}
           >
-            <Bookmark className={cn('h-4 w-4', data.savedByMe && 'fill-current')} />
-            {data.savedByMe ? t('places:saved') : t('places:save')}
+            <Bookmark className={cn(data.savedByMe && 'fill-current')} />
+            <span>{data.savedByMe ? t('places:saved') : t('places:save')}</span>
           </Button>
-          <Button variant="outline" className="h-11 gap-1.5" onClick={() => void handleShare()}>
-            <Share2 className="h-4 w-4" />
-            {t('places:share')}
+          <Button variant="outline" className="h-11" onClick={() => void handleShare()}>
+            <Share2 />
+            <span>{t('places:share')}</span>
           </Button>
         </div>
       </div>
@@ -948,7 +1037,7 @@ export function PlaceDetailView({ initial, mapboxToken }: PlaceDetailViewProps) 
         open={saveOpen}
         onOpenChange={setSaveOpen}
         placeId={data.id}
-        onChanged={() => setData((d) => ({ ...d, savedByMe: true }))}
+        onChanged={(saved) => setData((d) => ({ ...d, savedByMe: saved }))}
       />
       {reportTarget ? (
         <ReportDialog

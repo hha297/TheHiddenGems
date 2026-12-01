@@ -2,10 +2,15 @@
 
 import { useTranslation } from 'react-i18next';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
-import { Check, ChevronDown, Moon, Plus, Sun } from 'lucide-react';
+import { Check, Moon, Sun } from 'lucide-react';
 import { LOCALE_META, SUPPORTED_LOCALES, type AppLocale } from '@hiddengems/i18n';
 import { BrandMark } from '@/components/brand/BrandMark';
 import { AccountMenu } from '@/components/layout/AccountMenu';
+import { NotificationBell } from '@/components/social/NotificationBell';
+import {
+  ContributeMenu,
+  type ContributeAction,
+} from '@/components/layout/ContributeMenu';
 import { SearchField, type SearchHit } from '@/components/layout/SearchField';
 import { Button } from '@/components/ui/button';
 import { LocaleFlag } from '@/components/ui/locale-flag';
@@ -18,7 +23,7 @@ type AppNavbarProps = {
   onSearchSubmit: () => void;
   searchHits: SearchHit[];
   onSelectSearchHit: (hit: SearchHit) => void;
-  onAddPlace: () => void;
+  onContributeAction: (action: ContributeAction) => void;
 };
 
 export function AppNavbar({
@@ -27,7 +32,7 @@ export function AppNavbar({
   onSearchSubmit,
   searchHits,
   onSelectSearchHit,
-  onAddPlace,
+  onContributeAction,
 }: AppNavbarProps) {
   const { t } = useTranslation(['navigation', 'common']);
   const { locale, setLocale, theme, toggleTheme } = useAppChrome();
@@ -42,7 +47,7 @@ export function AppNavbar({
           wordmarkClassName="hidden sm:inline"
         />
 
-        {/* Center — search + add place (true screen center) */}
+        {/* Center — search + contribute */}
         <div className="absolute top-1/2 left-1/2 hidden w-[min(42rem,calc(100%-18rem))] -translate-x-1/2 -translate-y-1/2 items-center gap-3 md:flex">
           <SearchField
             value={searchQuery}
@@ -51,14 +56,7 @@ export function AppNavbar({
             hits={searchHits}
             onSelectHit={onSelectSearchHit}
           />
-          <Button
-            onClick={onAddPlace}
-            className="h-10 min-h-10 shrink-0 cursor-pointer px-4"
-            aria-label={t('navigation:addPlace')}
-          >
-            <Plus aria-hidden />
-            <span className="hidden lg:inline">{t('navigation:addPlace')}</span>
-          </Button>
+          <ContributeMenu onAction={onContributeAction} />
         </div>
 
         {/* Right — chrome actions */}
@@ -75,11 +73,12 @@ export function AppNavbar({
             {theme === 'light' ? <Moon className="h-4 w-4" /> : <Sun className="h-4 w-4" />}
           </Button>
 
+          <NotificationBell />
           <AccountMenu />
         </div>
       </div>
 
-      {/* Mobile — search + add */}
+      {/* Mobile — search + contribute */}
       <div className="flex items-center gap-2 px-3 pb-3 md:hidden">
         <SearchField
           value={searchQuery}
@@ -90,14 +89,7 @@ export function AppNavbar({
           className="min-w-0 flex-1"
           inputClassName="h-11"
         />
-        <Button
-          onClick={onAddPlace}
-          size="icon"
-          className="h-11 w-11 min-h-11 shrink-0 cursor-pointer"
-          aria-label={t('navigation:addPlace')}
-        >
-          <Plus aria-hidden />
-        </Button>
+        <ContributeMenu onAction={onContributeAction} compact />
       </div>
     </header>
   );
@@ -119,7 +111,7 @@ function LocaleMenu({
           type="button"
           aria-label={label}
           className={cn(
-            'inline-flex h-10 cursor-pointer items-center gap-1 rounded-[var(--radius-sm)] px-2',
+            'inline-flex h-10 cursor-pointer items-center justify-center rounded-[var(--radius-sm)] px-2',
             'text-[var(--color-body)] transition',
             'hover:bg-[var(--color-surface-soft)] hover:text-[var(--color-primary)]',
             'focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]',
@@ -127,7 +119,6 @@ function LocaleMenu({
           )}
         >
           <LocaleFlag locale={locale} className="h-3.5 w-[21px] rounded-[1px]" />
-          <ChevronDown className="h-3.5 w-3.5 opacity-50" aria-hidden />
         </button>
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>
@@ -152,12 +143,11 @@ function LocaleMenu({
                 )}
                 onSelect={() => onChange(code as AppLocale)}
               >
-                <LocaleFlag
-                  locale={code as AppLocale}
-                  className="h-4 w-6 rounded-[2px]"
-                />
+                <LocaleFlag locale={code as AppLocale} className="h-4 w-6 rounded-[2px]" />
                 <span className="min-w-0 flex-1 font-medium">{LOCALE_META[code].nativeName}</span>
-                {selected ? <Check className="h-3.5 w-3.5 shrink-0" strokeWidth={2.5} aria-hidden /> : null}
+                {selected ? (
+                  <Check className="h-3.5 w-3.5 shrink-0" strokeWidth={2.5} aria-hidden />
+                ) : null}
               </DropdownMenu.Item>
             );
           })}

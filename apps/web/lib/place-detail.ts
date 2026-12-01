@@ -1,4 +1,11 @@
 import type { Coordinates } from '@hiddengems/types';
+import { isPlaceStillSaved } from '@/lib/collection-save';
+import {
+  isCollectionColorKey,
+  isCollectionIconKey,
+  type CollectionColorKey,
+  type CollectionIconKey,
+} from '@/lib/collection-style';
 import { createClient as createBrowserClient } from '@/lib/supabase/client';
 import { parseLocation } from '@/lib/places';
 import type { PlacePerson } from '@/lib/places';
@@ -81,6 +88,7 @@ function toPerson(row: ProfileRow | undefined | null): PlacePerson | null {
   if (!displayName) return null;
   return {
     id: row.id,
+    username: row.username?.trim() || null,
     displayName,
     avatarUrl: row.avatar_url?.trim() || null,
   };
@@ -173,9 +181,9 @@ async function fetchPlaceDetailFromRow(
   const authorIds = (postRows ?? []).map((p) => p.author_id as string);
 
   let postMediaByPost = new Map<string, PlaceMediaItem[]>();
-  let likeCountByPost = new Map<string, number>();
-  let likedPosts = new Set<string>();
-  let commentCountByPost = new Map<string, number>();
+  const likeCountByPost = new Map<string, number>();
+  const likedPosts = new Set<string>();
+  const commentCountByPost = new Map<string, number>();
   let placeLikeCount = 0;
   let likedByMe = false;
   let savedByMe = false;
@@ -430,9 +438,10 @@ export async function togglePlaceLike(placeId: string, liked: boolean): Promise<
     return false;
   }
 
+  // ignoreDuplicates → ON CONFLICT DO NOTHING (insert-only; no UPDATE RLS needed).
   const { error } = await supabase.from('likes').upsert(
     { user_id: user.id, target_type: 'place', target_id: placeId },
-    { onConflict: 'user_id,target_type,target_id' },
+    { onConflict: 'user_id,target_type,target_id', ignoreDuplicates: true },
   );
   if (error) throw error;
   return true;
@@ -458,39 +467,52 @@ export async function togglePostLike(postId: string, liked: boolean): Promise<bo
 
   const { error } = await supabase.from('likes').upsert(
     { user_id: user.id, target_type: 'post', target_id: postId },
-    { onConflict: 'user_id,target_type,target_id' },
+    { onConflict: 'user_id,target_type,target_id', ignoreDuplicates: true },
   );
   if (error) throw error;
   return true;
 }
 
-export async function toggleSavedPlace(placeId: string, saved: boolean): Promise<boolean> {
+/**
+ * @param currentlySaved - current UI state; when true, removes save + all collection links.
+ */
+export async function toggleSavedPlace(placeId: string, currentlySaved: boolean): Promise<boolean> {
   const supabase = createBrowserClient();
   const {
     data: { user },
   } = await supabase.auth.getUser();
   if (!user) throw new Error('unauthenticated');
 
-  if (saved) {
-    await supabase.from('saved_places').delete().eq('user_id', user.id).eq('place_id', placeId);
-    // Also remove from all owned collections.
+  if (currentlySaved) {
+    const { error: delSaveError } = await supabase
+      .from('saved_places')
+      .delete()
+      .eq('user_id', user.id)
+      .eq('place_id', placeId);
+    if (delSaveError) throw delSaveError;
+
     const { data: cols } = await supabase
       .from('collections')
       .select('id')
       .eq('owner_id', user.id);
     const ids = (cols ?? []).map((c) => c.id as string);
     if (ids.length > 0) {
-      await supabase.from('collection_places').delete().in('collection_id', ids).eq('place_id', placeId);
+      const { error: delLinksError } = await supabase
+        .from('collection_places')
+        .delete()
+        .in('collection_id', ids)
+        .eq('place_id', placeId);
+      if (delLinksError) throw delLinksError;
     }
     return false;
   }
 
-  const { error } = await supabase
-    .from('saved_places')
-    .upsert({ user_id: user.id, place_id: placeId }, { onConflict: 'user_id,place_id' });
+  const { error } = await supabase.from('saved_places').upsert(
+    { user_id: user.id, place_id: placeId },
+    { onConflict: 'user_id,place_id', ignoreDuplicates: true },
+  );
   if (error) throw error;
 
-  // Ensure default collection exists and contains the place.
   let { data: defaultCol } = await supabase
     .from('collections')
     .select('id')
@@ -499,7 +521,7 @@ export async function toggleSavedPlace(placeId: string, saved: boolean): Promise
     .maybeSingle();
 
   if (!defaultCol) {
-    const { data: created } = await supabase
+    const { data: created, error: createError } = await supabase
       .from('collections')
       .insert({
         owner_id: user.id,
@@ -508,14 +530,16 @@ export async function toggleSavedPlace(placeId: string, saved: boolean): Promise
       })
       .select('id')
       .single();
+    if (createError) throw createError;
     defaultCol = created;
   }
 
   if (defaultCol?.id) {
-    await supabase.from('collection_places').upsert(
+    const { error: linkError } = await supabase.from('collection_places').upsert(
       { collection_id: defaultCol.id, place_id: placeId },
-      { onConflict: 'collection_id,place_id' },
+      { onConflict: 'collection_id,place_id', ignoreDuplicates: true },
     );
+    if (linkError) throw linkError;
   }
 
   return true;
@@ -524,9 +548,31 @@ export async function toggleSavedPlace(placeId: string, saved: boolean): Promise
 export type UserCollection = {
   id: string;
   name: string;
+  description: string | null;
   isDefault: boolean;
+  isPublic: boolean;
+  iconKey: CollectionIconKey;
+  colorKey: CollectionColorKey;
   containsPlace: boolean;
 };
+
+function mapCollectionRow(
+  c: Record<string, unknown>,
+  containsPlace = false,
+): UserCollection {
+  const iconRaw = (c.icon_key as string | null) ?? 'bookmark';
+  const colorRaw = (c.color_key as string | null) ?? 'forest';
+  return {
+    id: c.id as string,
+    name: c.name as string,
+    description: (c.description as string | null) ?? null,
+    isDefault: Boolean(c.is_default),
+    isPublic: Boolean(c.is_public),
+    iconKey: isCollectionIconKey(iconRaw) ? iconRaw : 'bookmark',
+    colorKey: isCollectionColorKey(colorRaw) ? colorRaw : 'forest',
+    containsPlace,
+  };
+}
 
 export async function listUserCollections(placeId: string): Promise<UserCollection[]> {
   const supabase = createBrowserClient();
@@ -537,7 +583,7 @@ export async function listUserCollections(placeId: string): Promise<UserCollecti
 
   const { data: cols } = await supabase
     .from('collections')
-    .select('id, name, is_default')
+    .select('id, name, description, is_default, is_public, icon_key, color_key')
     .eq('owner_id', user.id)
     .order('created_at', { ascending: true });
 
@@ -552,15 +598,15 @@ export async function listUserCollections(placeId: string): Promise<UserCollecti
     for (const row of links ?? []) containing.add(row.collection_id as string);
   }
 
-  return (cols ?? []).map((c) => ({
-    id: c.id as string,
-    name: c.name as string,
-    isDefault: Boolean(c.is_default),
-    containsPlace: containing.has(c.id as string),
-  }));
+  return (cols ?? []).map((c) =>
+    mapCollectionRow(c as Record<string, unknown>, containing.has(c.id as string)),
+  );
 }
 
-export async function createCollection(name: string): Promise<UserCollection> {
+export async function createCollection(
+  name: string,
+  style?: { iconKey?: CollectionIconKey; colorKey?: CollectionColorKey },
+): Promise<UserCollection> {
   const supabase = createBrowserClient();
   const {
     data: { user },
@@ -572,50 +618,79 @@ export async function createCollection(name: string): Promise<UserCollection> {
 
   const { data, error } = await supabase
     .from('collections')
-    .insert({ owner_id: user.id, name: trimmed, is_default: false })
-    .select('id, name, is_default')
+    .insert({
+      owner_id: user.id,
+      name: trimmed,
+      is_default: false,
+      icon_key: style?.iconKey ?? 'bookmark',
+      color_key: style?.colorKey ?? 'forest',
+    })
+    .select('id, name, description, is_default, is_public, icon_key, color_key')
     .single();
   if (error || !data) throw error ?? new Error('create_failed');
 
-  return {
-    id: data.id as string,
-    name: data.name as string,
-    isDefault: Boolean(data.is_default),
-    containsPlace: false,
-  };
+  return mapCollectionRow(data as Record<string, unknown>, false);
 }
 
+/**
+ * Add/remove a place from one collection and keep `saved_places` in sync.
+ * Returns whether the place remains saved in any of the user's collections.
+ */
 export async function setPlaceInCollection(
   collectionId: string,
   placeId: string,
   include: boolean,
-): Promise<void> {
+): Promise<{ saved: boolean }> {
   const supabase = createBrowserClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) throw new Error('unauthenticated');
+
   if (include) {
-    const { error } = await supabase
-      .from('collection_places')
-      .upsert(
-        { collection_id: collectionId, place_id: placeId },
-        { onConflict: 'collection_id,place_id' },
-      );
+    const { error } = await supabase.from('collection_places').upsert(
+      { collection_id: collectionId, place_id: placeId },
+      { onConflict: 'collection_id,place_id', ignoreDuplicates: true },
+    );
     if (error) throw error;
-    // Keep saved_places in sync when adding to any collection.
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
-    if (user) {
-      await supabase
-        .from('saved_places')
-        .upsert({ user_id: user.id, place_id: placeId }, { onConflict: 'user_id,place_id' });
-    }
-  } else {
-    const { error } = await supabase
-      .from('collection_places')
-      .delete()
-      .eq('collection_id', collectionId)
-      .eq('place_id', placeId);
-    if (error) throw error;
+    const { error: saveError } = await supabase.from('saved_places').upsert(
+      { user_id: user.id, place_id: placeId },
+      { onConflict: 'user_id,place_id', ignoreDuplicates: true },
+    );
+    if (saveError) throw saveError;
+    return { saved: true };
   }
+
+  const { error } = await supabase
+    .from('collection_places')
+    .delete()
+    .eq('collection_id', collectionId)
+    .eq('place_id', placeId);
+  if (error) throw error;
+
+  const { data: owned } = await supabase.from('collections').select('id').eq('owner_id', user.id);
+  const ownedIds = (owned ?? []).map((c) => c.id as string);
+  let remainingCount = 0;
+  if (ownedIds.length > 0) {
+    const { data: remaining } = await supabase
+      .from('collection_places')
+      .select('collection_id')
+      .eq('place_id', placeId)
+      .in('collection_id', ownedIds);
+    remainingCount = (remaining ?? []).length;
+  }
+
+  const saved = isPlaceStillSaved(remainingCount);
+  if (!saved) {
+    const { error: delSaveError } = await supabase
+      .from('saved_places')
+      .delete()
+      .eq('user_id', user.id)
+      .eq('place_id', placeId);
+    if (delSaveError) throw delSaveError;
+  }
+
+  return { saved };
 }
 
 export async function submitContribution(input: {

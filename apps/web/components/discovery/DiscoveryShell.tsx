@@ -1,10 +1,10 @@
 'use client';
 
 import dynamic from 'next/dynamic';
-import { useRouter } from 'next/navigation';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { reverseGeocode, suggestPlaces } from '@hiddengems/api/mapbox';
+import { suggestPlaces } from '@hiddengems/api/mapbox';
 import type { PlaceCategorySlug } from '@hiddengems/categories';
 import type {
   Coordinates,
@@ -15,11 +15,16 @@ import type {
   TemporaryMapPin,
 } from '@hiddengems/types';
 import { AuthRequiredDialog } from '@/components/auth/AuthRequiredDialog';
+import { DiscoveryListView } from '@/components/discovery/DiscoveryListView';
 import { AppNavbar } from '@/components/layout/AppNavbar';
+import type { ContributeAction } from '@/components/layout/ContributeMenu';
+import { ContributePlacePicker } from '@/components/layout/ContributePlacePicker';
 import type { SearchHit } from '@/components/layout/SearchField';
+import { ContributePickBanner } from '@/components/maps/ContributePickBanner';
 import { IntroBanner } from '@/components/maps/IntroBanner';
 import {
   DiscoveryToolbar,
+  emptyAdvancedFilters,
   type AdvancedDiscoveryFilters,
 } from '@/components/maps/DiscoveryToolbar';
 import { MapControls } from '@/components/maps/MapControls';
@@ -44,22 +49,38 @@ import {
 import { useAppChrome } from '@/components/providers/AppProviders';
 import { useToast } from '@/components/ui/toast';
 import { buildAuthHref } from '@/lib/auth/redirect';
+import {
+  mapFocusFlyPadding,
+  mapFocusPreviewPadding,
+  readMapFocusPlaceId,
+  stripMapFocusParams,
+} from '@/lib/map-focus';
 import { LocateUserError } from '@/lib/map-interactions';
 import {
   clearQuickAddDraft,
   createPlaceFromDraft,
-  fetchPlacePosts,
-  fetchPlacePreviewDetails,
+  fetchPlaceSummaryById,
+  getCachedPlaceSummaryForMap,
   fetchPlacesInViewport,
   filterPlaces,
-  findNearbyDuplicates,
+  findNearbyDuplicatesRemote,
   findNearestPlace,
+  getCachedPlacePreview,
+  loadPlacePreview,
+  patchCachedPlacePreview,
   persistQuickAddDraft,
+  prefetchPlacePreviews,
   readQuickAddDraft,
+  searchCommunityPlaces,
   type PlacePostPreview,
   type PlacePreviewDetails,
   type QuickAddSessionDraft,
 } from '@/lib/places';
+import {
+  getCachedReverseGeocode,
+  loadReverseGeocode,
+  prefetchReverseGeocode,
+} from '@/lib/reverse-geocode-cache';
 import { cn } from '@/lib/utils';
 
 function locateErrorCode(err: unknown): string | null {
@@ -113,10 +134,7 @@ const emptyDraft: QuickAddDraft = {
   tip: '',
 };
 
-const emptyAdvanced: AdvancedDiscoveryFilters = {
-  requireLocality: false,
-  countryCodes: [],
-};
+const emptyAdvanced: AdvancedDiscoveryFilters = emptyAdvancedFilters;
 
 type DiscoveryShellProps = {
   mapboxToken: string;
@@ -124,6 +142,8 @@ type DiscoveryShellProps = {
 
 export function DiscoveryShell({ mapboxToken }: DiscoveryShellProps) {
   const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
   const { locale } = useAppChrome();
   const { isAuthenticated, ready: authReady } = useAuth();
   const { pushToast } = useToast();
@@ -135,10 +155,13 @@ export function DiscoveryShell({ mapboxToken }: DiscoveryShellProps) {
 
   const [authPrompt, setAuthPrompt] = useState<null | {
     path: string;
-    intent: 'add-place' | 'continue-create';
+    intent: 'add-place' | 'continue-create' | 'share-experience';
   }>(null);
 
-  function promptAuth(path: string, intent: 'add-place' | 'continue-create') {
+  function promptAuth(
+    path: string,
+    intent: 'add-place' | 'continue-create' | 'share-experience',
+  ) {
     setAuthPrompt({ path, intent });
   }
 
@@ -154,8 +177,32 @@ export function DiscoveryShell({ mapboxToken }: DiscoveryShellProps) {
 
   const [styleId, setStyleId] = useState<MapStyleId>('standard');
   const [projection, setProjection] = useState<MapProjectionMode>('globe');
-  const [viewMode, setViewMode] = useState<'map' | 'list'>('map');
+  const [viewMode, setViewMode] = useState<'map' | 'list'>(() =>
+    searchParams.get('view') === 'list' ? 'list' : 'map',
+  );
   const [searchQuery, setSearchQuery] = useState('');
+
+  const setDiscoveryView = useCallback(
+    (mode: 'map' | 'list') => {
+      setViewMode(mode);
+      const next = new URLSearchParams(searchParams.toString());
+      if (mode === 'list') {
+        next.set('view', 'list');
+        if (searchQuery.trim() && !next.get('q')) next.set('q', searchQuery.trim());
+      } else {
+        next.delete('view');
+      }
+      const qs = next.toString();
+      router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
+    },
+    [pathname, router, searchParams, searchQuery],
+  );
+
+  useEffect(() => {
+    const fromUrl = searchParams.get('view') === 'list' ? 'list' : 'map';
+    setViewMode((prev) => (prev === fromUrl ? prev : fromUrl));
+  }, [searchParams]);
+
   const [activeCategories, setActiveCategories] = useState<PlaceCategorySlug[]>([]);
   const [advancedFilters, setAdvancedFilters] =
     useState<AdvancedDiscoveryFilters>(emptyAdvanced);
@@ -171,6 +218,13 @@ export function DiscoveryShell({ mapboxToken }: DiscoveryShellProps) {
   const [cardAnchor, setCardAnchor] = useState<ScreenPoint | null>(null);
   const [tempPin, setTempPin] = useState<TemporaryMapPin | null>(null);
   const [quickOpen, setQuickOpen] = useState(false);
+  const [locationPickMode, setLocationPickMode] = useState(false);
+  const [shareExperienceOpen, setShareExperienceOpen] = useState(false);
+  /** Prevents hover-clear from dismissing a deep-linked place preview. */
+  const selectionPinnedRef = useRef(false);
+  const focusPlaceHandledRef = useRef<string | null>(null);
+  /** Keeps a deep-linked place in marker data before the preview selection opens. */
+  const [focusInjectPlace, setFocusInjectPlace] = useState<PlaceSummary | null>(null);
   const [draft, setDraft] = useState<QuickAddDraft>(emptyDraft);
   const [photos, setPhotos] = useState<QuickAddPhoto[]>([]);
   const [geocodePending, setGeocodePending] = useState(false);
@@ -224,13 +278,167 @@ export function DiscoveryShell({ mapboxToken }: DiscoveryShellProps) {
     syncCardAnchor();
   }, [syncCardAnchor]);
 
-  const availableCountryCodes = useMemo(() => {
-    const codes = new Set<string>();
-    for (const place of places) {
-      if (place.countryCode) codes.add(place.countryCode.toUpperCase());
+  /**
+   * Place Details → map: `/?focusPlace=<place-id>`
+   * Fetches the place by ID, flies the camera with padding, opens the preview card.
+   */
+  const focusPlaceId = readMapFocusPlaceId(searchParams);
+  const syncCardAnchorRef = useRef(syncCardAnchor);
+  syncCardAnchorRef.current = syncCardAnchor;
+  const searchParamsRef = useRef(searchParams);
+  searchParamsRef.current = searchParams;
+  const pathnameRef = useRef(pathname);
+  pathnameRef.current = pathname;
+
+  useEffect(() => {
+    if (!focusPlaceId) {
+      // Allow the same place to be focused again on a later "View on map" click.
+      focusPlaceHandledRef.current = null;
+      return;
     }
-    return Array.from(codes).sort();
-  }, [places]);
+    if (focusPlaceHandledRef.current === focusPlaceId) return;
+    focusPlaceHandledRef.current = focusPlaceId;
+
+    let cancelled = false;
+    let completed = false;
+    const timers: number[] = [];
+
+    async function waitForMapReady(timeoutMs = 8000) {
+      const started = Date.now();
+      while (!cancelled) {
+        if (mapRef.current?.isReady()) return true;
+        if (Date.now() - started > timeoutMs) return false;
+        await new Promise((resolve) => window.setTimeout(resolve, 40));
+      }
+      return false;
+    }
+
+    function clearFocusParams() {
+      const cleaned = stripMapFocusParams(searchParamsRef.current);
+      cleaned.delete('view');
+      const qs = cleaned.toString();
+      const path = pathnameRef.current;
+      router.replace(qs ? `${path}?${qs}` : path, { scroll: false });
+    }
+
+    async function waitForMarker(placeId: string, timeoutMs = 4000) {
+      const started = Date.now();
+      while (!cancelled) {
+        if (mapRef.current?.hasMarker(placeId)) return true;
+        if (Date.now() - started > timeoutMs) return false;
+        await new Promise((resolve) => window.setTimeout(resolve, 32));
+      }
+      return false;
+    }
+
+    void (async () => {
+      setViewMode('map');
+      setInspectSpot(null);
+      setTempPin(null);
+      setQuickOpen(false);
+      setLocationPickMode(false);
+      setShareExperienceOpen(false);
+      // Keep the preview closed until the camera lands and the pin is present.
+      setSelectedPlaceId(null);
+      selectionPinnedRef.current = false;
+      placeCardHoverRef.current = false;
+
+      // Prefer the summary warmed on Place Details so the pin can paint immediately.
+      const cached = getCachedPlaceSummaryForMap(focusPlaceId);
+      if (cached) {
+        setFocusInjectPlace(cached);
+        setPlaces((prev) => {
+          const without = prev.filter((place) => place.id !== cached.id);
+          return [cached, ...without];
+        });
+      }
+
+      const summary = cached ?? (await fetchPlaceSummaryById(focusPlaceId));
+      if (cancelled) return;
+
+      if (
+        !summary ||
+        !Number.isFinite(summary.coordinates.latitude) ||
+        !Number.isFinite(summary.coordinates.longitude)
+      ) {
+        pushToast({
+          tone: 'error',
+          title: t('places:mapFocusFailed'),
+        });
+        completed = true;
+        clearFocusParams();
+        return;
+      }
+
+      if (!cached || cached.id !== summary.id) {
+        setFocusInjectPlace(summary);
+        setPlaces((prev) => {
+          const without = prev.filter((place) => place.id !== summary.id);
+          return [summary, ...without];
+        });
+      }
+
+      const ready = await waitForMapReady();
+      if (cancelled) return;
+
+      const viewportWidth =
+        typeof window !== 'undefined' ? window.innerWidth : 1280;
+
+      if (ready && mapRef.current) {
+        await waitForMarker(summary.id);
+        if (cancelled) return;
+        // Two frames: let GeoJSON + prefetched icon images commit before flying.
+        await new Promise((resolve) => window.requestAnimationFrame(() => resolve(undefined)));
+        await new Promise((resolve) => window.requestAnimationFrame(() => resolve(undefined)));
+        if (cancelled) return;
+
+        // Comfortable fly — pin should already be in data; duration gives paint time.
+        mapRef.current.flyTo(summary.coordinates, {
+          zoom: 15,
+          duration: 1100,
+          padding: mapFocusFlyPadding(viewportWidth),
+        });
+        await mapRef.current.onceMoveEnd(1600);
+        if (cancelled) return;
+      }
+
+      // Pin is on-screen — now open preview and nudge for card clearance.
+      selectionPinnedRef.current = true;
+      placeCardHoverRef.current = true;
+      setSelectedPlaceId(summary.id);
+      setFocusInjectPlace(null);
+
+      if (mapRef.current?.isReady()) {
+        mapRef.current.flyTo(summary.coordinates, {
+          zoom: 15,
+          duration: 450,
+          padding: mapFocusPreviewPadding(viewportWidth),
+        });
+      }
+
+      timers.push(
+        window.setTimeout(() => {
+          if (!cancelled) syncCardAnchorRef.current();
+        }, 40),
+        window.setTimeout(() => {
+          if (!cancelled) syncCardAnchorRef.current();
+        }, 500),
+      );
+
+      completed = true;
+      clearFocusParams();
+    })();
+
+    return () => {
+      cancelled = true;
+      for (const timer of timers) window.clearTimeout(timer);
+      // Strict Mode / interrupted run: allow a fresh attempt.
+      if (!completed) {
+        focusPlaceHandledRef.current = null;
+        setFocusInjectPlace(null);
+      }
+    };
+  }, [focusPlaceId, router, pushToast, t]);
 
   const visiblePlaces = useMemo(
     () =>
@@ -238,26 +446,65 @@ export function DiscoveryShell({ mapboxToken }: DiscoveryShellProps) {
         categories: activeCategories,
         query: searchQuery,
         requireLocality: advancedFilters.requireLocality,
-        countryCodes: advancedFilters.countryCodes,
+        countryCode: advancedFilters.countryCode,
+        region: advancedFilters.region,
+        locality: advancedFilters.locality,
       }),
     [places, activeCategories, searchQuery, advancedFilters],
   );
 
-  const markers: MapMarker[] = useMemo(
-    () =>
-      visiblePlaces.map((place) => ({
-        id: place.id,
-        coordinates: place.coordinates,
-        label: place.name,
-        categorySlug: place.primaryCategorySlug,
-        selected: place.id === selectedPlaceId,
-      })),
-    [visiblePlaces, selectedPlaceId],
-  );
+  const markers: MapMarker[] = useMemo(() => {
+    const highlightedId = selectedPlaceId ?? focusInjectPlace?.id ?? null;
+    const byId = new Map(
+      visiblePlaces.map((place) => [
+        place.id,
+        {
+          id: place.id,
+          coordinates: place.coordinates,
+          label: place.name,
+          categorySlug: place.primaryCategorySlug,
+          selected: place.id === highlightedId,
+        } satisfies MapMarker,
+      ]),
+    );
+    // Keep a focused / deep-linked place visible even if filters exclude it.
+    const inject = selectedPlace ?? focusInjectPlace;
+    if (inject && !byId.has(inject.id)) {
+      byId.set(inject.id, {
+        id: inject.id,
+        coordinates: inject.coordinates,
+        label: inject.name,
+        categorySlug: inject.primaryCategorySlug,
+        selected: inject.id === highlightedId,
+      });
+    } else if (inject && highlightedId && byId.has(inject.id)) {
+      const current = byId.get(inject.id);
+      if (current) {
+        byId.set(inject.id, { ...current, selected: inject.id === highlightedId });
+      }
+    }
+    return Array.from(byId.values());
+  }, [visiblePlaces, selectedPlaceId, selectedPlace, focusInjectPlace]);
 
   const loadViewport = useCallback(async (viewport: MapViewport) => {
     const next = await fetchPlacesInViewport(viewport.bounds);
-    setPlaces(next);
+    // Keep optimistic / just-published pins that the viewport RPC may omit
+    // (e.g. moderation still pending) while they remain inside the current bounds.
+    setPlaces((prev) => {
+      const byId = new Map(next.map((place) => [place.id, place]));
+      const { southWest, northEast } = viewport.bounds;
+      for (const place of prev) {
+        if (byId.has(place.id)) continue;
+        const { latitude, longitude } = place.coordinates;
+        const inBounds =
+          latitude >= southWest.latitude &&
+          latitude <= northEast.latitude &&
+          longitude >= southWest.longitude &&
+          longitude <= northEast.longitude;
+        if (inBounds) byId.set(place.id, place);
+      }
+      return Array.from(byId.values());
+    });
   }, []);
 
   useEffect(() => {
@@ -269,21 +516,28 @@ export function DiscoveryShell({ mapboxToken }: DiscoveryShellProps) {
     const timer = window.setTimeout(() => {
       void (async () => {
         try {
-          const suggestions = await suggestPlaces({
-            config: { accessToken: mapboxToken },
-            query: searchQuery,
-            language: locale,
-            limit: 6,
-            signal: controller.signal,
-          });
-          setSearchHits(
-            suggestions.map((item) => ({
-              id: item.mapboxId,
-              name: item.name,
-              subtitle: item.fullAddress,
-              coordinates: item.coordinates,
-            })),
-          );
+          const [community, suggestions] = await Promise.all([
+            searchCommunityPlaces(searchQuery, { limit: 5, signal: controller.signal }),
+            suggestPlaces({
+              config: { accessToken: mapboxToken },
+              query: searchQuery,
+              language: locale,
+              limit: 5,
+              signal: controller.signal,
+            }),
+          ]);
+          if (controller.signal.aborted) return;
+          const mapHits: SearchHit[] = suggestions.map((item) => ({
+            id: `mapbox:${item.mapboxId}`,
+            name: item.name,
+            subtitle: item.fullAddress,
+            coordinates: item.coordinates,
+            source: 'mapbox' as const,
+          }));
+          setSearchHits([
+            ...community.map((hit) => ({ ...hit, source: 'community' as const })),
+            ...mapHits,
+          ]);
         } catch {
           /* aborted or network — ignore */
         }
@@ -326,8 +580,8 @@ export function DiscoveryShell({ mapboxToken }: DiscoveryShellProps) {
 
       setGeocodePending(true);
       try {
-        const result = await reverseGeocode({
-          config: { accessToken: mapboxToken },
+        const result = await loadReverseGeocode({
+          accessToken: mapboxToken,
           coordinates,
           language: locale,
         });
@@ -335,8 +589,8 @@ export function DiscoveryShell({ mapboxToken }: DiscoveryShellProps) {
           prev
             ? {
                 ...prev,
-                // Keep map hit-label only as a soft fallback; fullAddress drives Selected location.
-                featureName: result.placeName || prev.featureName || null,
+                // Prefer map / nearby POI label over street-only reverse names.
+                featureName: prev.featureName || result.placeName || null,
                 address: result.fullAddress,
                 locality: result.locality,
                 region: result.region,
@@ -372,6 +626,29 @@ export function DiscoveryShell({ mapboxToken }: DiscoveryShellProps) {
       }
 
       setSelectedPlaceId(null);
+
+      const cached = getCachedReverseGeocode(coordinates);
+      if (cached) {
+        setInspectSpot({
+          coordinates,
+          featureName: featureName || cached.placeName || null,
+          address: cached.fullAddress,
+          locality: cached.locality,
+          region: cached.region,
+          countryCode: cached.countryCode,
+          loading: false,
+        });
+        setTempPin({
+          coordinates,
+          featureName: featureName || cached.placeName || null,
+          address: cached.fullAddress,
+          locality: cached.locality,
+          region: cached.region,
+          countryCode: cached.countryCode,
+        });
+        return;
+      }
+
       setInspectSpot({
         coordinates,
         featureName: featureName ?? null,
@@ -383,8 +660,8 @@ export function DiscoveryShell({ mapboxToken }: DiscoveryShellProps) {
       });
 
       try {
-        const result = await reverseGeocode({
-          config: { accessToken: mapboxToken },
+        const result = await loadReverseGeocode({
+          accessToken: mapboxToken,
           coordinates,
           language: locale,
         });
@@ -419,6 +696,23 @@ export function DiscoveryShell({ mapboxToken }: DiscoveryShellProps) {
     [locale, mapboxToken, places],
   );
 
+  const handleSpotHover = useCallback(
+    (
+      payload: {
+        coordinates: Coordinates;
+        featureName?: string | null;
+      } | null,
+    ) => {
+      if (!payload || !mapboxToken) return;
+      prefetchReverseGeocode({
+        accessToken: mapboxToken,
+        coordinates: payload.coordinates,
+        language: locale,
+      });
+    },
+    [locale, mapboxToken],
+  );
+
   const handleBackgroundClick = useCallback(
     (payload: { coordinates: Coordinates; featureName?: string | null }) => {
       if (quickOpen && draftDirty) {
@@ -428,12 +722,38 @@ export function DiscoveryShell({ mapboxToken }: DiscoveryShellProps) {
       if (quickOpen) {
         closeQuickAdd({ force: true });
       }
+      if (locationPickMode) {
+        setLocationPickMode(false);
+        void applyPin(payload.coordinates, payload.featureName);
+        return;
+      }
+      selectionPinnedRef.current = false;
+      placeCardHoverRef.current = false;
       void inspectMapSpot(payload.coordinates, payload.featureName);
     },
     // closeQuickAdd is stable enough via render; inspect is the main dependency
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [draftDirty, inspectMapSpot, quickOpen],
+    [applyPin, draftDirty, inspectMapSpot, locationPickMode, quickOpen],
   );
+
+  function handleContributeAction(action: ContributeAction) {
+    if (authReady && !isAuthenticated) {
+      promptAuth('/', action === 'add-place' ? 'add-place' : 'share-experience');
+      return;
+    }
+    if (action === 'add-place') {
+      setShareExperienceOpen(false);
+      setSelectedPlaceId(null);
+      setInspectSpot(null);
+      setViewMode('map');
+      setLocationPickMode(true);
+      return;
+    }
+    if (action === 'share-experience') {
+      setLocationPickMode(false);
+      setShareExperienceOpen(true);
+    }
+  }
 
   useEffect(() => {
     if (!selectedPlaceId) {
@@ -443,27 +763,38 @@ export function DiscoveryShell({ mapboxToken }: DiscoveryShellProps) {
       setSelectedPlaceDetailsLoading(false);
       return;
     }
-    let cancelled = false;
-    setSelectedPlacePostsLoading(true);
-    setSelectedPlaceDetailsLoading(true);
 
-    void Promise.all([
-      fetchPlacePosts(selectedPlaceId),
-      fetchPlacePreviewDetails(selectedPlaceId),
-    ])
-      .then(([posts, details]) => {
+    const cached = getCachedPlacePreview(selectedPlaceId);
+    if (cached) {
+      setSelectedPlacePosts(cached.posts);
+      setSelectedPlaceDetails(cached.details);
+      setSelectedPlacePostsLoading(false);
+      setSelectedPlaceDetailsLoading(false);
+    } else {
+      setSelectedPlacePosts([]);
+      setSelectedPlaceDetails(null);
+      setSelectedPlacePostsLoading(true);
+      setSelectedPlaceDetailsLoading(true);
+    }
+
+    let cancelled = false;
+    void loadPlacePreview(selectedPlaceId)
+      .then((bundle) => {
         if (cancelled) return;
-        setSelectedPlacePosts(posts);
-        setSelectedPlaceDetails(details);
-        if (details.coverMediaUrl) {
+        setSelectedPlacePosts(bundle.posts);
+        setSelectedPlaceDetails(bundle.details);
+        if (bundle.details.coverMediaUrl) {
           setPlaces((prev) =>
             prev.map((place) =>
               place.id === selectedPlaceId && !place.coverMediaUrl
-                ? { ...place, coverMediaUrl: details.coverMediaUrl }
+                ? { ...place, coverMediaUrl: bundle.details.coverMediaUrl }
                 : place,
             ),
           );
         }
+      })
+      .catch(() => {
+        /* keep cached / empty state */
       })
       .finally(() => {
         if (cancelled) return;
@@ -475,6 +806,18 @@ export function DiscoveryShell({ mapboxToken }: DiscoveryShellProps) {
       cancelled = true;
     };
   }, [selectedPlaceId]);
+
+  // Warm community-notes / attribution cache for markers currently on screen.
+  useEffect(() => {
+    const ids = visiblePlaces.slice(0, 16).map((place) => place.id);
+    if (ids.length === 0) return;
+    const timer = window.setTimeout(() => {
+      prefetchPlacePreviews(ids);
+    }, 120);
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [visiblePlaces]);
 
   function restoreSessionDraft(session: QuickAddSessionDraft) {
     setDraft({
@@ -502,7 +845,7 @@ export function DiscoveryShell({ mapboxToken }: DiscoveryShellProps) {
     const session = readQuickAddDraft();
     if (!session) return;
     restoreSessionDraft(session);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- one-shot hydrate on mount
+     
   }, []);
 
   // Resume pending map actions after returning from dedicated auth pages.
@@ -512,8 +855,14 @@ export function DiscoveryShell({ mapboxToken }: DiscoveryShellProps) {
     if (!stored) return;
     if (stored.intent === 'add-place') {
       clearAuthReturn();
-      const center = mapRef.current?.getCenter();
-      if (center) void applyPin(center, null);
+      setViewMode('map');
+      setLocationPickMode(true);
+      return;
+    }
+    if (stored.intent === 'share-experience') {
+      clearAuthReturn();
+      setLocationPickMode(false);
+      setShareExperienceOpen(true);
       return;
     }
     if (stored.intent === 'continue-create') {
@@ -527,6 +876,17 @@ export function DiscoveryShell({ mapboxToken }: DiscoveryShellProps) {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- auth resume only
   }, [authReady, isAuthenticated]);
+
+  useEffect(() => {
+    if (!locationPickMode) return;
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      setLocationPickMode(false);
+    }
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [locationPickMode]);
 
   function closeQuickAdd(options?: { force?: boolean }) {
     if (savingPlace && !options?.force) return;
@@ -573,7 +933,9 @@ export function DiscoveryShell({ mapboxToken }: DiscoveryShellProps) {
     if (!session) return;
 
     if (!skipDuplicateCheck) {
-      const nearby = findNearbyDuplicates(places, session.name, session.coordinates);
+      const nearby = await findNearbyDuplicatesRemote(session.name, session.coordinates, {
+        fallbackPlaces: places,
+      });
       if (nearby.length > 0) {
         setPendingSubmitStatus(status);
         setDuplicates(nearby);
@@ -627,6 +989,7 @@ export function DiscoveryShell({ mapboxToken }: DiscoveryShellProps) {
         name: session.name,
         coordinates: session.coordinates,
         locality: session.locality ?? null,
+        region: session.region ?? null,
         countryCode: session.countryCode ?? null,
         status: result.status,
         primaryCategorySlug: session.categorySlug,
@@ -645,12 +1008,23 @@ export function DiscoveryShell({ mapboxToken }: DiscoveryShellProps) {
   }
 
   function selectSearchHit(hit: SearchHit) {
+    setSearchQuery(hit.name);
+    setSearchHits([]);
+    if (locationPickMode && hit.coordinates) {
+      setLocationPickMode(false);
+      setViewMode('map');
+      mapRef.current?.flyTo(hit.coordinates, 14);
+      void applyPin(hit.coordinates, hit.name);
+      return;
+    }
+    if (hit.source === 'community' && hit.slug) {
+      router.push(`/places/${hit.slug}`);
+      return;
+    }
     if (hit.coordinates) {
       mapRef.current?.flyTo(hit.coordinates, 12);
       setViewMode('map');
     }
-    setSearchQuery(hit.name);
-    setSearchHits([]);
   }
 
   return (
@@ -671,15 +1045,7 @@ export function DiscoveryShell({ mapboxToken }: DiscoveryShellProps) {
         }}
         searchHits={searchHits}
         onSelectSearchHit={selectSearchHit}
-        onAddPlace={() => {
-          if (authReady && !isAuthenticated) {
-            promptAuth('/', 'add-place');
-            return;
-          }
-          const center = mapRef.current?.getCenter();
-          if (center) void applyPin(center, null);
-          else setQuickOpen(true);
-        }}
+        onContributeAction={handleContributeAction}
       />
 
       <AuthRequiredDialog
@@ -688,20 +1054,38 @@ export function DiscoveryShell({ mapboxToken }: DiscoveryShellProps) {
           if (!open) setAuthPrompt(null);
         }}
         title={
-          authPrompt?.intent === 'continue-create'
-            ? t('auth:signInToContinueTitle')
-            : t('auth:signInToAddPlaceTitle')
+          authPrompt?.intent === 'add-place'
+            ? t('auth:signInToAddPlaceTitle')
+            : t('auth:signInToContinueTitle')
         }
         description={
-          authPrompt?.intent === 'continue-create'
-            ? t('auth:signInToContinueBody')
-            : t('auth:signInToAddPlaceBody')
+          authPrompt?.intent === 'add-place'
+            ? t('auth:signInToAddPlaceBody')
+            : t('auth:signInToContinueBody')
         }
         onSignIn={() => goAuthFromPrompt('sign-in')}
         onCreateAccount={() => goAuthFromPrompt('sign-up')}
       />
 
-      <div className="relative min-h-0 flex-1">
+      <ContributePlacePicker
+        open={shareExperienceOpen}
+        onOpenChange={setShareExperienceOpen}
+        targetHash="#contribute"
+        title={t('navigation:contributeShareExperience')}
+        description={t('navigation:contributeShareExperiencePickerBody')}
+      />
+
+      {viewMode === 'list' ? (
+        <DiscoveryListView
+          initialQuery={searchQuery}
+          onSwitchToMap={() => setDiscoveryView('map')}
+        />
+      ) : null}
+
+      <div
+        className={cn('relative min-h-0 flex-1', viewMode === 'list' && 'hidden')}
+        aria-hidden={viewMode === 'list'}
+      >
         <DiscoveryToolbar
           activeCategories={activeCategories}
           onToggleCategory={(slug) => {
@@ -712,29 +1096,23 @@ export function DiscoveryShell({ mapboxToken }: DiscoveryShellProps) {
           onClearCategories={() => setActiveCategories([])}
           advancedFilters={advancedFilters}
           onAdvancedFiltersChange={setAdvancedFilters}
-          availableCountryCodes={availableCountryCodes}
         />
 
-        {/* Keep map mounted across list/map toggle to avoid globe remount races. */}
-        <div
-          className={cn(
-            'absolute inset-0',
-            viewMode !== 'map' && 'invisible pointer-events-none',
-          )}
-          aria-hidden={viewMode !== 'map'}
-        >
+        <div className="absolute inset-0">
           <DiscoveryMap
             ref={mapRef}
             accessToken={mapboxToken}
             styleId={styleId}
             projection={projection}
             markers={markers}
-            selectedMarkerId={selectedPlaceId}
+            selectedMarkerId={selectedPlaceId ?? focusInjectPlace?.id ?? null}
             temporaryPin={tempPin?.coordinates ?? null}
             onViewportChange={loadViewport}
             onCameraMove={syncCardAnchor}
             onBackgroundClick={handleBackgroundClick}
+            onSpotHover={handleSpotHover}
             onMarkerClick={(id) => {
+              selectionPinnedRef.current = false;
               setInspectSpot(null);
               setTempPin(null);
               setSelectedPlaceId(id);
@@ -742,6 +1120,7 @@ export function DiscoveryShell({ mapboxToken }: DiscoveryShellProps) {
             }}
             onMarkerHover={(id) => {
               if (quickOpen) return;
+              if (selectionPinnedRef.current) return;
               if (placeHoverClearTimerRef.current != null) {
                 window.clearTimeout(placeHoverClearTimerRef.current);
                 placeHoverClearTimerRef.current = null;
@@ -755,7 +1134,7 @@ export function DiscoveryShell({ mapboxToken }: DiscoveryShellProps) {
               // Delay clear so the pointer can move from the pin onto the card.
               placeHoverClearTimerRef.current = window.setTimeout(() => {
                 placeHoverClearTimerRef.current = null;
-                if (!placeCardHoverRef.current) {
+                if (!placeCardHoverRef.current && !selectionPinnedRef.current) {
                   setSelectedPlaceId(null);
                 }
               }, 220);
@@ -785,12 +1164,16 @@ export function DiscoveryShell({ mapboxToken }: DiscoveryShellProps) {
               });
           }}
           viewMode={viewMode}
-          onViewModeChange={setViewMode}
+          onViewModeChange={setDiscoveryView}
         />
 
-        {viewMode === 'map' ? (
-          <>
-            {!quickOpen && !selectedPlace && !inspectSpot ? <IntroBanner /> : null}
+        <>
+            {locationPickMode ? (
+              <ContributePickBanner onCancel={() => setLocationPickMode(false)} />
+            ) : null}
+            {!quickOpen && !selectedPlace && !inspectSpot && !locationPickMode ? (
+              <IntroBanner />
+            ) : null}
             {selectedPlace && !quickOpen ? (
               <PlacePreviewCard
                 place={selectedPlace}
@@ -808,13 +1191,35 @@ export function DiscoveryShell({ mapboxToken }: DiscoveryShellProps) {
                 }}
                 onPointerLeave={() => {
                   placeCardHoverRef.current = false;
+                  if (selectionPinnedRef.current) return;
                   setSelectedPlaceId(null);
                 }}
                 onClose={() => {
+                  selectionPinnedRef.current = false;
                   placeCardHoverRef.current = false;
                   setSelectedPlaceId(null);
                   setSelectedPlacePosts([]);
                   setSelectedPlaceDetails(null);
+                }}
+                onLikeChange={(liked, count) => {
+                  setSelectedPlaceDetails((prev) =>
+                    prev
+                      ? { ...prev, likedByMe: liked, likeCount: count }
+                      : prev,
+                  );
+                  patchCachedPlacePreview(selectedPlace.id, {
+                    likedByMe: liked,
+                    likeCount: count,
+                  });
+                }}
+                onDeleted={() => {
+                  const id = selectedPlace.id;
+                  selectionPinnedRef.current = false;
+                  placeCardHoverRef.current = false;
+                  setSelectedPlaceId(null);
+                  setSelectedPlacePosts([]);
+                  setSelectedPlaceDetails(null);
+                  setPlaces((prev) => prev.filter((place) => place.id !== id));
                 }}
               />
             ) : null}
@@ -851,36 +1256,7 @@ export function DiscoveryShell({ mapboxToken }: DiscoveryShellProps) {
               onPublish={() => void submitQuickAdd('published')}
               onSaveDraft={() => void submitQuickAdd('draft')}
             />
-          </>
-        ) : (
-          <div className="absolute inset-0 z-[20] overflow-auto bg-[var(--color-canvas)] p-4 pt-16 md:p-6 md:pt-16">
-            <div className="mx-auto grid max-w-5xl gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              {visiblePlaces.length === 0 ? (
-                <p className="col-span-full text-sm text-[var(--color-muted)]">
-                  {t('places:noPlacesInView')}
-                </p>
-              ) : (
-                visiblePlaces.map((place) => (
-                  <button
-                    key={place.id}
-                    type="button"
-                    onClick={() => {
-                      setViewMode('map');
-                      setSelectedPlaceId(place.id);
-                      mapRef.current?.flyTo(place.coordinates, 13);
-                    }}
-                    className="cursor-pointer rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface)] p-4 text-left shadow-[var(--shadow-low)] transition hover:border-[var(--color-border-strong)]"
-                  >
-                    <h3 className="font-semibold text-[var(--color-ink)]">{place.name}</h3>
-                    <p className="mt-1 text-sm text-[var(--color-muted)]">
-                      {[place.locality, place.countryCode].filter(Boolean).join(', ') || '—'}
-                    </p>
-                  </button>
-                ))
-              )}
-            </div>
-          </div>
-        )}
+        </>
 
         {confirmMove ? (
           <div className="absolute inset-0 z-[70] flex items-center justify-center bg-black/30 p-4">

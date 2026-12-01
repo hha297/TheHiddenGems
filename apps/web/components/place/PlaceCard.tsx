@@ -2,23 +2,30 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useState, type MouseEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Bookmark, Flag, Heart, MapPin, MoreHorizontal, Share2, Users } from 'lucide-react';
+import { Bookmark, Flag, Heart, MapPin, MoreHorizontal, Pencil, Share2, Trash2, Users } from 'lucide-react';
 import { getCategoryBySlug } from '@hiddengems/categories';
 import { AuthRequiredDialog } from '@/components/auth/AuthRequiredDialog';
 import { CategoryVisual } from '@/components/place/CategoryVisual';
+import { PlaceQuickEditDialog, type PlaceQuickEditPatch } from '@/components/place/PlaceQuickEditDialog';
 import { ReportDialog } from '@/components/place/ReportDialog';
 import { SaveCollectionDialog } from '@/components/place/SaveCollectionDialog';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { iconLabelClass, iconLabelStartClass } from '@/components/ui/icon-label';
+import { UserIdentity } from '@/components/social/UserIdentity';
 import { UserAvatar } from '@/components/ui/user-avatar';
 import { persistAuthReturn, useAuth } from '@/components/providers/AuthProvider';
 import { useToast } from '@/components/ui/toast';
 import { buildAuthHref } from '@/lib/auth/redirect';
 import { getCategoryIcon } from '@/lib/category-icons';
 import { formatRelativeTime } from '@/lib/format-relative-time';
-import { togglePlaceLike, toggleSavedPlace } from '@/lib/place-detail';
-import type { PlacePerson } from '@/lib/places';
+import { togglePlaceLike } from '@/lib/place-detail';
+import {
+  announcePlaceCardMenuOpen,
+  subscribePlaceCardMenuOpen,
+} from '@/lib/place-card-menu';
+import { deleteOwnedPlace, type PlacePerson } from '@/lib/places';
 import { cn } from '@/lib/utils';
 
 export type PlaceCardData = {
@@ -45,8 +52,11 @@ type PlaceCardProps = {
   className?: string;
   /** When false, render as non-link shell (map popup owns navigation). */
   linkToDetail?: boolean;
+  isOwner?: boolean;
   onLikeChange?: (liked: boolean, count: number) => void;
   onSaveChange?: (saved: boolean) => void;
+  onUpdated?: (patch: PlaceQuickEditPatch) => void;
+  onDeleted?: () => void;
   footer?: ReactNode;
 };
 
@@ -56,8 +66,11 @@ export function PlaceCard({
   href,
   className,
   linkToDetail = true,
+  isOwner = false,
   onLikeChange,
   onSaveChange,
+  onUpdated,
+  onDeleted,
   footer,
 }: PlaceCardProps) {
   const { t, i18n } = useTranslation(['places', 'categories', 'common', 'auth']);
@@ -71,8 +84,43 @@ export function PlaceCard({
   const [likePulse, setLikePulse] = useState(false);
   const [authOpen, setAuthOpen] = useState(false);
   const [saveOpen, setSaveOpen] = useState(false);
+  const [editOpen, setEditOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
+  const [likeBusy, setLikeBusy] = useState(false);
+  const [deleteBusy, setDeleteBusy] = useState(false);
+  const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    setLiked(Boolean(place.likedByMe));
+    setLikeCount(place.likeCount ?? 0);
+    setSaved(Boolean(place.savedByMe));
+  }, [place.id, place.likedByMe, place.likeCount, place.savedByMe]);
+
+  useEffect(() => subscribePlaceCardMenuOpen(place.id, () => setMenuOpen(false)), [place.id]);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    announcePlaceCardMenuOpen(place.id);
+
+    function onPointerDown(event: PointerEvent) {
+      const target = event.target as Node | null;
+      if (target && menuRef.current?.contains(target)) return;
+      setMenuOpen(false);
+    }
+
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape') setMenuOpen(false);
+    }
+
+    document.addEventListener('pointerdown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [menuOpen, place.id]);
 
   const category = place.primaryCategorySlug
     ? getCategoryBySlug(place.primaryCategorySlug)
@@ -101,10 +149,11 @@ export function PlaceCard({
   async function handleLike(e: MouseEvent) {
     e.preventDefault();
     e.stopPropagation();
-    if (!requireAuth()) return;
+    if (!requireAuth() || likeBusy) return;
     const prev = liked;
     const prevCount = likeCount;
     const next = !prev;
+    setLikeBusy(true);
     setLiked(next);
     setLikeCount(Math.max(0, prevCount + (next ? 1 : -1)));
     if (next) {
@@ -119,31 +168,22 @@ export function PlaceCard({
       setLiked(prev);
       setLikeCount(prevCount);
       pushToast({ tone: 'error', title: t('places:actionFailed') });
+    } finally {
+      setLikeBusy(false);
     }
   }
 
-  async function handleSave(e: MouseEvent) {
+  function handleSave(e: MouseEvent) {
     e.preventDefault();
     e.stopPropagation();
     if (!requireAuth()) return;
-    if (saved) {
-      setSaveOpen(true);
-      return;
-    }
-    try {
-      const next = await toggleSavedPlace(place.id, false);
-      setSaved(next);
-      onSaveChange?.(next);
-      pushToast({ tone: 'success', title: t('places:placeSaved') });
-      setSaveOpen(true);
-    } catch {
-      pushToast({ tone: 'error', title: t('places:saveFailed') });
-    }
+    setSaveOpen(true);
   }
 
   async function handleShare(e: MouseEvent) {
     e.preventDefault();
     e.stopPropagation();
+    setMenuOpen(false);
     const url =
       typeof window !== 'undefined'
         ? `${window.location.origin}/places/${place.slug}`
@@ -162,6 +202,37 @@ export function PlaceCard({
       } catch {
         pushToast({ tone: 'error', title: t('places:actionFailed') });
       }
+    }
+  }
+
+  function handleEdit(e: MouseEvent) {
+    e.preventDefault();
+    e.stopPropagation();
+    if (!isOwner) return;
+    setMenuOpen(false);
+    setEditOpen(true);
+  }
+
+  function requestDelete(e: MouseEvent) {
+    e.preventDefault();
+    e.stopPropagation();
+    if (!isOwner || deleteBusy) return;
+    setMenuOpen(false);
+    setDeleteConfirmOpen(true);
+  }
+
+  async function confirmDelete() {
+    if (!isOwner || deleteBusy) return;
+    setDeleteBusy(true);
+    try {
+      await deleteOwnedPlace(place.id);
+      setDeleteConfirmOpen(false);
+      pushToast({ tone: 'success', title: t('places:placeDeleted') });
+      onDeleted?.();
+    } catch {
+      pushToast({ tone: 'error', title: t('places:actionFailed') });
+    } finally {
+      setDeleteBusy(false);
     }
   }
 
@@ -203,45 +274,70 @@ export function PlaceCard({
         ) : (
           <span />
         )}
-        {!isCompact ? (
-          <div className="flex items-center gap-1">
-            <ActionIcon
-              label={t('places:like')}
-              active={liked}
-              pulse={likePulse}
-              onClick={handleLike}
-            >
-              <Heart className={cn('h-3.5 w-3.5', liked && 'fill-current')} />
-            </ActionIcon>
-            <ActionIcon
-              label={saved ? t('places:saved') : t('places:save')}
-              active={saved}
-              onClick={handleSave}
-            >
-              <Bookmark className={cn('h-3.5 w-3.5', saved && 'fill-current')} />
-            </ActionIcon>
-          </div>
-        ) : null}
+        <div className="flex items-center gap-1">
+          <ActionIcon
+            label={t('places:like')}
+            active={liked}
+            pulse={likePulse}
+            onClick={handleLike}
+          >
+            <Heart className={cn('h-3.5 w-3.5', liked && 'fill-current')} />
+          </ActionIcon>
+          <ActionIcon
+            label={saved ? t('places:saved') : t('places:save')}
+            active={saved}
+            onClick={handleSave}
+          >
+            <Bookmark className={cn('h-3.5 w-3.5', saved && 'fill-current')} />
+          </ActionIcon>
+        </div>
       </div>
     </div>
   );
 
   const moreMenu = !isCompact ? (
-    <div className="relative shrink-0">
+    <div ref={menuRef} className="relative shrink-0">
       <button
         type="button"
         aria-label={t('places:moreActions')}
+        aria-expanded={menuOpen}
         className="inline-flex h-7 w-7 items-center justify-center rounded-[var(--radius-sm)] text-[var(--color-muted)] transition hover:bg-[var(--color-surface-soft)] hover:text-[var(--color-ink)]"
         onClick={(e) => {
           e.preventDefault();
           e.stopPropagation();
-          setMenuOpen((v) => !v);
+          setMenuOpen((v) => {
+            const next = !v;
+            if (next) announcePlaceCardMenuOpen(place.id);
+            return next;
+          });
         }}
       >
         <MoreHorizontal className="h-4 w-4" />
       </button>
       {menuOpen ? (
-        <div className="absolute top-full right-0 z-30 mt-1 w-40 overflow-hidden rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface)] py-1 shadow-[var(--shadow-medium)]">
+        <div className="absolute top-full right-0 z-30 mt-1 w-44 overflow-hidden rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface)] py-1 shadow-[var(--shadow-medium)]">
+          {isOwner ? (
+            <>
+              <button
+                type="button"
+                className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs font-medium text-[var(--color-ink)] hover:bg-[var(--color-surface-soft)]"
+                onClick={handleEdit}
+              >
+                <Pencil className="h-3.5 w-3.5" />
+                {t('places:editPlace')}
+              </button>
+              <button
+                type="button"
+                disabled={deleteBusy}
+                className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs font-medium text-[var(--color-danger)] hover:bg-[var(--color-danger-soft)] disabled:opacity-60"
+                onClick={requestDelete}
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                {t('places:deletePlace')}
+              </button>
+              <div className="my-1 border-t border-[var(--color-border)]" />
+            </>
+          ) : null}
           <button
             type="button"
             className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs font-medium text-[var(--color-ink)] hover:bg-[var(--color-surface-soft)]"
@@ -250,20 +346,22 @@ export function PlaceCard({
             <Share2 className="h-3.5 w-3.5" />
             {t('places:share')}
           </button>
-          <button
-            type="button"
-            className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs font-medium text-[var(--color-danger)] hover:bg-[var(--color-danger-soft)]"
-            onClick={(e) => {
-              e.preventDefault();
-              e.stopPropagation();
-              setMenuOpen(false);
-              if (!requireAuth()) return;
-              setReportOpen(true);
-            }}
-          >
-            <Flag className="h-3.5 w-3.5" />
-            {t('places:reportPlace')}
-          </button>
+          {!isOwner ? (
+            <button
+              type="button"
+              className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs font-medium text-[var(--color-danger)] hover:bg-[var(--color-danger-soft)]"
+              onClick={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                setMenuOpen(false);
+                if (!requireAuth()) return;
+                setReportOpen(true);
+              }}
+            >
+              <Flag className="h-3.5 w-3.5" />
+              {t('places:reportPlace')}
+            </button>
+          ) : null}
         </div>
       ) : null}
     </div>
@@ -277,73 +375,103 @@ export function PlaceCard({
       )}
     >
       <div className="min-w-0">
-        <div className="flex items-start gap-2">
+        {/* Fixed title band so 1-line and 2-line names keep location/footer aligned. */}
+        <div
+          className={cn(
+            'flex items-start gap-2',
+            isCompact ? 'min-h-5' : 'h-[2.75rem]',
+          )}
+        >
           <h3
             className={cn(
               'min-w-0 flex-1 font-semibold tracking-tight text-[var(--color-ink)]',
               isCompact
-                ? 'truncate text-sm leading-snug'
-                : 'line-clamp-2 text-base leading-snug',
+                ? 'truncate text-sm leading-5'
+                : 'line-clamp-2 text-base leading-[1.375rem]',
             )}
           >
             {place.name}
           </h3>
           {moreMenu}
         </div>
-        {location ? (
-          <p
-            className={cn(
-              iconLabelStartClass,
-              'mt-1.5 gap-1 truncate text-sm text-[var(--color-muted)]',
+        {!isCompact || location ? (
+          <div className="mt-1.5 flex h-5 items-center justify-between gap-2">
+            {location ? (
+              <p
+                className={cn(
+                  iconLabelStartClass,
+                  'min-w-0 flex-1 gap-1 truncate text-sm text-[var(--color-muted)]',
+                )}
+              >
+                <MapPin className="opacity-70" aria-hidden />
+                <span className="truncate">{location}</span>
+              </p>
+            ) : (
+              <span className="min-w-0 flex-1" aria-hidden />
             )}
-          >
-            <MapPin className="opacity-70" aria-hidden />
-            <span className="truncate">{location}</span>
-          </p>
+            {!isCompact ? (
+              <span
+                className={cn(
+                  'inline-flex shrink-0 items-center gap-1 text-sm font-medium',
+                  liked ? 'text-[var(--color-primary)]' : 'text-[var(--color-muted)]',
+                )}
+                aria-label={`${t('places:like')}: ${likeCount}`}
+              >
+                <Heart className={cn('h-3.5 w-3.5', liked && 'fill-current')} aria-hidden />
+                {likeCount}
+              </span>
+            ) : null}
+          </div>
         ) : null}
       </div>
 
-      {(showAttribution || showContributions || likeCount > 0) && !isCompact ? (
-        <div className="mt-auto flex items-center justify-between gap-2 border-t border-[var(--color-border)]/60 pt-3">
+      {!isCompact ? (
+        <div className="mt-auto flex min-h-[3.25rem] items-center justify-between gap-2 border-t border-[var(--color-border)]/60 pt-3">
           {showAttribution && place.createdBy ? (
-            <div className="flex min-w-0 items-center gap-2">
-              <UserAvatar
-                name={place.createdBy.displayName}
-                imageUrl={place.createdBy.avatarUrl}
+            place.createdBy.username ? (
+              <UserIdentity
+                username={place.createdBy.username}
+                displayName={place.createdBy.displayName}
+                avatarUrl={place.createdBy.avatarUrl}
+                subtitle={
+                  formatRelativeTime(place.createdAt, i18n.language) ??
+                  t('places:createdThisPlace')
+                }
+                size="sm"
+                asLink={false}
               />
-              <div className="min-w-0">
-                <p className="truncate text-sm font-medium text-[var(--color-ink)]">
-                  {place.createdBy.displayName}
-                </p>
-                <p className="truncate text-xs text-[var(--color-muted)]">
-                  {formatRelativeTime(place.createdAt, i18n.language) ??
-                    t('places:createdThisPlace')}
-                </p>
+            ) : (
+              <div className="flex min-w-0 items-center gap-2">
+                <UserAvatar
+                  name={place.createdBy.displayName}
+                  imageUrl={place.createdBy.avatarUrl}
+                />
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-medium leading-5 text-[var(--color-ink)]">
+                    {place.createdBy.displayName}
+                  </p>
+                  <p className="truncate text-xs leading-4 text-[var(--color-muted)]">
+                    {formatRelativeTime(place.createdAt, i18n.language) ??
+                      t('places:createdThisPlace')}
+                  </p>
+                </div>
               </div>
-            </div>
+            )
           ) : showContributions ? (
             <span className="inline-flex items-center gap-1 text-xs font-medium text-[var(--color-muted)]">
               <Users className="h-3.5 w-3.5" aria-hidden />
               {t('places:contributionCount', { count: place.contributionCount })}
             </span>
           ) : (
-            <span />
+            <span className="min-w-0 flex-1" aria-hidden />
           )}
 
-          <div className="flex shrink-0 items-center gap-2.5 text-xs font-medium text-[var(--color-muted)]">
-            {showContributions && showAttribution ? (
-              <span className="inline-flex items-center gap-1">
-                <Users className="h-3 w-3" aria-hidden />
-                {place.contributionCount}
-              </span>
-            ) : null}
-            {likeCount > 0 ? (
-              <span className="inline-flex items-center gap-1">
-                <Heart className="h-3 w-3" aria-hidden />
-                {likeCount}
-              </span>
-            ) : null}
-          </div>
+          {showContributions && showAttribution ? (
+            <span className="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-[var(--color-muted)]">
+              <Users className="h-3 w-3" aria-hidden />
+              {place.contributionCount}
+            </span>
+          ) : null}
         </div>
       ) : null}
 
@@ -388,10 +516,16 @@ export function PlaceCard({
         open={saveOpen}
         onOpenChange={setSaveOpen}
         placeId={place.id}
-        onChanged={() => {
-          setSaved(true);
-          onSaveChange?.(true);
+        onChanged={(nextSaved) => {
+          setSaved(nextSaved);
+          onSaveChange?.(nextSaved);
         }}
+      />
+      <PlaceQuickEditDialog
+        open={editOpen}
+        onOpenChange={setEditOpen}
+        placeId={place.id}
+        onSaved={(patch) => onUpdated?.(patch)}
       />
       <ReportDialog
         open={reportOpen}
@@ -399,6 +533,16 @@ export function PlaceCard({
         targetType="place"
         targetId={place.id}
         onSubmitted={() => pushToast({ tone: 'success', title: t('places:reportSubmitted') })}
+      />
+      <ConfirmDialog
+        open={deleteConfirmOpen}
+        onOpenChange={setDeleteConfirmOpen}
+        title={t('places:deletePlace')}
+        description={t('places:deletePlaceConfirm')}
+        confirmLabel={t('common:delete')}
+        tone="danger"
+        confirming={deleteBusy}
+        onConfirm={() => void confirmDelete()}
       />
     </>
   );

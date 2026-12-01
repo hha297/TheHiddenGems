@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { Suspense } from 'react';
 import { PlaceDetailView } from '@/components/place/PlaceDetailView';
 import { fetchPlaceDetailBySlug } from '@/lib/place-detail';
 
@@ -74,9 +75,11 @@ export default async function PlaceDetailPage({ params }: PlaceDetailPageProps) 
   }
 
   return (
-    <PlaceDetailView
-      initial={detail}
-      mapboxToken={process.env.NEXT_PUBLIC_MAPBOX_ACCESS_TOKEN ?? null}
-    />
+    <Suspense fallback={null}>
+      <PlaceDetailView
+        initial={detail}
+        mapboxToken={process.env.NEXT_PUBLIC_MAPBOX_ACCESS_TOKEN ?? null}
+      />
+    </Suspense>
   );
 }

@@ -28,11 +28,14 @@ function SignInForm() {
   const nextFromQuery = safeRedirectPath(searchParams.get('next'), '/');
   const queryError = searchParams.get('error');
 
-  const [email, setEmail] = useState('');
+  const [email, setEmail] = useState(searchParams.get('email') ?? '');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(true);
   const [error, setError] = useState<string | null>(queryError);
+  const [recoveryKind, setRecoveryKind] = useState<'invalid_credentials' | 'email_not_confirmed' | null>(
+    null,
+  );
   const [pending, setPending] = useState(false);
 
   useEffect(() => {
@@ -53,6 +56,7 @@ function SignInForm() {
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError(null);
+    setRecoveryKind(null);
 
     const form = event.currentTarget;
     if (!form.checkValidity()) {
@@ -66,7 +70,15 @@ function SignInForm() {
     const result = await signInWithPassword(email.trim(), password, { rememberMe });
     setPending(false);
     if (result.error) {
-      setError(result.error);
+      if (result.failureKind === 'email_not_confirmed') {
+        setError(t('auth:signInEmailNotConfirmed'));
+        setRecoveryKind('email_not_confirmed');
+      } else if (result.failureKind === 'invalid_credentials') {
+        setError(t('auth:signInInvalidCredentials'));
+        setRecoveryKind('invalid_credentials');
+      } else {
+        setError(result.error);
+      }
       focusFormValidationTarget(form, ['sign-in-password', 'sign-in-email']);
       return;
     }
@@ -143,9 +155,25 @@ function SignInForm() {
         </div>
 
         {error ? (
-          <p className="text-sm text-[var(--color-danger)]" role="alert">
-            {error}
-          </p>
+          <div className="space-y-2" role="alert">
+            <p className="text-sm text-[var(--color-danger)]">{error}</p>
+            {recoveryKind === 'invalid_credentials' ? (
+              <p className="text-sm leading-relaxed text-[var(--color-body)]">
+                {t('auth:signInRecoveryHint')}
+              </p>
+            ) : null}
+            {recoveryKind === 'email_not_confirmed' ? (
+              <Link
+                href={buildAuthHref('/verify-email', {
+                  email: email.trim() || null,
+                  next: nextFromQuery,
+                })}
+                className="inline-flex text-sm font-semibold text-[var(--color-primary)] hover:underline"
+              >
+                {t('auth:signInVerifyInstead')}
+              </Link>
+            ) : null}
+          </div>
         ) : null}
 
         <Button type="submit" className="w-full" disabled={pending}>
@@ -156,7 +184,7 @@ function SignInForm() {
       <p className="mt-6 text-center text-sm text-[var(--color-muted)]">
         {t('auth:noAccount')}{' '}
         <Link
-          href={buildAuthHref('/sign-up', { next: nextFromQuery })}
+          href={buildAuthHref('/sign-up', { email: email.trim() || null, next: nextFromQuery })}
           className="cursor-pointer font-semibold text-[var(--color-primary)] hover:underline"
         >
           {t('auth:createAccount')}

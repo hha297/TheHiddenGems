@@ -1,6 +1,20 @@
 {
   "searchPlaceholder": "Sök platser, städer, länder…",
   "addPlace": "Lägg till plats",
+  "contribute": "Bidra",
+  "contributeAddPlace": "Lägg till en ny plats",
+  "contributeAddPlaceHint": "Välj en punkt på kartan och fyll i detaljerna.",
+  "contributeShareExperience": "Dela en upplevelse",
+  "contributeShareExperienceHint": "Hitta en plats och lägg till en anteckning eller foton.",
+  "contributeShareExperiencePickerBody": "Sök efter en communityplats för att dela din upplevelse.",
+  "contributeSuggestEdit": "Föreslå en redigering",
+  "contributeSuggestEditHint": "Föreslå rättelser av platsinformation.",
+  "comingSoon": "Kommer snart",
+  "contributeFindPlacePlaceholder": "Sök communityplatser…",
+  "contributeFindPlaceHint": "Skriv minst 2 tecken för att söka.",
+  "contributeNoPlacesFound": "Inga matchande platser hittades.",
+  "contributePickLocationTitle": "Välj en plats",
+  "contributePickLocationBody": "Klicka på kartan för att placera din upptäckt. Du kan också söka en adress ovan.",
   "moreFilters": "Fler filter",
   "moreCategories": "Fler kategorier",
   "advancedFilters": "Avancerade filter",
@@ -15,5 +29,7 @@
   "openFilters": "Öppna filter",
   "introTitle": "Upptäck platser värda att känna till",
   "introBody": "En communitykarta av verkliga upplevelser — natur, lokala favoriter, användbara fynd och förbisedda hörn.",
-  "dismissIntro": "Jag förstår"
+  "dismissIntro": "Jag förstår",
+  "communityResult": "Community",
+  "mapResult": "Map"
 }

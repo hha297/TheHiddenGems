@@ -30,7 +30,7 @@ function ResetPasswordForm() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    let mounted = true;
+    const mounted = true;
     async function check() {
       try {
         const supabase = createClient();

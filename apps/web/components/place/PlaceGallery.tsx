@@ -120,14 +120,18 @@ export function PlaceGallery({
               type="button"
               onClick={() => setActive(index)}
               className={cn(
-                'h-[4.5rem] w-[5.5rem] shrink-0 overflow-hidden rounded-[var(--radius-md)] ring-2 transition',
+                'h-[4.5rem] w-[5.5rem] shrink-0 rounded-[var(--radius-md)] border-2 p-0 transition',
                 index === active
-                  ? 'ring-[var(--color-primary)]'
-                  : 'ring-transparent opacity-80 hover:opacity-100',
+                  ? 'border-[var(--color-primary)]'
+                  : 'border-transparent opacity-80 hover:opacity-100',
               )}
             >
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={item.url} alt="" className="h-full w-full object-cover" />
+              <img
+                src={item.url}
+                alt=""
+                className="h-full w-full rounded-[calc(var(--radius-md)-2px)] object-cover"
+              />
             </button>
           ))}
         </div>

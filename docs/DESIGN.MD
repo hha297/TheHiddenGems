@@ -23,7 +23,7 @@ The same design language applies across web and mobile, but layouts and interact
 
 - Warm ivory canvas (`#F3F2EA`) rather than pure white as the default page background.
 - Deep forest green (`#174C3C`) is the primary brand/action color; nature lime (`#A8D96C`) is a supporting accent, not a second competing CTA color.
-- Darker Grotesque is the default typeface for interface and headings; Tiny5 is reserved for the brand wordmark.
+- JetBrains Mono is the default typeface for interface and headings; Tiny5 is reserved for the brand wordmark.
 - Photography-led cards and place pages; images should feel authentic and varied rather than stock-like.
 - Minimal borders: use spacing, surface contrast, and hierarchy first; use hairlines where boundaries aid comprehension.
 - Moderate corner radii (8–16px) for cards and controls; avoid both sharp enterprise geometry and excessive pill-shaped UI.
@@ -88,37 +88,35 @@ Do not recolor the underlying map to force brand colors. Maintain geographic leg
 
 ### Font Family
 
-**Darker Grotesque** is the primary typeface for interface text, headings, navigation, and controls. **Tiny5** is used only for the brand wordmark (`font-logo`).
+**JetBrains Mono** is the primary typeface for interface text, headings, navigation, and controls. **Tiny5** is used only for the brand wordmark (`font-logo`).
 
-Fallback stack: `Darker Grotesque` → `system-ui` → sans-serif.
+Fallback stack: `JetBrains Mono` → system monospace → sans-serif.
 
 Web fonts are loaded in `apps/web/lib/fonts.ts` (`--font-sans-face`, `--font-logo-face`).
-
-Monospace is reserved for technical/debug content and is not part of the consumer-facing brand system.
 
 ### Hierarchy
 
 | Token                     |                       Size | Weight | Line Height | Use                               |
 | ------------------------- | -------------------------: | -----: | ----------: | --------------------------------- |
-| `{typography.display-xl}` | 60px desktop / 44px mobile |    700 |        1.08 | Landing-page hero only            |
-| `{typography.display-lg}` | 44px desktop / 36px mobile |    700 |        1.12 | Major editorial/marketing heading |
-| `{typography.heading-xl}` | 36px desktop / 32px mobile |    700 |         1.2 | Main page title                   |
-| `{typography.heading-lg}` |                       28px |    700 |        1.25 | Section heading                   |
-| `{typography.heading-md}` |                       24px |    650 |         1.3 | Card group / place title          |
-| `{typography.heading-sm}` |                       21px |    650 |        1.35 | Compact card title                |
-| `{typography.body-lg}`    |                       23px |    400 |        1.55 | Introductory/editorial copy       |
-| `{typography.body-md}`    |                       21px |    400 |         1.5 | Default body copy                 |
-| `{typography.body-sm}`    |                       19px |    400 |         1.5 | Supporting copy                   |
-| `{typography.label-md}`   |                       19px |    600 |        1.35 | Form labels and controls          |
-| `{typography.meta}`       |                       17px |    500 |         1.4 | Location, category, timestamps    |
-| `{typography.button}`     |                       19px |    650 |           1 | Button labels                     |
+| `{typography.display-xl}` | 56px desktop / 40px mobile |    700 |        1.08 | Landing-page hero only            |
+| `{typography.display-lg}` | 40px desktop / 32px mobile |    700 |        1.12 | Major editorial/marketing heading |
+| `{typography.heading-xl}` | 32px desktop / 28px mobile |    700 |         1.2 | Main page title                   |
+| `{typography.heading-lg}` |                       24px |    700 |        1.25 | Section heading                   |
+| `{typography.heading-md}` |                       20px |    650 |         1.3 | Card group / place title          |
+| `{typography.heading-sm}` |                       18px |    650 |        1.35 | Compact card title                |
+| `{typography.body-lg}`    |                       20px |    400 |        1.55 | Introductory/editorial copy       |
+| `{typography.body-md}`    |                       18px |    400 |         1.5 | Default body copy                 |
+| `{typography.body-sm}`    |                       14px |    400 |         1.5 | Supporting copy                   |
+| `{typography.label-md}`   |                       14px |    600 |        1.35 | Form labels and controls          |
+| `{typography.meta}`       |                       14px |    500 |         1.4 | Location, category, timestamps    |
+| `{typography.button}`     |                       16px |    650 |           1 | Button labels                     |
 
 Use sentence case for headings and labels. Avoid widespread uppercase text; reserve uppercase or letter-spaced eyebrow labels for rare editorial section markers. Avoid excessive bolding. Hierarchy should come from size, weight, spacing, and content structure.
 
 ### Principles
 
 - Prioritize legibility at real mobile sizes.
-- Use 21px as the default body size where space allows; do not shrink body copy to fit dense cards.
+- Use 18px as the default body size where space allows; do not shrink body copy to fit dense cards.
 - Place titles before metadata and keep metadata visually quieter.
 - Avoid long all-caps labels.
 - Do not use serif typography as a substitute for strong layout hierarchy.

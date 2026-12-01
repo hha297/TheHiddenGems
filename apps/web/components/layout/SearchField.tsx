@@ -10,6 +10,10 @@ export type SearchHit = {
   name: string;
   subtitle: string | null;
   coordinates: { latitude: number; longitude: number } | null;
+  /** Community place slug when `source` is `community`. */
+  slug?: string | null;
+  /** Distinguishes Hidden Gems places from Mapbox geography hits. */
+  source?: 'community' | 'mapbox';
 };
 
 type SearchFieldProps = {
@@ -116,7 +120,18 @@ export function SearchField({
                     onSelectHit(hit);
                   }}
                 >
-                  <div className="text-sm font-semibold text-[var(--color-ink)]">{hit.name}</div>
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="text-sm font-semibold text-[var(--color-ink)]">{hit.name}</div>
+                    {hit.source === 'community' ? (
+                      <span className="shrink-0 text-[10px] font-semibold uppercase tracking-wide text-[var(--color-primary)]">
+                        {t('navigation:communityResult')}
+                      </span>
+                    ) : hit.source === 'mapbox' ? (
+                      <span className="shrink-0 text-[10px] font-semibold uppercase tracking-wide text-[var(--color-muted)]">
+                        {t('navigation:mapResult')}
+                      </span>
+                    ) : null}
+                  </div>
                   {hit.subtitle ? (
                     <div className="text-xs text-[var(--color-muted)]">{hit.subtitle}</div>
                   ) : null}

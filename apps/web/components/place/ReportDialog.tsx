@@ -19,7 +19,7 @@ const REASONS = [
 type ReportDialogProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  targetType: 'place' | 'post' | 'comment';
+  targetType: 'place' | 'post' | 'comment' | 'user';
   targetId: string;
   onSubmitted?: () => void;
 };

@@ -2,9 +2,21 @@
 
 import { useEffect, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
+import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { useTranslation } from 'react-i18next';
-import { X } from 'lucide-react';
+import { Check, FolderPlus, MoreHorizontal, Pencil, Trash2, X } from 'lucide-react';
+import { CollectionStyleEditor } from '@/components/place/CollectionStyleEditor';
 import { Button } from '@/components/ui/button';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
+import { iconLabelClass } from '@/components/ui/icon-label';
+import { deleteCollection, updateCollectionMeta } from '@/lib/account';
+import {
+  resolveCollectionColor,
+  resolveCollectionForeground,
+  resolveCollectionIcon,
+  type CollectionColorKey,
+  type CollectionIconKey,
+} from '@/lib/collection-style';
 import {
   createCollection,
   listUserCollections,
@@ -17,8 +29,22 @@ type SaveCollectionDialogProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   placeId: string;
-  onChanged?: () => void;
+  onChanged?: (saved: boolean) => void;
 };
+
+type EditorState = {
+  id: string | null;
+  name: string;
+  iconKey: CollectionIconKey;
+  colorKey: CollectionColorKey;
+};
+
+const emptyEditor = (): EditorState => ({
+  id: null,
+  name: '',
+  iconKey: 'bookmark',
+  colorKey: 'forest',
+});
 
 export function SaveCollectionDialog({
   open,
@@ -26,19 +52,27 @@ export function SaveCollectionDialog({
   placeId,
   onChanged,
 }: SaveCollectionDialogProps) {
-  const { t } = useTranslation(['places', 'common']);
+  const { t } = useTranslation(['places', 'common', 'auth']);
   const [collections, setCollections] = useState<UserCollection[]>([]);
   const [loading, setLoading] = useState(false);
-  const [newName, setNewName] = useState('');
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [savingMeta, setSavingMeta] = useState(false);
+  const [editor, setEditor] = useState<EditorState>(emptyEditor);
   const [error, setError] = useState<string | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<UserCollection | null>(null);
 
   useEffect(() => {
     if (!open) return;
     let cancelled = false;
     setLoading(true);
+    setError(null);
+    setEditor(emptyEditor());
     void listUserCollections(placeId)
       .then((cols) => {
         if (!cancelled) setCollections(cols);
+      })
+      .catch(() => {
+        if (!cancelled) setError(t('places:saveFailed'));
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -46,51 +80,149 @@ export function SaveCollectionDialog({
     return () => {
       cancelled = true;
     };
-  }, [open, placeId]);
+  }, [open, placeId, t]);
+
+  function notifySaved(saved: boolean) {
+    // Defer so parent setState never runs inside this component's render/updater.
+    queueMicrotask(() => {
+      onChanged?.(saved);
+    });
+  }
+
+  function reportSaved(cols: UserCollection[]) {
+    notifySaved(cols.some((c) => c.containsPlace));
+  }
 
   async function toggle(col: UserCollection) {
+    if (busyId || editor.id) return;
     setError(null);
+    setBusyId(col.id);
+    const include = !col.containsPlace;
+    const previous = collections;
+    setCollections((prev) =>
+      prev.map((c) => (c.id === col.id ? { ...c, containsPlace: include } : c)),
+    );
     try {
-      await setPlaceInCollection(col.id, placeId, !col.containsPlace);
+      const { saved } = await setPlaceInCollection(col.id, placeId, include);
       setCollections((prev) =>
-        prev.map((c) =>
-          c.id === col.id ? { ...c, containsPlace: !c.containsPlace } : c,
-        ),
+        prev.map((c) => (c.id === col.id ? { ...c, containsPlace: include } : c)),
       );
-      onChanged?.();
+      notifySaved(saved);
     } catch {
+      setCollections(previous);
       setError(t('places:saveFailed'));
+    } finally {
+      setBusyId(null);
     }
   }
 
-  async function handleCreate() {
+  function startCreate() {
+    setEditor(emptyEditor());
+  }
+
+  function startEdit(col: UserCollection) {
+    setEditor({
+      id: col.id,
+      name: col.isDefault ? t('places:defaultCollection') : col.name,
+      iconKey: col.iconKey,
+      colorKey: col.colorKey,
+    });
+  }
+
+  async function handleSaveEditor() {
+    const name = editor.name.trim();
+    if (!name || savingMeta) return;
     setError(null);
+    setSavingMeta(true);
     try {
-      const created = await createCollection(newName);
-      await setPlaceInCollection(created.id, placeId, true);
-      setCollections((prev) => [...prev, { ...created, containsPlace: true }]);
-      setNewName('');
-      onChanged?.();
+      if (editor.id) {
+        const target = collections.find((c) => c.id === editor.id);
+        await updateCollectionMeta(editor.id, {
+          name: target?.isDefault ? undefined : name,
+          iconKey: editor.iconKey,
+          colorKey: editor.colorKey,
+        });
+        setCollections((prev) =>
+          prev.map((c) =>
+            c.id === editor.id
+              ? {
+                  ...c,
+                  name: target?.isDefault ? c.name : name,
+                  iconKey: editor.iconKey,
+                  colorKey: editor.colorKey,
+                }
+              : c,
+          ),
+        );
+        setEditor(emptyEditor());
+      } else {
+        const created = await createCollection(name, {
+          iconKey: editor.iconKey,
+          colorKey: editor.colorKey,
+        });
+        const { saved } = await setPlaceInCollection(created.id, placeId, true);
+        setCollections((prev) => [...prev, { ...created, containsPlace: true }]);
+        notifySaved(saved);
+        setEditor(emptyEditor());
+      }
     } catch {
       setError(t('places:saveFailed'));
+    } finally {
+      setSavingMeta(false);
     }
   }
+
+  function requestDelete(col: UserCollection) {
+    if (col.isDefault || busyId) return;
+    setPendingDelete(col);
+  }
+
+  async function confirmDeleteCollection() {
+    const col = pendingDelete;
+    if (!col || col.isDefault || busyId) return;
+    setBusyId(col.id);
+    setError(null);
+    const previous = collections;
+    try {
+      await deleteCollection(col.id);
+      const next = collections.filter((c) => c.id !== col.id);
+      setCollections(next);
+      reportSaved(next);
+      if (editor.id === col.id) setEditor(emptyEditor());
+      setPendingDelete(null);
+    } catch {
+      setCollections(previous);
+      setError(t('places:saveFailed'));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  const selectedCount = collections.filter((c) => c.containsPlace).length;
+  const editingExisting = Boolean(editor.id);
 
   return (
+    <>
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-[80] bg-[var(--color-overlay)]" />
         <Dialog.Content
           className={cn(
-            'fixed top-1/2 left-1/2 z-[81] w-[min(100%-2rem,24rem)] -translate-x-1/2 -translate-y-1/2',
+            'fixed top-1/2 left-1/2 z-[81] w-[min(100%-1rem,48rem)] -translate-x-1/2 -translate-y-1/2',
+            'max-h-[min(88vh,48rem)] overflow-y-auto',
             'rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-surface)]',
-            'p-6 shadow-[var(--shadow-medium)] focus:outline-none',
+            'p-5 shadow-[var(--shadow-medium)] focus:outline-none sm:p-6',
           )}
         >
           <div className="mb-1 flex items-start justify-between gap-3">
-            <Dialog.Title className="text-base font-semibold text-[var(--color-ink)]">
-              {t('places:saveToCollection')}
-            </Dialog.Title>
+            <div>
+              <Dialog.Title className="text-base font-semibold text-[var(--color-ink)]">
+                {t('places:saveToCollection')}
+              </Dialog.Title>
+              <Dialog.Description className="mt-1 text-sm text-[var(--color-muted)]">
+                {t('places:saveToCollectionHint')}
+              </Dialog.Description>
+            </div>
             <Dialog.Close asChild>
               <Button variant="ghost" size="icon" aria-label={t('common:close')} className="h-9 w-9">
                 <X className="h-4 w-4" />
@@ -99,57 +231,246 @@ export function SaveCollectionDialog({
           </div>
 
           {loading ? (
-            <p className="mt-4 text-sm text-[var(--color-muted)]">{t('common:loading')}</p>
+            <p className="mt-6 text-sm text-[var(--color-muted)]">{t('common:loading')}</p>
+          ) : collections.length === 0 && !editingExisting ? (
+            <div className="mt-6 rounded-[var(--radius-md)] border border-dashed border-[var(--color-border)] px-4 py-8 text-center">
+              <FolderPlus className="mx-auto h-8 w-8 text-[var(--color-muted)]" aria-hidden />
+              <p className="mt-3 text-sm font-medium text-[var(--color-ink)]">
+                {t('places:noCollectionsYet')}
+              </p>
+              <p className="mt-1 text-xs text-[var(--color-muted)]">
+                {t('places:createCollectionEmptyHint')}
+              </p>
+            </div>
           ) : (
-            <ul className="mt-4 max-h-56 space-y-1 overflow-auto">
-              {collections.map((col) => (
-                <li key={col.id}>
-                  <button
-                    type="button"
-                    onClick={() => void toggle(col)}
-                    className={cn(
-                      'flex w-full items-center justify-between rounded-[var(--radius-md)] px-3 py-2.5 text-left text-sm',
-                      col.containsPlace
-                        ? 'bg-[var(--color-primary-soft)] text-[var(--color-primary)]'
-                        : 'hover:bg-[var(--color-surface-soft)] text-[var(--color-ink)]',
-                    )}
-                  >
-                    <span className="font-medium">
-                      {col.isDefault ? t('places:defaultCollection') : col.name}
-                    </span>
-                    <span className="text-xs">
-                      {col.containsPlace ? t('places:saved') : t('places:addToCollection')}
-                    </span>
-                  </button>
-                </li>
-              ))}
-              {collections.length === 0 ? (
-                <li className="px-1 text-sm text-[var(--color-muted)]">
-                  {t('places:noCollectionsYet')}
-                </li>
-              ) : null}
+            <ul className="mt-5 max-h-60 space-y-2.5 overflow-auto pr-0.5" role="listbox" aria-multiselectable>
+              {collections.map((col) => {
+                const selected = col.containsPlace;
+                const busy = busyId === col.id;
+                const editing = editor.id === col.id;
+                const Icon = resolveCollectionIcon(col.iconKey);
+                const color = resolveCollectionColor(col.colorKey);
+                const fg = resolveCollectionForeground(col.colorKey);
+                const label = col.isDefault ? t('places:defaultCollection') : col.name;
+                return (
+                  <li key={col.id}>
+                    <div
+                      className={cn(
+                        'group flex items-center gap-1 rounded-[var(--radius-lg)] border p-1.5 transition duration-200',
+                        selected
+                          ? 'shadow-[var(--shadow-low)]'
+                          : 'border-[var(--color-border)] bg-[var(--color-surface)] hover:border-[var(--color-border-strong)]',
+                        editing && 'ring-2 ring-[var(--color-primary)]/35',
+                        busy && 'opacity-70',
+                      )}
+                      style={
+                        selected
+                          ? {
+                              backgroundColor: `${color}18`,
+                              borderColor: color,
+                            }
+                          : undefined
+                      }
+                    >
+                      <button
+                        type="button"
+                        role="option"
+                        aria-selected={selected}
+                        disabled={Boolean(busyId) || Boolean(editor.id)}
+                        onClick={() => void toggle(col)}
+                        className="flex shrink-0 items-center rounded-[calc(var(--radius-lg)-4px)] py-1.5 pl-2"
+                      >
+                        <span
+                          className="inline-flex h-11 w-11 items-center justify-center rounded-[0.85rem] shadow-[var(--shadow-low)]"
+                          style={{ backgroundColor: color, color: fg }}
+                          aria-hidden
+                        >
+                          <Icon className="h-[18px] w-[18px]" strokeWidth={2.35} />
+                        </span>
+                      </button>
+
+                      <div className="flex min-w-0 flex-1 items-center gap-0.5">
+                        <button
+                          type="button"
+                          disabled={Boolean(busyId) || Boolean(editor.id)}
+                          onClick={() => void toggle(col)}
+                          className="min-w-0 flex-1 truncate py-1.5 pl-2 text-left text-sm font-semibold tracking-tight text-[var(--color-ink)]"
+                        >
+                          {label}
+                        </button>
+
+                        <DropdownMenu.Root>
+                          <DropdownMenu.Trigger asChild>
+                            <button
+                              type="button"
+                              aria-label={t('places:moreActions')}
+                              disabled={Boolean(busyId)}
+                              className={cn(
+                                'inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[var(--radius-sm)] text-[var(--color-muted)] transition',
+                                'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100',
+                                'focus-visible:opacity-100 focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]',
+                                'hover:bg-[var(--color-surface-muted)] hover:text-[var(--color-ink)]',
+                                'data-[state=open]:bg-[var(--color-surface-muted)] data-[state=open]:text-[var(--color-ink)] data-[state=open]:opacity-100',
+                                '[@media(hover:none)]:opacity-100',
+                                editing && 'opacity-100',
+                              )}
+                            >
+                              <MoreHorizontal className="h-4 w-4" />
+                            </button>
+                          </DropdownMenu.Trigger>
+                          <DropdownMenu.Portal>
+                            <DropdownMenu.Content
+                              align="start"
+                              sideOffset={6}
+                              className="z-[90] min-w-[9.5rem] overflow-hidden rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface)] p-1 shadow-[var(--shadow-medium)]"
+                            >
+                              <DropdownMenu.Item
+                                onSelect={() => startEdit(col)}
+                                className="flex cursor-pointer items-center gap-2 rounded-[var(--radius-sm)] px-2.5 py-2 text-sm text-[var(--color-ink)] outline-none data-[highlighted]:bg-[var(--color-surface-soft)]"
+                              >
+                                <Pencil className="h-3.5 w-3.5" aria-hidden />
+                                {t('common:edit')}
+                              </DropdownMenu.Item>
+                              {!col.isDefault ? (
+                                <DropdownMenu.Item
+                                  onSelect={() => requestDelete(col)}
+                                  className="flex cursor-pointer items-center gap-2 rounded-[var(--radius-sm)] px-2.5 py-2 text-sm text-[var(--color-danger)] outline-none data-[highlighted]:bg-[var(--color-danger-soft)]"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" aria-hidden />
+                                  {t('common:delete')}
+                                </DropdownMenu.Item>
+                              ) : null}
+                            </DropdownMenu.Content>
+                          </DropdownMenu.Portal>
+                        </DropdownMenu.Root>
+                      </div>
+
+                      <button
+                        type="button"
+                        tabIndex={-1}
+                        aria-hidden
+                        disabled={Boolean(busyId) || Boolean(editor.id)}
+                        onClick={() => void toggle(col)}
+                        className="mr-1 inline-flex shrink-0 items-center justify-center rounded-[calc(var(--radius-lg)-4px)] p-1.5"
+                      >
+                        <span
+                          className={cn(
+                            'inline-flex h-7 w-7 items-center justify-center rounded-full transition duration-200',
+                            selected
+                              ? 'bg-[var(--color-primary)] text-[var(--color-on-primary)] shadow-[var(--shadow-low)]'
+                              : 'border border-[var(--color-border-strong)] bg-[var(--color-surface)] text-transparent group-hover:border-[var(--color-primary)]/40',
+                          )}
+                        >
+                          <Check className="h-3.5 w-3.5" strokeWidth={3} />
+                        </span>
+                      </button>
+                    </div>
+                  </li>
+                );
+              })}
             </ul>
           )}
 
-          <div className="mt-4 flex gap-2">
-            <input
-              value={newName}
-              onChange={(e) => setNewName(e.target.value)}
-              placeholder={t('places:newCollectionPlaceholder')}
-              className="min-w-0 flex-1 rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-sm outline-none focus:border-[var(--color-border-strong)]"
+          <div className="mt-4 space-y-3 border-t border-[var(--color-border)] pt-4">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-xs font-semibold text-[var(--color-ink)]">
+                {editingExisting ? t('common:edit') : t('places:createCollection')}
+              </p>
+              {editingExisting ? (
+                <button
+                  type="button"
+                  className="text-xs font-semibold text-[var(--color-muted)] hover:text-[var(--color-ink)]"
+                  onClick={startCreate}
+                >
+                  {t('common:cancel')}
+                </button>
+              ) : null}
+            </div>
+
+            <CollectionStyleEditor
+              value={{
+                name: editor.name,
+                iconKey: editor.iconKey,
+                colorKey: editor.colorKey,
+              }}
+              onChange={(next) =>
+                setEditor((prev) => ({
+                  ...prev,
+                  name: next.name,
+                  iconKey: next.iconKey,
+                  colorKey: next.colorKey,
+                }))
+              }
+              namePlaceholder={t('places:newCollectionPlaceholder')}
+              nameDisabled={
+                savingMeta ||
+                (editingExisting && Boolean(collections.find((c) => c.id === editor.id)?.isDefault))
+              }
+              onNameKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  void handleSaveEditor();
+                }
+              }}
             />
+
             <Button
-              variant="secondary"
-              disabled={!newName.trim()}
-              onClick={() => void handleCreate()}
+              variant={editingExisting ? 'secondary' : 'primary'}
+              disabled={!editor.name.trim() || savingMeta}
+              className={cn(iconLabelClass, 'mt-3 w-full sm:w-auto')}
+              onClick={() => void handleSaveEditor()}
             >
-              {t('places:createCollection')}
+              <span>
+                {savingMeta
+                  ? t('common:loading')
+                  : editingExisting
+                    ? t('common:save')
+                    : t('places:createCollection')}
+              </span>
             </Button>
           </div>
 
-          {error ? <p className="mt-2 text-sm text-[var(--color-danger)]">{error}</p> : null}
+          {error ? (
+            <p className="mt-3 text-sm text-[var(--color-danger)]" role="alert">
+              {error}
+            </p>
+          ) : null}
+
+          <div className="mt-5 flex items-center justify-between gap-3">
+            <p className="text-xs text-[var(--color-muted)]">
+              {selectedCount > 0
+                ? t('places:collectionsSelected', { count: selectedCount })
+                : t('places:notInAnyCollection')}
+            </p>
+            <Button
+              type="button"
+              variant="primary"
+              size="sm"
+              className={iconLabelClass}
+              onClick={() => {
+                reportSaved(collections);
+                onOpenChange(false);
+              }}
+            >
+              <span>{t('common:done')}</span>
+            </Button>
+          </div>
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>
+
+    <ConfirmDialog
+      open={Boolean(pendingDelete)}
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen) setPendingDelete(null);
+      }}
+      title={t('common:delete')}
+      description={t('auth:deleteCollectionConfirm')}
+      confirmLabel={t('common:delete')}
+      tone="danger"
+      confirming={Boolean(pendingDelete && busyId === pendingDelete.id)}
+      onConfirm={() => void confirmDeleteCollection()}
+    />
+    </>
   );
 }

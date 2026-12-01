@@ -5,11 +5,12 @@ import { cn } from '@/lib/utils';
 type UserAvatarProps = {
   name: string;
   imageUrl?: string | null;
-  size?: 'sm' | 'md';
+  size?: 'sm' | 'md' | 'lg';
   className?: string;
 };
 
-function initialsFromName(name: string): string {
+/** Shared initials for fallback avatars — two letters when possible. */
+export function initialsFromName(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean);
   if (parts.length === 0) return '?';
   const first = parts[0] ?? '';
@@ -18,8 +19,15 @@ function initialsFromName(name: string): string {
   return `${first.charAt(0)}${second.charAt(0)}`.toUpperCase() || '?';
 }
 
+/** Box + initials size — keep trigger / menu / cards in sync via this map only. */
+const SIZE_CLASS = {
+  sm: 'h-7 w-7 text-[13px]',
+  md: 'h-9 w-9 text-[15px]',
+  lg: 'h-8 w-8 text-[14px]',
+} as const;
+
 export function UserAvatar({ name, imageUrl, size = 'sm', className }: UserAvatarProps) {
-  const dim = size === 'md' ? 'h-9 w-9 text-sm' : 'h-7 w-7 text-xs';
+  const dim = SIZE_CLASS[size];
   const label = initialsFromName(name);
 
   if (imageUrl) {
@@ -41,7 +49,7 @@ export function UserAvatar({ name, imageUrl, size = 'sm', className }: UserAvata
     <span
       aria-hidden
       className={cn(
-        'inline-flex shrink-0 items-center justify-center rounded-full bg-[var(--color-primary)] font-semibold text-[var(--color-on-primary)]',
+        'inline-flex shrink-0 items-center justify-center rounded-full bg-[var(--color-primary)] font-semibold leading-none text-[var(--color-on-primary)]',
         dim,
         className,
       )}

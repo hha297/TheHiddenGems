@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { BrandMark } from '@/components/brand/BrandMark';
 import { cn } from '@/lib/utils';
@@ -14,15 +15,29 @@ type AuthShellProps = {
 
 /**
  * Two-column editorial auth layout (desktop 50/50) / single column (mobile).
- * No Mapbox — static brand panel + earth.gif only.
+ * Fixed to the viewport so only the form column scrolls — never the document.
  */
 export function AuthShell({ children, title, description, className }: AuthShellProps) {
   const { t } = useTranslation(['auth', 'common']);
+  const year = new Date().getFullYear();
+
+  useEffect(() => {
+    const html = document.documentElement;
+    const body = document.body;
+    const prevHtmlOverflow = html.style.overflow;
+    const prevBodyOverflow = body.style.overflow;
+    html.style.overflow = 'hidden';
+    body.style.overflow = 'hidden';
+    return () => {
+      html.style.overflow = prevHtmlOverflow;
+      body.style.overflow = prevBodyOverflow;
+    };
+  }, []);
 
   return (
-    <div className="min-h-[100dvh] bg-[var(--color-canvas)]">
-      <div className="grid min-h-[100dvh] lg:grid-cols-2">
-        <aside className="relative hidden min-h-[100dvh] overflow-hidden lg:flex lg:flex-col lg:p-10 xl:p-12">
+    <div className="fixed inset-0 z-0 flex overflow-hidden bg-[var(--color-canvas)]">
+      <div className="grid min-h-0 w-full flex-1 lg:grid-cols-2">
+        <aside className="relative hidden min-h-0 overflow-hidden lg:flex lg:flex-col lg:p-10 xl:p-12">
           <div
             className="absolute inset-0"
             style={{
@@ -48,7 +63,7 @@ export function AuthShell({ children, title, description, className }: AuthShell
             aria-hidden
           />
 
-          <div className="relative z-10">
+          <div className="relative z-10 shrink-0">
             <BrandMark
               size="md"
               priority
@@ -57,7 +72,7 @@ export function AuthShell({ children, title, description, className }: AuthShell
             />
           </div>
 
-          <div className="relative z-10 mx-auto flex flex-1 max-w-xl flex-col items-center justify-center px-4 text-center">
+          <div className="relative z-10 mx-auto flex min-h-0 flex-1 max-w-xl flex-col items-center justify-center px-4 text-center">
             <h1 className="text-3xl font-semibold tracking-tight text-balance text-white xl:text-4xl">
               {t('auth:brandHeadline')}
             </h1>
@@ -66,11 +81,13 @@ export function AuthShell({ children, title, description, className }: AuthShell
             </p>
           </div>
 
-          <p className="relative z-10 text-center text-xs text-white/45">{t('common:appName')}</p>
+          <p className="relative z-10 shrink-0 text-center font-logo text-sm tracking-wide text-white/55 uppercase">
+            {t('common:copyrightLine', { year, name: t('common:appName') })}
+          </p>
         </aside>
 
-        <main className="flex max-h-[100dvh] flex-col overflow-y-auto px-4 py-6 sm:px-8 sm:py-10 lg:px-10">
-          <div className="mb-8 flex items-center justify-between gap-3 lg:mb-10">
+        <main className="flex min-h-0 flex-col overflow-y-auto overscroll-contain px-4 py-6 sm:px-8 sm:py-10 lg:px-10">
+          <div className="mb-8 flex shrink-0 items-center justify-between gap-3 lg:mb-10">
             <BrandMark priority className="cursor-pointer lg:hidden" />
             <Link
               href="/"
@@ -80,7 +97,7 @@ export function AuthShell({ children, title, description, className }: AuthShell
             </Link>
           </div>
 
-          <div className={cn('mx-auto w-full max-w-md flex-1 pb-8', className)}>
+          <div className={cn('mx-auto w-full max-w-md pb-8', className)}>
             <h2 className="text-2xl font-semibold text-[var(--color-ink)]">{title}</h2>
             {description ? (
               <p className="mt-2 text-sm leading-relaxed text-[var(--color-body)]">{description}</p>
