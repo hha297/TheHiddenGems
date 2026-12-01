@@ -1,7 +1,27 @@
-@import "@hiddengems/design-tokens/css";
-@import "tailwindcss";
+@import '@hiddengems/design-tokens/css';
+@import 'tailwindcss';
+
+/* Faces from apps/web/lib/fonts.ts — Darker Grotesque + logo */
+@theme inline {
+  --font-sans: var(--font-sans-face), ui-sans-serif, system-ui, sans-serif;
+  --font-serif: var(--font-sans-face), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-sans-face), ui-sans-serif, system-ui, sans-serif;
+  --font-logo: var(--font-logo-face), var(--font-sans-face), ui-sans-serif, system-ui, sans-serif;
+}
 
 @theme {
+  /* Type scale tuned for Darker Grotesque (optically small) */
+  --text-xs: 16px;
+  --text-sm: 18px;
+  --text-base: 20px;
+  --text-lg: 22px;
+  --text-xl: 24px;
+  --text-2xl: 28px;
+  --text-3xl: 32px;
+  --text-4xl: 36px;
+  --text-5xl: 40px;
+  --text-6xl: 44px;
+
   --color-primary: #174c3c;
   --color-primary-hover: #123d30;
   --color-primary-soft: #e2ece6;
@@ -10,18 +30,18 @@
   --color-canvas: #f3f2ea;
   --color-surface: #ffffff;
   --color-surface-soft: #e9eae1;
+  --color-surface-muted: #e5e8dd;
   --color-border: #d9dcd1;
+  --color-border-strong: #b9bfb2;
   --color-ink: #242820;
   --color-body: #4d5148;
   --color-muted: #70756a;
   --color-danger: #b83e36;
+  --color-danger-soft: #f7e4e1;
   --color-success: #287a55;
   --color-warning: #a86616;
   --color-info: #286b8a;
   --color-on-primary: #ffffff;
-
-  --font-sans: Manrope, Inter, -apple-system, system-ui, sans-serif;
-  --font-serif: "DM Serif Display", Georgia, "Times New Roman", serif;
 
   --radius-xs: 4px;
   --radius-sm: 8px;
@@ -30,11 +50,38 @@
   --radius-xl: 20px;
 
   --max-width-content: 1280px;
+  --shadow-low: 0 1px 2px rgba(36, 40, 32, 0.06);
+  --shadow-medium: 0 4px 12px rgba(36, 40, 32, 0.1);
+}
+
+html[data-theme='dark'] {
+  --color-primary: #a8d96c;
+  --color-primary-hover: #97c75c;
+  --color-primary-soft: #243328;
+  --color-accent: #a8d96c;
+  --color-accent-soft: #243328;
+  --color-canvas: #161914;
+  --color-surface: #1f231c;
+  --color-surface-soft: #2a2f27;
+  --color-surface-muted: #32382f;
+  --color-border: #3a4037;
+  --color-border-strong: #525a4c;
+  --color-ink: #f3f2ea;
+  --color-body: #c9cdc2;
+  --color-muted: #9aa193;
+  --color-danger: #d96b63;
+  --color-danger-soft: #33201e;
+  --color-on-primary: #161914;
+  --color-focus-ring: rgba(168, 217, 108, 0.32);
+  --focus-ring: 0 0 0 3px var(--color-focus-ring);
+  --shadow-low: 0 1px 2px rgba(0, 0, 0, 0.35);
+  --shadow-medium: 0 8px 24px rgba(0, 0, 0, 0.4);
 }
 
 @layer base {
   html,
   body {
+    height: 100%;
     min-height: 100%;
   }
 
@@ -42,8 +89,16 @@
     background: var(--color-canvas);
     color: var(--color-ink);
     font-family: var(--font-sans);
+    font-size: var(--text-base);
+    line-height: 1.45;
     -webkit-font-smoothing: antialiased;
     text-rendering: optimizeLegibility;
+  }
+
+  /* Lucide defaults to inline — block removes baseline gap in flex rows */
+  svg.lucide {
+    display: block;
+    flex-shrink: 0;
   }
 
   :focus-visible {
@@ -54,5 +109,49 @@
   a {
     color: inherit;
     text-decoration: none;
+  }
+
+  a[href],
+  button:not(:disabled),
+  [role='button']:not([aria-disabled='true']),
+  [role='menuitem'],
+  [role='option'],
+  [role='tab'],
+  summary,
+  label[for],
+  input[type='checkbox'],
+  input[type='radio'],
+  select {
+    cursor: pointer;
+  }
+
+  button:disabled,
+  [aria-disabled='true'],
+  input:disabled,
+  select:disabled {
+    cursor: not-allowed;
+  }
+}
+
+@keyframes place-like {
+  0% {
+    transform: scale(1);
+  }
+  40% {
+    transform: scale(1.22);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes place-fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
   }
 }

@@ -1,0 +1,435 @@
+'use client';
+
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import { useState, type MouseEvent, type ReactNode } from 'react';
+import { useTranslation } from 'react-i18next';
+import { Bookmark, Flag, Heart, MapPin, MoreHorizontal, Share2, Users } from 'lucide-react';
+import { getCategoryBySlug } from '@hiddengems/categories';
+import { AuthRequiredDialog } from '@/components/auth/AuthRequiredDialog';
+import { CategoryVisual } from '@/components/place/CategoryVisual';
+import { ReportDialog } from '@/components/place/ReportDialog';
+import { SaveCollectionDialog } from '@/components/place/SaveCollectionDialog';
+import { iconLabelClass, iconLabelStartClass } from '@/components/ui/icon-label';
+import { UserAvatar } from '@/components/ui/user-avatar';
+import { persistAuthReturn, useAuth } from '@/components/providers/AuthProvider';
+import { useToast } from '@/components/ui/toast';
+import { buildAuthHref } from '@/lib/auth/redirect';
+import { getCategoryIcon } from '@/lib/category-icons';
+import { formatRelativeTime } from '@/lib/format-relative-time';
+import { togglePlaceLike, toggleSavedPlace } from '@/lib/place-detail';
+import type { PlacePerson } from '@/lib/places';
+import { cn } from '@/lib/utils';
+
+export type PlaceCardData = {
+  id: string;
+  slug: string;
+  name: string;
+  locality: string | null;
+  countryCode: string | null;
+  region?: string | null;
+  primaryCategorySlug: string | null;
+  coverMediaUrl: string | null;
+  createdBy?: PlacePerson | null;
+  createdAt?: string | null;
+  contributionCount?: number;
+  likeCount?: number;
+  likedByMe?: boolean;
+  savedByMe?: boolean;
+};
+
+type PlaceCardProps = {
+  place: PlaceCardData;
+  variant?: 'discovery' | 'compact' | 'map';
+  href?: string;
+  className?: string;
+  /** When false, render as non-link shell (map popup owns navigation). */
+  linkToDetail?: boolean;
+  onLikeChange?: (liked: boolean, count: number) => void;
+  onSaveChange?: (saved: boolean) => void;
+  footer?: ReactNode;
+};
+
+export function PlaceCard({
+  place,
+  variant = 'discovery',
+  href,
+  className,
+  linkToDetail = true,
+  onLikeChange,
+  onSaveChange,
+  footer,
+}: PlaceCardProps) {
+  const { t, i18n } = useTranslation(['places', 'categories', 'common', 'auth']);
+  const router = useRouter();
+  const { isAuthenticated, ready } = useAuth();
+  const { pushToast } = useToast();
+
+  const [liked, setLiked] = useState(Boolean(place.likedByMe));
+  const [likeCount, setLikeCount] = useState(place.likeCount ?? 0);
+  const [saved, setSaved] = useState(Boolean(place.savedByMe));
+  const [likePulse, setLikePulse] = useState(false);
+  const [authOpen, setAuthOpen] = useState(false);
+  const [saveOpen, setSaveOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [reportOpen, setReportOpen] = useState(false);
+
+  const category = place.primaryCategorySlug
+    ? getCategoryBySlug(place.primaryCategorySlug)
+    : undefined;
+  const CategoryIcon = category ? getCategoryIcon(category.icon) : null;
+  const location = [place.locality, place.region, place.countryCode].filter(Boolean).join(', ');
+  const detailHref = href ?? `/places/${place.slug}`;
+  const isCompact = variant === 'compact';
+  const isMap = variant === 'map';
+  const showAttribution = Boolean(place.createdBy) && !isCompact;
+  const showContributions =
+    typeof place.contributionCount === 'number' && place.contributionCount > 0 && !isMap;
+
+  function requireAuth(): boolean {
+    if (!ready) return false;
+    if (isAuthenticated) return true;
+    setAuthOpen(true);
+    return false;
+  }
+
+  function goAuth(mode: 'sign-in' | 'sign-up') {
+    persistAuthReturn({ path: detailHref, intent: 'save' });
+    router.push(buildAuthHref(mode === 'sign-in' ? '/sign-in' : '/sign-up', { next: detailHref }));
+  }
+
+  async function handleLike(e: MouseEvent) {
+    e.preventDefault();
+    e.stopPropagation();
+    if (!requireAuth()) return;
+    const prev = liked;
+    const prevCount = likeCount;
+    const next = !prev;
+    setLiked(next);
+    setLikeCount(Math.max(0, prevCount + (next ? 1 : -1)));
+    if (next) {
+      setLikePulse(true);
+      window.setTimeout(() => setLikePulse(false), 320);
+    }
+    try {
+      const result = await togglePlaceLike(place.id, prev);
+      setLiked(result);
+      onLikeChange?.(result, Math.max(0, prevCount + (result ? 1 : -1)));
+    } catch {
+      setLiked(prev);
+      setLikeCount(prevCount);
+      pushToast({ tone: 'error', title: t('places:actionFailed') });
+    }
+  }
+
+  async function handleSave(e: MouseEvent) {
+    e.preventDefault();
+    e.stopPropagation();
+    if (!requireAuth()) return;
+    if (saved) {
+      setSaveOpen(true);
+      return;
+    }
+    try {
+      const next = await toggleSavedPlace(place.id, false);
+      setSaved(next);
+      onSaveChange?.(next);
+      pushToast({ tone: 'success', title: t('places:placeSaved') });
+      setSaveOpen(true);
+    } catch {
+      pushToast({ tone: 'error', title: t('places:saveFailed') });
+    }
+  }
+
+  async function handleShare(e: MouseEvent) {
+    e.preventDefault();
+    e.stopPropagation();
+    const url =
+      typeof window !== 'undefined'
+        ? `${window.location.origin}/places/${place.slug}`
+        : `/places/${place.slug}`;
+    try {
+      if (navigator.share) {
+        await navigator.share({ title: place.name, url });
+        return;
+      }
+      await navigator.clipboard.writeText(url);
+      pushToast({ tone: 'success', title: t('places:linkCopied') });
+    } catch {
+      try {
+        await navigator.clipboard.writeText(url);
+        pushToast({ tone: 'success', title: t('places:linkCopied') });
+      } catch {
+        pushToast({ tone: 'error', title: t('places:actionFailed') });
+      }
+    }
+  }
+
+  const media = (
+    <div
+      className={cn(
+        'relative overflow-hidden bg-[var(--color-surface-soft)]',
+        isCompact ? 'aspect-[3/2]' : isMap ? 'aspect-[16/10]' : 'aspect-[4/3]',
+      )}
+    >
+      {place.coverMediaUrl ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img
+          src={place.coverMediaUrl}
+          alt=""
+          className="h-full w-full object-cover transition duration-700 ease-out group-hover:scale-[1.04]"
+        />
+      ) : (
+        <CategoryVisual
+          categorySlug={place.primaryCategorySlug}
+          size={isCompact ? 'sm' : 'md'}
+          className="h-full"
+        />
+      )}
+
+      <div className="pointer-events-none absolute inset-x-0 top-0 h-20 bg-gradient-to-b from-black/25 to-transparent" />
+
+      <div className="absolute inset-x-0 top-0 flex items-start justify-between gap-2 p-2.5 sm:p-3">
+        {category ? (
+          <span
+            className={cn(
+              iconLabelClass,
+              'pointer-events-none max-w-[70%] gap-1 truncate rounded-[var(--radius-sm)] bg-[var(--color-surface)]/94 px-2 py-2 text-xs font-semibold tracking-wide text-[var(--color-ink)] shadow-[var(--shadow-low)] backdrop-blur-sm',
+            )}
+          >
+            {CategoryIcon ? <CategoryIcon strokeWidth={2.2} aria-hidden /> : null}
+            <span className="truncate">{t(`categories:${category.labelKey}`)}</span>
+          </span>
+        ) : (
+          <span />
+        )}
+        {!isCompact ? (
+          <div className="flex items-center gap-1">
+            <ActionIcon
+              label={t('places:like')}
+              active={liked}
+              pulse={likePulse}
+              onClick={handleLike}
+            >
+              <Heart className={cn('h-3.5 w-3.5', liked && 'fill-current')} />
+            </ActionIcon>
+            <ActionIcon
+              label={saved ? t('places:saved') : t('places:save')}
+              active={saved}
+              onClick={handleSave}
+            >
+              <Bookmark className={cn('h-3.5 w-3.5', saved && 'fill-current')} />
+            </ActionIcon>
+          </div>
+        ) : null}
+      </div>
+    </div>
+  );
+
+  const moreMenu = !isCompact ? (
+    <div className="relative shrink-0">
+      <button
+        type="button"
+        aria-label={t('places:moreActions')}
+        className="inline-flex h-7 w-7 items-center justify-center rounded-[var(--radius-sm)] text-[var(--color-muted)] transition hover:bg-[var(--color-surface-soft)] hover:text-[var(--color-ink)]"
+        onClick={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          setMenuOpen((v) => !v);
+        }}
+      >
+        <MoreHorizontal className="h-4 w-4" />
+      </button>
+      {menuOpen ? (
+        <div className="absolute top-full right-0 z-30 mt-1 w-40 overflow-hidden rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface)] py-1 shadow-[var(--shadow-medium)]">
+          <button
+            type="button"
+            className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs font-medium text-[var(--color-ink)] hover:bg-[var(--color-surface-soft)]"
+            onClick={handleShare}
+          >
+            <Share2 className="h-3.5 w-3.5" />
+            {t('places:share')}
+          </button>
+          <button
+            type="button"
+            className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs font-medium text-[var(--color-danger)] hover:bg-[var(--color-danger-soft)]"
+            onClick={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              setMenuOpen(false);
+              if (!requireAuth()) return;
+              setReportOpen(true);
+            }}
+          >
+            <Flag className="h-3.5 w-3.5" />
+            {t('places:reportPlace')}
+          </button>
+        </div>
+      ) : null}
+    </div>
+  ) : null;
+
+  const body = (
+    <div
+      className={cn(
+        'flex flex-1 flex-col',
+        isCompact ? 'gap-1 p-3' : isMap ? 'gap-1.5 p-3.5' : 'gap-2.5 p-4',
+      )}
+    >
+      <div className="min-w-0">
+        <div className="flex items-start gap-2">
+          <h3
+            className={cn(
+              'min-w-0 flex-1 font-semibold tracking-tight text-[var(--color-ink)]',
+              isCompact
+                ? 'truncate text-sm leading-snug'
+                : 'line-clamp-2 text-base leading-snug',
+            )}
+          >
+            {place.name}
+          </h3>
+          {moreMenu}
+        </div>
+        {location ? (
+          <p
+            className={cn(
+              iconLabelStartClass,
+              'mt-1.5 gap-1 truncate text-sm text-[var(--color-muted)]',
+            )}
+          >
+            <MapPin className="opacity-70" aria-hidden />
+            <span className="truncate">{location}</span>
+          </p>
+        ) : null}
+      </div>
+
+      {(showAttribution || showContributions || likeCount > 0) && !isCompact ? (
+        <div className="mt-auto flex items-center justify-between gap-2 border-t border-[var(--color-border)]/60 pt-3">
+          {showAttribution && place.createdBy ? (
+            <div className="flex min-w-0 items-center gap-2">
+              <UserAvatar
+                name={place.createdBy.displayName}
+                imageUrl={place.createdBy.avatarUrl}
+              />
+              <div className="min-w-0">
+                <p className="truncate text-sm font-medium text-[var(--color-ink)]">
+                  {place.createdBy.displayName}
+                </p>
+                <p className="truncate text-xs text-[var(--color-muted)]">
+                  {formatRelativeTime(place.createdAt, i18n.language) ??
+                    t('places:createdThisPlace')}
+                </p>
+              </div>
+            </div>
+          ) : showContributions ? (
+            <span className="inline-flex items-center gap-1 text-xs font-medium text-[var(--color-muted)]">
+              <Users className="h-3.5 w-3.5" aria-hidden />
+              {t('places:contributionCount', { count: place.contributionCount })}
+            </span>
+          ) : (
+            <span />
+          )}
+
+          <div className="flex shrink-0 items-center gap-2.5 text-xs font-medium text-[var(--color-muted)]">
+            {showContributions && showAttribution ? (
+              <span className="inline-flex items-center gap-1">
+                <Users className="h-3 w-3" aria-hidden />
+                {place.contributionCount}
+              </span>
+            ) : null}
+            {likeCount > 0 ? (
+              <span className="inline-flex items-center gap-1">
+                <Heart className="h-3 w-3" aria-hidden />
+                {likeCount}
+              </span>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
+
+      {footer}
+    </div>
+  );
+
+  const shellClass = cn(
+    'group relative flex flex-col overflow-hidden bg-[var(--color-surface)] transition duration-300',
+    'shadow-[var(--shadow-low)] ring-1 ring-[var(--color-border)]/70',
+    'hover:-translate-y-0.5 hover:shadow-[var(--shadow-medium)] hover:ring-[var(--color-border-strong)]/80',
+    isMap ? 'rounded-[var(--radius-lg)]' : 'rounded-[var(--radius-lg)] sm:rounded-[var(--radius-xl)]',
+    className,
+  );
+
+  const content = (
+    <>
+      {media}
+      {body}
+    </>
+  );
+
+  return (
+    <>
+      {linkToDetail ? (
+        <Link href={detailHref} className={shellClass}>
+          {content}
+        </Link>
+      ) : (
+        <article className={shellClass}>{content}</article>
+      )}
+
+      <AuthRequiredDialog
+        open={authOpen}
+        onOpenChange={setAuthOpen}
+        title={t('auth:signInToContinueTitle')}
+        description={t('auth:signInToContinueBody')}
+        onSignIn={() => goAuth('sign-in')}
+        onCreateAccount={() => goAuth('sign-up')}
+      />
+      <SaveCollectionDialog
+        open={saveOpen}
+        onOpenChange={setSaveOpen}
+        placeId={place.id}
+        onChanged={() => {
+          setSaved(true);
+          onSaveChange?.(true);
+        }}
+      />
+      <ReportDialog
+        open={reportOpen}
+        onOpenChange={setReportOpen}
+        targetType="place"
+        targetId={place.id}
+        onSubmitted={() => pushToast({ tone: 'success', title: t('places:reportSubmitted') })}
+      />
+    </>
+  );
+}
+
+function ActionIcon({
+  children,
+  label,
+  active,
+  pulse,
+  onClick,
+}: {
+  children: ReactNode;
+  label: string;
+  active?: boolean;
+  pulse?: boolean;
+  onClick: (e: MouseEvent) => void;
+}) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      onClick={onClick}
+      className={cn(
+        'inline-flex h-8 w-8 items-center justify-center rounded-full bg-[var(--color-surface)]/94 text-[var(--color-ink)] shadow-[var(--shadow-low)] backdrop-blur-sm transition',
+        'hover:scale-105 hover:bg-[var(--color-surface)]',
+        active && 'text-[var(--color-primary)]',
+        pulse && 'animate-[place-like_0.32s_ease-out]',
+      )}
+    >
+      {children}
+    </button>
+  );
+}

@@ -1,0 +1,22 @@
+{
+  "appName": "The Hidden Gems",
+  "loading": "Ladataan…",
+  "save": "Tallenna",
+  "cancel": "Peruuta",
+  "close": "Sulje",
+  "continue": "Jatka",
+  "clearAll": "Tyhjennä kaikki",
+  "clear": "Tyhjennä",
+  "search": "Haku",
+  "more": "Lisää",
+  "themeLight": "Vaalea teema",
+  "themeDark": "Tumma teema",
+  "language": "Kieli",
+  "signIn": "Kirjaudu sisään",
+  "signOut": "Kirjaudu ulos",
+  "profile": "Profiili",
+  "savedPlaces": "Tallennetut paikat",
+  "settings": "Asetukset",
+  "list": "Lista",
+  "map": "Kartta"
+}

@@ -1,0 +1,32 @@
+{
+  "loading": "Karttaa ladataan…",
+  "layers": "Karttatyylit",
+  "locateMe": "Oma sijainti",
+  "zoomIn": "Lähennä",
+  "zoomOut": "Loitonna",
+  "resetNorth": "Palauta pohjoinen",
+  "projectionGlobe": "3D-pallo",
+  "projectionFlat": "Tasokartta",
+  "projectionToggle": "Karttaprojektio",
+  "styles": {
+    "standard": "Standardi",
+    "satellite": "Satelliitti",
+    "outdoors": "Ulkoilu",
+    "light": "Vaalea",
+    "dark": "Tumma"
+  },
+  "styleDescriptions": {
+    "standard": "Kadut, nimet ja maantieteellinen konteksti",
+    "satellite": "Todellisen ympäristön 3D-satelliittikuvat",
+    "outdoors": "Maasto ja ulkoilureitit",
+    "light": "Minimalistinen vaalea kartta",
+    "dark": "Tumma karttatyyli"
+  },
+  "locationDenied": "Sijainnin käyttöoikeus tarvitaan",
+  "locationDeniedHelp": "Salli sijainti tälle sivustolle, jotta löydät itsesi kartalta.",
+  "locationUnsupported": "Tämä selain ei tue sijaintipalvelua",
+  "locationUnavailable": "Sijaintiasi ei ole juuri nyt saatavilla",
+  "locationTimeout": "Sijainnin haku kesti liian kauan. Yritä uudelleen.",
+  "locationUnknownError": "Nykyistä sijaintia ei saatu",
+  "geocodeFailed": "Osoitetta ei löytynyt. Voit silti nimetä paikan."
+}

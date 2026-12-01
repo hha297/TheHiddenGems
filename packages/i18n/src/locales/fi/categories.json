@@ -1,0 +1,13 @@
+{
+  "nature": "Luonto",
+  "foodDrink": "Kahvilat & Ravintolat",
+  "shops": "Kaupat",
+  "services": "Palvelut",
+  "accommodation": "Majoitus",
+  "workStudy": "Työ & Opiskelu",
+  "attractions": "Nähtävyydet",
+  "housing": "Asuminen",
+  "artsCulture": "Taide & Kulttuuri",
+  "wellness": "Hyvinvointi",
+  "nightlife": "Yöelämä"
+}

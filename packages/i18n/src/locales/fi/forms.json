@@ -1,0 +1,5 @@
+{
+  "required": "Tämä kenttä on pakollinen",
+  "nameTooShort": "Nimen tulee olla vähintään 2 merkkiä",
+  "selectCategory": "Valitse kategoria"
+}

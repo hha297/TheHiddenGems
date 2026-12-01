@@ -1,0 +1,19 @@
+{
+  "searchPlaceholder": "Search places, cities, countries…",
+  "addPlace": "Add a Place",
+  "moreFilters": "More filters",
+  "moreCategories": "More categories",
+  "advancedFilters": "Advanced filters",
+  "filters": "Filters",
+  "applyFilters": "Apply",
+  "allPlaces": "All Places",
+  "filterHasLocality": "Has city / locality",
+  "filterCountry": "Country in view",
+  "filterNoCountries": "No country data in the current map view yet.",
+  "activeFilters": "{{count}} active",
+  "accountMenu": "Account menu",
+  "openFilters": "Open filters",
+  "introTitle": "Discover places worth knowing",
+  "introBody": "A community map of real experiences — nature, local favorites, useful finds, and overlooked corners of the world.",
+  "dismissIntro": "Got it"
+}

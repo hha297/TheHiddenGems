@@ -1,0 +1,5 @@
+{
+  "required": "Trường này là bắt buộc",
+  "nameTooShort": "Tên phải có ít nhất 2 ký tự",
+  "selectCategory": "Chọn một danh mục"
+}

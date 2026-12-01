@@ -1,0 +1,32 @@
+{
+  "loading": "Kartan laddas…",
+  "layers": "Kartstil",
+  "locateMe": "Min plats",
+  "zoomIn": "Zooma in",
+  "zoomOut": "Zooma ut",
+  "resetNorth": "Återställ norr",
+  "projectionGlobe": "3D-glob",
+  "projectionFlat": "Platt karta",
+  "projectionToggle": "Kartprojektion",
+  "styles": {
+    "standard": "Standardvy",
+    "satellite": "Satellit",
+    "outdoors": "Utomhus",
+    "light": "Ljus",
+    "dark": "Mörk"
+  },
+  "styleDescriptions": {
+    "standard": "Vägar, etiketter och geografisk kontext",
+    "satellite": "3D-satellitbilder av den verkliga världen",
+    "outdoors": "Terräng och utomhusfunktioner",
+    "light": "Minimalistisk ljus karta",
+    "dark": "Mörk kartografi"
+  },
+  "locationDenied": "Platsåtkomst krävs",
+  "locationDeniedHelp": "Tillåt plats för den här webbplatsen för att hitta dig på kartan.",
+  "locationUnsupported": "Den här webbläsaren stöder inte plats",
+  "locationUnavailable": "Din plats är inte tillgänglig just nu",
+  "locationTimeout": "Det tog för lång tid att hitta din plats. Försök igen.",
+  "locationUnknownError": "Kunde inte hämta din aktuella plats",
+  "geocodeFailed": "Kunde inte hitta en adress. Du kan fortfarande namnge platsen."
+}

@@ -8,5 +8,8 @@ insert into public.categories (slug, name, description) values
   ('accommodation', 'Accommodation', 'Places to stay recommended by the community'),
   ('work-study', 'Work & Study', 'Coworking spaces, libraries, and quiet work spots'),
   ('attractions', 'Attractions', 'Cultural sites, landmarks, and experiences'),
-  ('housing', 'Housing', 'Residential buildings and neighborhoods with community notes')
+  ('housing', 'Housing', 'Residential buildings and neighborhoods with community notes'),
+  ('arts-culture', 'Arts & Culture', 'Galleries, theaters, street art, and cultural venues'),
+  ('wellness', 'Wellness', 'Saunas, spas, parks for wellbeing, and active recovery spots'),
+  ('nightlife', 'Nightlife', 'Bars, live music, and evening hangouts')
 on conflict (slug) do nothing;

@@ -1,21 +1,23 @@
 /**
- * Typography tokens — Manrope primary, DM Serif Display optional editorial
- * Source of truth: docs/DESIGN.MD
+ * Typography tokens — Darker Grotesque + Tiny5 logo.
+ * Sized up for Darker Grotesque’s small optical size / thin weight.
  */
 
 export const fontFamilies = {
-  sans: 'Manrope, Inter, -apple-system, system-ui, sans-serif',
-  serif: '"DM Serif Display", Georgia, "Times New Roman", serif',
-  mono: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
+  sans: 'var(--font-sans-face), ui-sans-serif, system-ui, sans-serif',
+  serif: 'var(--font-sans-face), ui-sans-serif, system-ui, sans-serif',
+  mono: 'var(--font-sans-face), ui-sans-serif, system-ui, sans-serif',
+  logo: 'var(--font-logo-face), var(--font-sans-face), ui-sans-serif, system-ui, sans-serif',
 } as const;
 
 /** Native font family names (loaded via Expo / linked assets). */
 export const nativeFontFamilies = {
-  sans: 'Manrope',
-  sansMedium: 'Manrope-Medium',
-  sansSemiBold: 'Manrope-SemiBold',
-  sansBold: 'Manrope-Bold',
-  serif: 'DMSerifDisplay-Regular',
+  sans: 'DarkerGrotesque',
+  sansMedium: 'DarkerGrotesque-Medium',
+  sansSemiBold: 'DarkerGrotesque-SemiBold',
+  sansBold: 'DarkerGrotesque-Bold',
+  serif: 'DarkerGrotesque-Regular',
+  logo: 'Tiny5-Regular',
 } as const;
 
 export type TypeScaleToken = {
@@ -28,71 +30,71 @@ export type TypeScaleToken = {
 
 export const typography = {
   displayXl: {
-    fontSize: 56,
-    fontSizeMobile: 40,
+    fontSize: 60,
+    fontSizeMobile: 44,
     fontWeight: 700,
     lineHeight: 1.08,
   },
   displayLg: {
-    fontSize: 40,
-    fontSizeMobile: 32,
+    fontSize: 44,
+    fontSizeMobile: 36,
     fontWeight: 700,
     lineHeight: 1.12,
   },
   headingXl: {
-    fontSize: 32,
-    fontSizeMobile: 28,
+    fontSize: 36,
+    fontSizeMobile: 32,
     fontWeight: 700,
     lineHeight: 1.2,
   },
   headingLg: {
-    fontSize: 24,
+    fontSize: 28,
     fontWeight: 700,
     lineHeight: 1.25,
   },
   headingMd: {
-    fontSize: 20,
+    fontSize: 24,
     fontWeight: 650,
     lineHeight: 1.3,
   },
   headingSm: {
-    fontSize: 17,
+    fontSize: 21,
     fontWeight: 650,
     lineHeight: 1.35,
   },
   bodyLg: {
-    fontSize: 18,
+    fontSize: 23,
     fontWeight: 400,
     lineHeight: 1.55,
   },
   bodyMd: {
-    fontSize: 16,
+    fontSize: 21,
     fontWeight: 400,
     lineHeight: 1.5,
   },
   bodySm: {
-    fontSize: 14,
+    fontSize: 19,
     fontWeight: 400,
     lineHeight: 1.5,
   },
   labelMd: {
-    fontSize: 14,
+    fontSize: 19,
     fontWeight: 600,
     lineHeight: 1.35,
   },
   meta: {
-    fontSize: 12,
+    fontSize: 17,
     fontWeight: 500,
     lineHeight: 1.4,
   },
   button: {
-    fontSize: 14,
+    fontSize: 19,
     fontWeight: 650,
     lineHeight: 1,
   },
   caption: {
-    fontSize: 12,
-    fontWeight: 400,
+    fontSize: 17,
+    fontWeight: 500,
     lineHeight: 1.4,
   },
 } as const satisfies Record<string, TypeScaleToken>;

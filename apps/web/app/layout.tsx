@@ -1,19 +1,7 @@
 import type { Metadata } from 'next';
-import { Manrope, DM_Serif_Display } from 'next/font/google';
+import { AppProviders } from '@/components/providers/AppProviders';
+import { logoFont, primaryFont } from '@/lib/fonts';
 import './globals.css';
-
-const manrope = Manrope({
-  subsets: ['latin'],
-  variable: '--font-manrope',
-  display: 'swap',
-});
-
-const dmSerif = DM_Serif_Display({
-  subsets: ['latin'],
-  weight: '400',
-  variable: '--font-dm-serif',
-  display: 'swap',
-});
 
 export const metadata: Metadata = {
   title: {
@@ -23,15 +11,21 @@ export const metadata: Metadata = {
   description:
     'Discover and share worthwhile places through real experiences from people around the world.',
   icons: {
-    icon: [{ url: '/favicon.ico' }, { url: '/logo.jpg', type: 'image/jpeg' }],
-    apple: '/logo.jpg',
+    icon: [{ url: '/favicon.ico' }, { url: '/logo.png', type: 'image/png' }],
+    apple: '/logo.png',
   },
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className={`${manrope.variable} ${dmSerif.variable}`}>
-      <body className="min-h-screen font-sans antialiased">{children}</body>
+    <html
+      lang="en"
+      className={`${primaryFont.variable} ${logoFont.variable} antialiased`}
+      suppressHydrationWarning
+    >
+      <body className={`${primaryFont.className} min-h-screen`}>
+        <AppProviders>{children}</AppProviders>
+      </body>
     </html>
   );
 }

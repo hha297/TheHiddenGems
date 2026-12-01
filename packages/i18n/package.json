@@ -1,0 +1,38 @@
+{
+  "name": "@hiddengems/i18n",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Shared localization resources and locale metadata",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./resources": {
+      "types": "./dist/resources.d.ts",
+      "import": "./dist/resources.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json && node ./scripts/copy-locales.mjs",
+    "dev": "node ./scripts/copy-locales.mjs && tsc -p tsconfig.json --watch --preserveWatchOutput",
+    "audit:locales": "node ./scripts/audit-locales.mjs",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "eslint .",
+    "test": "vitest run",
+    "clean": "rimraf dist"
+  },
+  "dependencies": {
+    "i18next": "^25.2.1"
+  },
+  "devDependencies": {
+    "@hiddengems/config": "workspace:*",
+    "eslint": "^9.28.0",
+    "rimraf": "^6.0.1",
+    "typescript": "^5.8.3",
+    "vitest": "^3.2.1"
+  }
+}

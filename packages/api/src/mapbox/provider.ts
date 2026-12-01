@@ -3,7 +3,6 @@ import type { Coordinates, GeoBounds, MapStyleId, MapViewport } from '@hiddengem
 /**
  * Provider-agnostic map contract.
  * Web (Mapbox GL JS) and mobile (@rnmapbox/maps) adapt to this shape.
- * MapLibre can implement the same interface later without rewriting domain code.
  */
 export type MapCameraState = {
   center: Coordinates;
@@ -20,10 +19,13 @@ export type MapProviderEvents = {
 
 export type MapStyleDefinition = {
   id: MapStyleId;
-  label: string;
+  labelKey: string;
+  descriptionKey: string;
   /** Provider-specific style URL or style object key. */
   styleUri: string;
   supports3d: boolean;
+  /** Optional terrain exaggeration when DEM is enabled */
+  terrainExaggeration?: number;
 };
 
 export type MapProviderConfig = {
@@ -35,35 +37,54 @@ export type MapProviderConfig = {
 export const DEFAULT_MAPBOX_STYLES: Record<MapStyleId, MapStyleDefinition> = {
   standard: {
     id: 'standard',
-    label: 'Standard',
+    labelKey: 'styles.standard',
+    descriptionKey: 'styleDescriptions.standard',
+    // Mapbox Standard (3D basemap). Building/road hover uses an invisible
+    // streets-v8 hit-test overlay in the web map — Standard itself is not queryable.
     styleUri: 'mapbox://styles/mapbox/standard',
     supports3d: true,
   },
   satellite: {
     id: 'satellite',
-    label: 'Satellite',
-    styleUri: 'mapbox://styles/mapbox/satellite-v9',
-    supports3d: false,
-  },
-  'satellite-streets': {
-    id: 'satellite-streets',
-    label: 'Satellite with labels',
-    styleUri: 'mapbox://styles/mapbox/satellite-streets-v12',
-    supports3d: false,
+    labelKey: 'styles.satellite',
+    descriptionKey: 'styleDescriptions.satellite',
+    // Standard Satellite — 3D basemap over imagery (nicer than flat satellite-streets).
+    styleUri: 'mapbox://styles/mapbox/standard-satellite',
+    supports3d: true,
   },
   outdoors: {
     id: 'outdoors',
-    label: 'Outdoors / Terrain',
+    labelKey: 'styles.outdoors',
+    descriptionKey: 'styleDescriptions.outdoors',
     styleUri: 'mapbox://styles/mapbox/outdoors-v12',
     supports3d: false,
+    terrainExaggeration: 1.2,
   },
-  '3d': {
-    id: '3d',
-    label: '3D',
-    styleUri: 'mapbox://styles/mapbox/standard',
-    supports3d: true,
+  light: {
+    id: 'light',
+    labelKey: 'styles.light',
+    descriptionKey: 'styleDescriptions.light',
+    styleUri: 'mapbox://styles/mapbox/light-v11',
+    supports3d: false,
+  },
+  dark: {
+    id: 'dark',
+    labelKey: 'styles.dark',
+    descriptionKey: 'styleDescriptions.dark',
+    styleUri: 'mapbox://styles/mapbox/dark-v11',
+    supports3d: false,
   },
 };
+
+/**
+ * World-level default camera for first visit.
+ * Zoom ~2.1 frames a usable world overview without an oversized globe.
+ * DiscoveryMap forces mercator projection on web for predictable first paint.
+ */
+export const WORLD_CAMERA = {
+  center: { latitude: 20, longitude: 10 } satisfies Coordinates,
+  zoom: 2.1,
+} as const;
 
 export function createMapProviderConfig(accessToken: string): MapProviderConfig {
   return {
@@ -79,9 +100,8 @@ export function boundsFromCamera(
   widthPx: number,
   heightPx: number,
 ): GeoBounds {
-  // Approximate viewport bounds for planning / tests; real SDKs provide exact bounds.
-  const latDelta = 360 / 2 ** zoom * (heightPx / 256);
-  const lonDelta = 360 / 2 ** zoom * (widthPx / 256);
+  const latDelta = (360 / 2 ** zoom) * (heightPx / 256);
+  const lonDelta = (360 / 2 ** zoom) * (widthPx / 256);
 
   return {
     southWest: {

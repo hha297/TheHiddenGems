@@ -17,6 +17,8 @@ export type Place = {
   status: PlaceStatus;
   moderationStatus: ModerationStatus;
   createdBy: UUID;
+  /** Who last modified core place fields; null until a meaningful edit. */
+  updatedBy: UUID | null;
   createdAt: ISODateString;
   updatedAt: ISODateString;
 };

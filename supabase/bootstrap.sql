@@ -70,12 +70,14 @@ create table public.places (
   status public.place_status not null default 'draft',
   moderation_status public.moderation_status not null default 'pending',
   created_by uuid not null references public.profiles (id) on delete restrict,
+  updated_by uuid references public.profiles (id) on delete set null,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   constraint places_name_length check (char_length(name) between 2 and 120)
 );
 
 create index places_location_gix on public.places using gist (location);
+create index places_updated_by_idx on public.places (updated_by);
 create index places_status_idx on public.places (status);
 create index places_created_by_idx on public.places (created_by);
 create index places_moderation_idx on public.places (moderation_status);
@@ -185,6 +187,8 @@ as $$
 declare
   base_username text;
   final_username text;
+  meta_name text;
+  meta_avatar text;
 begin
   base_username := coalesce(
     nullif(regexp_replace(lower(split_part(new.email, '@', 1)), '[^a-z0-9_]', '', 'g'), ''),
@@ -192,8 +196,26 @@ begin
   );
   final_username := substr(base_username, 1, 24) || '_' || substr(replace(new.id::text, '-', ''), 1, 6);
 
-  insert into public.profiles (id, username, display_name)
-  values (new.id, final_username, split_part(new.email, '@', 1));
+  meta_name := nullif(trim(coalesce(
+    new.raw_user_meta_data->>'full_name',
+    new.raw_user_meta_data->>'name',
+    new.raw_user_meta_data->>'display_name',
+    ''
+  )), '');
+
+  meta_avatar := nullif(trim(coalesce(
+    new.raw_user_meta_data->>'avatar_url',
+    new.raw_user_meta_data->>'picture',
+    ''
+  )), '');
+
+  insert into public.profiles (id, username, display_name, avatar_url)
+  values (
+    new.id,
+    final_username,
+    coalesce(meta_name, split_part(new.email, '@', 1)),
+    meta_avatar
+  );
 
   return new;
 end;
@@ -384,6 +406,36 @@ create policy "reports_select_own"
   to authenticated
   using (reporter_id = auth.uid());
 
+-- Table privileges for PostgREST roles (RLS still applies).
+grant usage on schema public to anon, authenticated;
+
+grant select on table public.profiles to anon, authenticated;
+grant insert, update on table public.profiles to authenticated;
+
+create policy "profiles_insert_own"
+  on public.profiles for insert
+  to authenticated
+  with check (auth.uid() = id);
+
+grant select on table public.categories to anon, authenticated;
+
+grant select on table public.places to anon, authenticated;
+grant insert, update, delete on table public.places to authenticated;
+
+grant select on table public.place_categories to anon, authenticated;
+grant insert, update, delete on table public.place_categories to authenticated;
+
+grant select on table public.posts to anon, authenticated;
+grant insert, update, delete on table public.posts to authenticated;
+
+grant select on table public.media to anon, authenticated;
+grant insert, update, delete on table public.media to authenticated;
+
+grant select on table public.reports to authenticated;
+grant insert on table public.reports to authenticated;
+
+grant execute on function public.places_in_viewport(double precision, double precision, double precision, double precision, integer) to anon, authenticated;
+
 -- Security expectations (documented for operators):
 -- 1. All user-owned tables have RLS enabled.
 -- 2. Public content is explicitly gated by status/visibility columns.
@@ -400,6 +452,9 @@ insert into public.categories (slug, name, description) values
   ('accommodation', 'Accommodation', 'Places to stay recommended by the community'),
   ('work-study', 'Work & Study', 'Coworking spaces, libraries, and quiet work spots'),
   ('attractions', 'Attractions', 'Cultural sites, landmarks, and experiences'),
-  ('housing', 'Housing', 'Residential buildings and neighborhoods with community notes')
+  ('housing', 'Housing', 'Residential buildings and neighborhoods with community notes'),
+  ('arts-culture', 'Arts & Culture', 'Galleries, theaters, street art, and cultural venues'),
+  ('wellness', 'Wellness', 'Saunas, spas, parks for wellbeing, and active recovery spots'),
+  ('nightlife', 'Nightlife', 'Bars, live music, and evening hangouts')
 on conflict (slug) do nothing;
 

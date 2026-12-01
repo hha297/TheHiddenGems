@@ -4,6 +4,7 @@ import { StatusBar } from 'expo-status-bar';
 import { useFonts, Manrope_400Regular, Manrope_600SemiBold, Manrope_700Bold } from '@expo-google-fonts/manrope';
 import { DMSerifDisplay_400Regular } from '@expo-google-fonts/dm-serif-display';
 import * as SplashScreen from 'expo-splash-screen';
+import { AppProviders } from '@/components/providers/AppProviders';
 import { theme } from '@/constants/theme';
 
 SplashScreen.preventAutoHideAsync().catch(() => undefined);
@@ -27,22 +28,17 @@ export default function RootLayout() {
   }
 
   return (
-    <>
+    <AppProviders>
       <StatusBar style="dark" />
       <Stack
         screenOptions={{
-          headerStyle: { backgroundColor: theme.color.surface },
-          headerTintColor: theme.color.primary,
-          headerTitleStyle: {
-            fontFamily: 'Manrope-SemiBold',
-            color: theme.color.text,
-          },
+          headerShown: false,
           contentStyle: { backgroundColor: theme.color.background },
         }}
       >
-        <Stack.Screen name="index" options={{ title: 'The Hidden Gems' }} />
-        <Stack.Screen name="explore" options={{ title: 'Explore' }} />
+        <Stack.Screen name="index" />
+        <Stack.Screen name="explore" />
       </Stack>
-    </>
+    </AppProviders>
   );
 }
