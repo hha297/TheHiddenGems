@@ -17,6 +17,8 @@ import {
   markRememberPreference,
   shouldClearEphemeralSession,
 } from '@/lib/auth/remember';
+import type { AuthProviderKind } from '@/lib/auth/account-providers';
+import { classifySignInError, type SignInFailureKind } from '@/lib/auth/signup-result';
 
 export type AuthProfile = {
   id: string;
@@ -43,12 +45,20 @@ type AuthContextValue = {
     email: string,
     password: string,
     options?: { rememberMe?: boolean },
-  ) => Promise<{ error: string | null }>;
+  ) => Promise<{ error: string | null; failureKind: SignInFailureKind | null }>;
   signUpWithPassword: (
     email: string,
     password: string,
     profile: SignUpProfileInput,
-  ) => Promise<{ error: string | null; needsEmailConfirmation: boolean }>;
+  ) => Promise<{
+    error: string | null;
+    needsEmailConfirmation: boolean;
+    /** True when Auth indicates the email is already registered (explicit or obfuscated). */
+    existingAccount: boolean;
+    /** Present when the server could resolve Auth identities for a duplicate email. */
+    providers: AuthProviderKind[];
+    emailConfirmed: boolean | null;
+  }>;
   signInWithOAuth: (
     provider: 'google' | 'github',
     nextPath?: string | null,
@@ -70,7 +80,7 @@ const AUTH_RETURN_KEY = 'hiddengems.authReturn';
 
 export type AuthReturnContext = {
   path: string;
-  intent?: 'add-place' | 'save' | 'continue-create' | null;
+  intent?: 'add-place' | 'save' | 'continue-create' | 'share-experience' | null;
 };
 
 export function persistAuthReturn(ctx: AuthReturnContext) {
@@ -252,41 +262,91 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             email: email.trim(),
             password,
           });
-          return { error: error ? mapAuthError(error, 'Sign in failed') : null };
+          if (!error) return { error: null, failureKind: null };
+          return {
+            error: mapAuthError(error, 'Sign in failed'),
+            failureKind: classifySignInError(error),
+          };
         } catch (err) {
-          return { error: err instanceof Error ? err.message : 'Sign in unavailable' };
+          return {
+            error: err instanceof Error ? err.message : 'Sign in unavailable',
+            failureKind: 'other',
+          };
         }
       },
       signUpWithPassword: async (email, password, profileInput) => {
+        const emptyProviders = {
+          providers: [] as AuthProviderKind[],
+          emailConfirmed: null as boolean | null,
+        };
         try {
-          const supabase = createClient();
-          const fullName = profileInput.fullName.trim();
-          const { data, error } = await supabase.auth.signUp({
-            email: email.trim(),
-            password,
-            options: {
-              data: {
-                full_name: fullName,
-                display_name: fullName,
-                phone: profileInput.phone?.trim() || null,
-                address_line: profileInput.addressLine?.trim() || null,
-                city: profileInput.city?.trim() || null,
-                postcode: profileInput.postcode?.trim() || null,
+          const response = await fetch('/api/auth/sign-up', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              email: email.trim(),
+              password,
+              profile: {
+                fullName: profileInput.fullName.trim(),
+                phone: profileInput.phone?.trim() || undefined,
+                addressLine: profileInput.addressLine?.trim() || undefined,
+                city: profileInput.city?.trim() || undefined,
+                postcode: profileInput.postcode?.trim() || undefined,
               },
-              emailRedirectTo:
-                typeof window !== 'undefined'
-                  ? `${window.location.origin}/auth/callback?next=${encodeURIComponent('/verify-email')}`
-                  : undefined,
-            },
+            }),
           });
+
+          const payload = (await response.json()) as {
+            status?: string;
+            message?: string;
+            providers?: AuthProviderKind[];
+            emailConfirmed?: boolean | null;
+          };
+
+          if (payload.status === 'existing_account') {
+            return {
+              error: null,
+              needsEmailConfirmation: false,
+              existingAccount: true,
+              providers: payload.providers ?? [],
+              emailConfirmed:
+                typeof payload.emailConfirmed === 'boolean' ? payload.emailConfirmed : null,
+            };
+          }
+
+          if (payload.status === 'needs_confirmation') {
+            return {
+              error: null,
+              needsEmailConfirmation: true,
+              existingAccount: false,
+              ...emptyProviders,
+            };
+          }
+
+          if (payload.status === 'signed_in') {
+            // Refresh local session from cookies set by the server signup response.
+            const supabase = createClient();
+            await supabase.auth.getSession();
+            return {
+              error: null,
+              needsEmailConfirmation: false,
+              existingAccount: false,
+              ...emptyProviders,
+            };
+          }
+
           return {
-            error: error ? mapAuthError(error, 'Sign up failed') : null,
-            needsEmailConfirmation: Boolean(data.user) && !data.session,
+            error: payload.message?.trim() || 'Sign up failed',
+            needsEmailConfirmation: false,
+            existingAccount: false,
+            ...emptyProviders,
           };
         } catch (err) {
           return {
             error: err instanceof Error ? err.message : 'Sign up unavailable',
             needsEmailConfirmation: false,
+            existingAccount: false,
+            ...emptyProviders,
           };
         }
       },
@@ -312,9 +372,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
             redirectTo,
           });
-          // Always report success to the UI for account enumeration safety —
-          // callers should show a neutral message regardless.
-          if (error) return { error: mapAuthError(error, 'Reset request failed') };
+          // Enumeration-safe: only surface transport/rate failures to the UI.
+          if (error) {
+            const message = mapAuthError(error, 'Reset request failed');
+            if (/rate|network|unavailable|too many/i.test(message)) {
+              return { error: message };
+            }
+          }
           return { error: null };
         } catch (err) {
           return { error: err instanceof Error ? err.message : 'Reset unavailable' };

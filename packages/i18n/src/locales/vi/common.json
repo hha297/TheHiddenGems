@@ -1,8 +1,10 @@
 {
   "appName": "The Hidden Gems",
+  "copyrightLine": "© {{year}} {{name}}",
   "loading": "Đang tải…",
   "save": "Lưu",
   "cancel": "Hủy",
+  "confirm": "Xác nhận",
   "close": "Đóng",
   "continue": "Tiếp tục",
   "clearAll": "Xóa tất cả",
@@ -18,5 +20,12 @@
   "savedPlaces": "Địa điểm đã lưu",
   "settings": "Cài đặt",
   "list": "Danh sách",
-  "map": "Bản đồ"
+  "map": "Bản đồ",
+  "delete": "Xóa",
+  "done": "Xong",
+  "edit": "Sửa",
+  "retry": "Thử lại",
+  "showLess": "Thu gọn",
+  "previous": "Trước",
+  "next": "Sau"
 }

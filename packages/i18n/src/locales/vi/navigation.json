@@ -1,6 +1,20 @@
 {
   "searchPlaceholder": "Tìm địa điểm, thành phố, quốc gia…",
   "addPlace": "Thêm địa điểm",
+  "contribute": "Đóng góp",
+  "contributeAddPlace": "Thêm địa điểm mới",
+  "contributeAddPlaceHint": "Chọn vị trí trên bản đồ, rồi điền thông tin.",
+  "contributeShareExperience": "Chia sẻ trải nghiệm",
+  "contributeShareExperienceHint": "Tìm một địa điểm và thêm ghi chú hoặc ảnh.",
+  "contributeShareExperiencePickerBody": "Tìm địa điểm cộng đồng để chia sẻ trải nghiệm của bạn.",
+  "contributeSuggestEdit": "Đề xuất chỉnh sửa",
+  "contributeSuggestEditHint": "Góp ý sửa thông tin địa điểm.",
+  "comingSoon": "Sắp có",
+  "contributeFindPlacePlaceholder": "Tìm địa điểm cộng đồng…",
+  "contributeFindPlaceHint": "Nhập ít nhất 2 ký tự để tìm.",
+  "contributeNoPlacesFound": "Không tìm thấy địa điểm phù hợp.",
+  "contributePickLocationTitle": "Chọn vị trí",
+  "contributePickLocationBody": "Nhấp vào bản đồ để đặt điểm khám phá. Bạn cũng có thể tìm địa chỉ ở thanh tìm kiếm.",
   "moreFilters": "Bộ lọc khác",
   "moreCategories": "Thêm danh mục",
   "advancedFilters": "Bộ lọc nâng cao",
@@ -15,5 +29,7 @@
   "openFilters": "Mở bộ lọc",
   "introTitle": "Khám phá những nơi đáng biết đến",
   "introBody": "Bản đồ cộng đồng từ trải nghiệm thật — thiên nhiên, địa điểm địa phương, tìm kiếm hữu ích và những góc khuất đáng nhớ.",
-  "dismissIntro": "Đã hiểu"
+  "dismissIntro": "Đã hiểu",
+  "communityResult": "Community",
+  "mapResult": "Map"
 }

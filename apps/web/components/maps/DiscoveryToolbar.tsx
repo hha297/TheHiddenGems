@@ -1,22 +1,37 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import * as Popover from '@radix-ui/react-popover';
-import { ChevronDown, Filter, LayoutGrid, X } from 'lucide-react';
+import { Check, ChevronDown, Filter, LayoutGrid, X } from 'lucide-react';
 import {
   PLACE_CATEGORIES,
   QUICK_FILTER_CATEGORIES,
   type PlaceCategorySlug,
 } from '@hiddengems/categories';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
+import { CountryFlag } from '@/components/ui/country-flag';
 import { iconLabelClass } from '@/components/ui/icon-label';
+import { SearchableSelect } from '@/components/ui/searchable-select';
+import { fetchCities, fetchRegions, prefetchCities, prefetchRegions } from '@/lib/geo/client';
+import { geoProvider } from '@/lib/geo';
+import type { GeoCity, GeoRegion } from '@/lib/geo/types';
 import { getCategoryIcon } from '@/lib/category-icons';
 import { cn } from '@/lib/utils';
 
 export type AdvancedDiscoveryFilters = {
   requireLocality: boolean;
-  countryCodes: string[];
+  countryCode: string | null;
+  region: string | null;
+  locality: string | null;
+};
+
+export const emptyAdvancedFilters: AdvancedDiscoveryFilters = {
+  requireLocality: false,
+  countryCode: null,
+  region: null,
+  locality: null,
 };
 
 type DiscoveryToolbarProps = {
@@ -25,8 +40,16 @@ type DiscoveryToolbarProps = {
   onClearCategories: () => void;
   advancedFilters: AdvancedDiscoveryFilters;
   onAdvancedFiltersChange: (next: AdvancedDiscoveryFilters) => void;
-  availableCountryCodes: string[];
 };
+
+function countAdvanced(filters: AdvancedDiscoveryFilters) {
+  return (
+    (filters.requireLocality ? 1 : 0) +
+    (filters.countryCode ? 1 : 0) +
+    (filters.region ? 1 : 0) +
+    (filters.locality ? 1 : 0)
+  );
+}
 
 export function DiscoveryToolbar({
   activeCategories,
@@ -34,13 +57,17 @@ export function DiscoveryToolbar({
   onClearCategories,
   advancedFilters,
   onAdvancedFiltersChange,
-  availableCountryCodes,
 }: DiscoveryToolbarProps) {
-  const { t } = useTranslation(['navigation', 'common', 'categories']);
+  const { t } = useTranslation(['navigation', 'common', 'categories', 'places']);
   const [moreOpen, setMoreOpen] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [draftFilters, setDraftFilters] = useState(advancedFilters);
+  const [regions, setRegions] = useState<GeoRegion[]>([]);
+  const [cities, setCities] = useState<GeoCity[]>([]);
+  const [regionsLoading, setRegionsLoading] = useState(false);
+  const [citiesLoading, setCitiesLoading] = useState(false);
 
+  const countries = useMemo(() => geoProvider.listCountries(), []);
   const popular = useMemo(() => QUICK_FILTER_CATEGORIES.slice(0, 4), []);
   const moreCategories = useMemo(() => {
     const popularSlugs = new Set(popular.map((c) => c.slug));
@@ -48,18 +75,76 @@ export function DiscoveryToolbar({
   }, [popular]);
 
   const activeMoreCount = moreCategories.filter((c) => activeCategories.includes(c.slug)).length;
-  const advancedActiveCount =
-    (advancedFilters.requireLocality ? 1 : 0) + advancedFilters.countryCodes.length;
+  const advancedActiveCount = countAdvanced(advancedFilters);
   const allPlacesActive = activeCategories.length === 0;
+
+  const isoCountrySelected = Boolean(
+    draftFilters.countryCode && !draftFilters.countryCode.startsWith('__'),
+  );
+
+  useEffect(() => {
+    const code = draftFilters.countryCode;
+    if (!code || code.startsWith('__')) {
+      setRegions([]);
+      setRegionsLoading(false);
+      return;
+    }
+    let cancelled = false;
+    setRegionsLoading(true);
+    void fetchRegions(code)
+      .then((next) => {
+        if (!cancelled) setRegions(next);
+      })
+      .catch(() => {
+        if (!cancelled) setRegions([]);
+      })
+      .finally(() => {
+        if (!cancelled) setRegionsLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [draftFilters.countryCode]);
+
+  useEffect(() => {
+    const code = draftFilters.countryCode;
+    if (!code || code.startsWith('__')) {
+      setCities([]);
+      setCitiesLoading(false);
+      return;
+    }
+    if (regions.length > 0 && !draftFilters.region) {
+      setCities([]);
+      setCitiesLoading(false);
+      return;
+    }
+    let cancelled = false;
+    setCitiesLoading(true);
+    void fetchCities(code, draftFilters.region)
+      .then((next) => {
+        if (!cancelled) setCities(next);
+      })
+      .catch(() => {
+        if (!cancelled) setCities([]);
+      })
+      .finally(() => {
+        if (!cancelled) setCitiesLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [draftFilters.countryCode, draftFilters.region, regions.length]);
 
   const chipBase = cn(
     iconLabelClass,
-    'h-8 shrink-0 cursor-pointer rounded-full border px-2.5 text-xs font-semibold whitespace-nowrap shadow-[var(--shadow-low)] transition',
+    'box-border h-8 shrink-0 cursor-pointer rounded-full border px-2.5 py-0 text-[12px] font-semibold whitespace-nowrap shadow-[var(--shadow-low)] transition',
   );
   const chipIdle =
     'border-[var(--color-border)]/80 bg-[var(--color-surface)]/80 text-[var(--color-body)] backdrop-blur-[2px] hover:border-[var(--color-border-strong)] hover:bg-[var(--color-surface)]';
   const chipActive =
     'border-[var(--color-primary)] bg-[var(--color-primary-soft)] text-[var(--color-primary)]';
+
+  const actionBtnClass = cn(iconLabelClass, 'h-10 min-h-10 flex-1');
 
   return (
     <div className="pointer-events-none absolute top-3 right-14 left-3 z-[30] md:right-20 md:left-4">
@@ -166,95 +251,182 @@ export function DiscoveryToolbar({
               <Popover.Content
                 align="center"
                 sideOffset={8}
-                className="z-[60] w-72 rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface)] p-3 shadow-[var(--shadow-medium)]"
+                className="z-[60] w-[min(100vw-1.5rem,22rem)] rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface)] p-4 shadow-[var(--shadow-medium)]"
               >
-                <div className="mb-3 flex items-center justify-between">
+                <div className="mb-4 flex items-center justify-between gap-3">
                   <p className="text-sm font-semibold text-[var(--color-ink)]">
                     {t('navigation:filters')}
                   </p>
                   <button
                     type="button"
                     className="cursor-pointer text-xs font-semibold text-[var(--color-primary)]"
-                    onClick={() =>
-                      setDraftFilters({ requireLocality: false, countryCodes: [] })
-                    }
+                    onClick={() => setDraftFilters(emptyAdvancedFilters)}
                   >
                     {t('common:clearAll')}
                   </button>
                 </div>
 
-                <label className="mb-3 flex cursor-pointer items-center gap-2 text-sm text-[var(--color-body)]">
-                  <input
-                    type="checkbox"
+                <div className="space-y-4">
+                  <Checkbox
+                    id="map-filter-locality"
                     checked={draftFilters.requireLocality}
-                    onChange={(event) =>
-                      setDraftFilters((prev) => ({
-                        ...prev,
-                        requireLocality: event.target.checked,
-                      }))
+                    onCheckedChange={(checked) =>
+                      setDraftFilters((prev) => ({ ...prev, requireLocality: checked }))
                     }
-                    className="cursor-pointer"
+                    label={t('navigation:filterHasLocality')}
                   />
-                  {t('navigation:filterHasLocality')}
-                </label>
 
-                {availableCountryCodes.length > 0 ? (
-                  <div className="mb-3">
-                    <p className="mb-1.5 text-xs font-semibold tracking-wide text-[var(--color-muted)] uppercase">
-                      {t('navigation:filterCountry')}
+                  <div className="space-y-1.5">
+                    <p className="text-xs font-medium text-[var(--color-muted)]">
+                      {t('places:browseCountry')}
                     </p>
-                    <div className="flex max-h-36 flex-wrap gap-1.5 overflow-auto">
-                      {availableCountryCodes.map((code) => {
-                        const active = draftFilters.countryCodes.includes(code);
-                        return (
-                          <button
-                            key={code}
-                            type="button"
-                            onClick={() =>
-                              setDraftFilters((prev) => ({
-                                ...prev,
-                                countryCodes: active
-                                  ? prev.countryCodes.filter((item) => item !== code)
-                                  : [...prev.countryCodes, code],
-                              }))
-                            }
-                            className={cn(
-                              'cursor-pointer rounded-full border px-2.5 py-1 text-xs font-semibold',
-                              active
-                                ? 'border-[var(--color-primary)] bg-[var(--color-primary-soft)] text-[var(--color-primary)]'
-                                : 'border-[var(--color-border)] text-[var(--color-body)]',
-                            )}
-                          >
-                            {code}
-                          </button>
-                        );
-                      })}
-                    </div>
+                    <SearchableSelect
+                      value={draftFilters.countryCode ?? ''}
+                      onValueChange={(value) => {
+                        if (value) prefetchRegions(value);
+                        setDraftFilters((prev) => ({
+                          ...prev,
+                          countryCode: value || null,
+                          region: null,
+                          locality: null,
+                        }));
+                      }}
+                      onOptionIntent={(value) => prefetchRegions(value)}
+                      placeholder={t('places:browseAnyCountry')}
+                      searchPlaceholder={t('places:browseSearchCountry')}
+                      emptyText={t('places:browseNoCountryMatches')}
+                      aria-label={t('places:browseCountry')}
+                      options={countries.map((entry) => ({
+                        value: entry.code,
+                        label: entry.name,
+                        keywords: [
+                          entry.code,
+                          entry.alpha3,
+                          entry.officialName,
+                          ...(entry.aliases ?? []),
+                        ]
+                          .filter(Boolean)
+                          .join(' '),
+                        leading: <CountryFlag code={entry.code} title={entry.name} />,
+                      }))}
+                    />
                   </div>
-                ) : (
-                  <p className="mb-3 text-xs text-[var(--color-muted)]">
-                    {t('navigation:filterNoCountries')}
-                  </p>
-                )}
 
-                <div className="flex gap-2">
+                  <div className="space-y-1.5">
+                    <p className="text-xs font-medium text-[var(--color-muted)]">
+                      {t('places:browseRegion')}
+                    </p>
+                    <SearchableSelect
+                      value={draftFilters.region ?? ''}
+                      onValueChange={(value) => {
+                        if (draftFilters.countryCode && value) {
+                          prefetchCities(draftFilters.countryCode, value);
+                        }
+                        setDraftFilters((prev) => ({
+                          ...prev,
+                          region: value || null,
+                          locality: null,
+                        }));
+                      }}
+                      onOptionIntent={(value) => {
+                        if (draftFilters.countryCode) {
+                          prefetchCities(draftFilters.countryCode, value);
+                        }
+                      }}
+                      placeholder={
+                        !isoCountrySelected
+                          ? t('places:browseSelectCountryFirst')
+                          : regionsLoading
+                            ? t('common:loading')
+                            : regions.length === 0
+                              ? t('places:browseNoRegions')
+                              : t('places:browseSelectRegion')
+                      }
+                      searchPlaceholder={t('places:browseSearchRegion')}
+                      emptyText={t('places:browseNoRegionMatches')}
+                      aria-label={t('places:browseRegion')}
+                      disabled={!isoCountrySelected || regionsLoading || regions.length === 0}
+                      loading={regionsLoading}
+                      disabledHint={
+                        !isoCountrySelected
+                          ? t('places:browseSelectCountryFirst')
+                          : regions.length === 0
+                            ? t('places:browseNoRegionsHint')
+                            : undefined
+                      }
+                      options={regions.map((entry) => ({
+                        value: entry.name,
+                        label: entry.name,
+                        keywords: entry.code,
+                      }))}
+                    />
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <p className="text-xs font-medium text-[var(--color-muted)]">
+                      {t('places:browseCity')}
+                    </p>
+                    <SearchableSelect
+                      value={draftFilters.locality ?? ''}
+                      onValueChange={(value) =>
+                        setDraftFilters((prev) => ({
+                          ...prev,
+                          locality: value || null,
+                        }))
+                      }
+                      placeholder={
+                        !isoCountrySelected
+                          ? t('places:browseSelectCountryFirst')
+                          : regions.length > 0 && !draftFilters.region
+                            ? t('places:browseSelectRegionFirst')
+                            : citiesLoading
+                              ? t('common:loading')
+                              : t('places:browseSelectCity')
+                      }
+                      searchPlaceholder={t('places:browseSearchCity')}
+                      emptyText={t('places:browseNoCityMatches')}
+                      aria-label={t('places:browseCity')}
+                      disabled={
+                        !isoCountrySelected ||
+                        citiesLoading ||
+                        regionsLoading ||
+                        (regions.length > 0 && !draftFilters.region)
+                      }
+                      loading={citiesLoading}
+                      disabledHint={
+                        !isoCountrySelected
+                          ? t('places:browseSelectCountryFirst')
+                          : regions.length > 0 && !draftFilters.region
+                            ? t('places:browseSelectRegionFirst')
+                            : undefined
+                      }
+                      options={cities.map((entry) => ({
+                        value: entry.name,
+                        label: entry.name,
+                        keywords: entry.id,
+                      }))}
+                    />
+                  </div>
+                </div>
+
+                <div className="mt-5 flex gap-2">
                   <Button
                     variant="secondary"
-                    size="sm"
-                    className="flex-1 cursor-pointer"
+                    className={actionBtnClass}
                     onClick={() => setFiltersOpen(false)}
                   >
-                    {t('common:cancel')}
+                    <X aria-hidden />
+                    <span>{t('common:cancel')}</span>
                   </Button>
                   <Button
-                    size="sm"
-                    className="flex-1 cursor-pointer"
+                    className={actionBtnClass}
                     onClick={() => {
                       onAdvancedFiltersChange(draftFilters);
                       setFiltersOpen(false);
                     }}
                   >
-                    {t('navigation:applyFilters')}
+                    <Check aria-hidden />
+                    <span>{t('navigation:applyFilters')}</span>
                   </Button>
                 </div>
               </Popover.Content>
@@ -266,7 +438,7 @@ export function DiscoveryToolbar({
               type="button"
               onClick={() => {
                 onClearCategories();
-                onAdvancedFiltersChange({ requireLocality: false, countryCodes: [] });
+                onAdvancedFiltersChange(emptyAdvancedFilters);
               }}
               className={cn(chipBase, chipIdle, 'text-[var(--color-muted)]')}
             >

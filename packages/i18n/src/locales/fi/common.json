@@ -1,8 +1,10 @@
 {
   "appName": "The Hidden Gems",
+  "copyrightLine": "© {{year}} {{name}}",
   "loading": "Ladataan…",
   "save": "Tallenna",
   "cancel": "Peruuta",
+  "confirm": "Vahvista",
   "close": "Sulje",
   "continue": "Jatka",
   "clearAll": "Tyhjennä kaikki",
@@ -18,5 +20,12 @@
   "savedPlaces": "Tallennetut paikat",
   "settings": "Asetukset",
   "list": "Lista",
-  "map": "Kartta"
+  "map": "Kartta",
+  "delete": "Poista",
+  "done": "Valmis",
+  "edit": "Muokkaa",
+  "retry": "Yritä uudelleen",
+  "showLess": "Näytä vähemmän",
+  "previous": "Edellinen",
+  "next": "Seuraava"
 }

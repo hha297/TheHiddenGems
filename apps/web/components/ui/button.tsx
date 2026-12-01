@@ -9,7 +9,7 @@ import { cn } from '@/lib/utils';
 const buttonVariants = cva(
   cn(
     iconLabelClass,
-    'min-h-[44px] cursor-pointer gap-2 rounded-[var(--radius-sm)] text-sm font-semibold transition',
+    'h-11 min-h-11 cursor-pointer gap-1.5 rounded-[var(--radius-sm)] px-4 py-0 text-[12px] font-semibold transition',
     'focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]',
     'disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50',
   ),
@@ -17,18 +17,18 @@ const buttonVariants = cva(
     variants: {
       variant: {
         primary:
-          'bg-[var(--color-primary)] px-4 text-[var(--color-on-primary)] hover:bg-[var(--color-primary-hover)]',
+          'bg-[var(--color-primary)] text-[var(--color-on-primary)] hover:bg-[var(--color-primary-hover)]',
         secondary:
-          'bg-[var(--color-surface-soft)] px-4 text-[var(--color-ink)] hover:bg-[var(--color-surface-muted)]',
+          'bg-[var(--color-surface-soft)] text-[var(--color-ink)] hover:bg-[var(--color-surface-muted)]',
         ghost:
-          'px-3 text-[var(--color-body)] hover:bg-[var(--color-surface-soft)] hover:text-[var(--color-primary)]',
+          'text-[var(--color-body)] hover:bg-[var(--color-surface-soft)] hover:text-[var(--color-primary)]',
         outline:
-          'border border-[var(--color-border)] bg-[var(--color-surface)] px-4 text-[var(--color-ink)] hover:border-[var(--color-border-strong)]',
+          'border border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-ink)] hover:border-[var(--color-border-strong)]',
       },
       size: {
-        default: 'px-4',
-        sm: 'min-h-9 px-3 text-xs',
-        icon: 'h-11 w-11 min-h-[44px] px-0 [&_svg]:size-4',
+        default: '',
+        sm: 'h-9 min-h-9 px-3 text-[12px]',
+        icon: 'h-11 w-11 min-h-11 px-0 [&_svg]:size-4 [&_svg]:translate-y-0',
       },
     },
     defaultVariants: {

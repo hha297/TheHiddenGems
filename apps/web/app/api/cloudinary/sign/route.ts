@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { NextResponse } from 'next/server';
+import { constrainCloudinaryFolder } from '@/lib/cloudinary-folder';
 import { createClient } from '@/lib/supabase/server';
 
 type SignBody = {
@@ -9,7 +10,7 @@ type SignBody = {
 
 /**
  * Returns Cloudinary signed upload params for the authenticated user.
- * Secret never leaves the server.
+ * Secret never leaves the server. Folder is forced under hiddengems/{uid}/.
  */
 export async function POST(request: Request) {
   const cloudName = process.env.NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME;
@@ -39,10 +40,11 @@ export async function POST(request: Request) {
     body = {};
   }
 
-  const folder =
-    typeof body.folder === 'string' && body.folder.trim()
-      ? body.folder.trim().slice(0, 120)
-      : `hiddengems/${user.id}`;
+  const folder = constrainCloudinaryFolder(
+    user.id,
+    typeof body.folder === 'string' ? body.folder : null,
+  );
+
   const timestamp = Math.floor(Date.now() / 1000);
   const toSign = `folder=${folder}&timestamp=${timestamp}${apiSecret}`;
   const signature = createHash('sha1').update(toSign).digest('hex');

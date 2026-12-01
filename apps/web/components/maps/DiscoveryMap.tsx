@@ -17,11 +17,14 @@ import {
   featureIdentity,
   getCurrentPositionOnce,
   isAlreadyNearLocation,
+  isMapStyleReady,
   LocateUserError,
+  pickClickFeatureName,
   pickHoverFeature,
   queryGeolocationPermission,
   readLastUserLocation,
   resolveUserLocation,
+  safeGetSource,
   safeQueryRenderedFeatures,
   setHoverFeature,
   syncUserLocation,
@@ -41,8 +44,24 @@ const PLACES_SELECTED_LAYER = 'community-places-selected';
 const TEMP_SOURCE = 'temp-pin';
 const TEMP_LAYER = 'temp-pin-layer';
 
+export type MapFlyToOptions = {
+  zoom?: number;
+  duration?: number;
+  /** Mapbox camera padding so popovers/controls don’t cover the pin. */
+  padding?: {
+    top?: number;
+    bottom?: number;
+    left?: number;
+    right?: number;
+  };
+};
+
 export type DiscoveryMapHandle = {
-  flyTo: (center: Coordinates, zoom?: number) => void;
+  flyTo: (center: Coordinates, zoomOrOptions?: number | MapFlyToOptions) => void;
+  /** Resolves on the next `moveend` (or timeout). Useful after `flyTo`. */
+  onceMoveEnd: (timeoutMs?: number) => Promise<boolean>;
+  /** True when the places GeoJSON source currently includes this place id. */
+  hasMarker: (placeId: string) => boolean;
   fitWorld: () => void;
   zoomIn: () => void;
   zoomOut: () => void;
@@ -51,6 +70,8 @@ export type DiscoveryMapHandle = {
   getCenter: () => Coordinates | null;
   getZoom: () => number | null;
   getUserLocation: () => UserLocationState | null;
+  /** True once the Mapbox map exists and its style is loaded. */
+  isReady: () => boolean;
   /** Project lng/lat to CSS pixels relative to the map container. */
   projectToScreen: (coordinates: Coordinates) => { x: number; y: number } | null;
 };
@@ -71,6 +92,11 @@ type DiscoveryMapProps = {
     coordinates: Coordinates;
     featureName?: string | null;
   }) => void;
+  /** Debounced empty-map hover — used to warm reverse-geocode before click. */
+  onSpotHover?: (payload: {
+    coordinates: Coordinates;
+    featureName?: string | null;
+  } | null) => void;
   onMarkerClick?: (markerId: string) => void;
   /** Community place marker hover — `null` when the pointer leaves markers. */
   onMarkerHover?: (markerId: string | null) => void;
@@ -109,6 +135,7 @@ export const DiscoveryMap = forwardRef<DiscoveryMapHandle, DiscoveryMapProps>(fu
     className,
     onViewportChange,
     onBackgroundClick,
+    onSpotHover,
     onMarkerClick,
     onMarkerHover,
     onCameraMove,
@@ -120,6 +147,7 @@ export const DiscoveryMap = forwardRef<DiscoveryMapHandle, DiscoveryMapProps>(fu
   const dragMovedRef = useRef(false);
   const onViewportChangeRef = useRef(onViewportChange);
   const onBackgroundClickRef = useRef(onBackgroundClick);
+  const onSpotHoverRef = useRef(onSpotHover);
   const onMarkerClickRef = useRef(onMarkerClick);
   const onMarkerHoverRef = useRef(onMarkerHover);
   const onCameraMoveRef = useRef(onCameraMove);
@@ -128,6 +156,7 @@ export const DiscoveryMap = forwardRef<DiscoveryMapHandle, DiscoveryMapProps>(fu
   const hoverIdRef = useRef<string | null>(null);
   const placeHoverIdRef = useRef<string | null>(null);
   const hoverRafRef = useRef<number | null>(null);
+  const spotHoverTimerRef = useRef<number | null>(null);
   const markersRef = useRef(markers);
   const selectedMarkerIdRef = useRef(selectedMarkerId);
   const temporaryPinRef = useRef(temporaryPin);
@@ -139,15 +168,41 @@ export const DiscoveryMap = forwardRef<DiscoveryMapHandle, DiscoveryMapProps>(fu
   useEffect(() => {
     onViewportChangeRef.current = onViewportChange;
     onBackgroundClickRef.current = onBackgroundClick;
+    onSpotHoverRef.current = onSpotHover;
     onMarkerClickRef.current = onMarkerClick;
     onMarkerHoverRef.current = onMarkerHover;
     onCameraMoveRef.current = onCameraMove;
-  }, [onViewportChange, onBackgroundClick, onMarkerClick, onMarkerHover, onCameraMove]);
+  }, [
+    onViewportChange,
+    onBackgroundClick,
+    onSpotHover,
+    onMarkerClick,
+    onMarkerHover,
+    onCameraMove,
+  ]);
 
   function emitPlaceHover(markerId: string | null) {
     if (placeHoverIdRef.current === markerId) return;
     placeHoverIdRef.current = markerId;
     onMarkerHoverRef.current?.(markerId);
+  }
+
+  function clearSpotHoverTimer() {
+    if (spotHoverTimerRef.current != null) {
+      window.clearTimeout(spotHoverTimerRef.current);
+      spotHoverTimerRef.current = null;
+    }
+  }
+
+  function scheduleSpotHover(payload: {
+    coordinates: Coordinates;
+    featureName?: string | null;
+  }) {
+    clearSpotHoverTimer();
+    spotHoverTimerRef.current = window.setTimeout(() => {
+      spotHoverTimerRef.current = null;
+      onSpotHoverRef.current?.(payload);
+    }, 280);
   }
 
   useEffect(() => {
@@ -159,12 +214,42 @@ export const DiscoveryMap = forwardRef<DiscoveryMapHandle, DiscoveryMapProps>(fu
   }, [markers, selectedMarkerId, temporaryPin, styleId, projection]);
 
   useImperativeHandle(ref, () => ({
-    flyTo: (center, zoom = 12) => {
-      mapRef.current?.flyTo({
+    flyTo: (center, zoomOrOptions = 12) => {
+      const map = mapRef.current;
+      if (!map) return;
+      const options: MapFlyToOptions =
+        typeof zoomOrOptions === 'number' ? { zoom: zoomOrOptions } : zoomOrOptions;
+      map.flyTo({
         center: [center.longitude, center.latitude],
-        zoom,
+        zoom: options.zoom ?? 12,
+        duration: options.duration ?? 1100,
+        padding: options.padding,
         essential: true,
       });
+    },
+    onceMoveEnd: (timeoutMs = 2500) =>
+      new Promise((resolve) => {
+        const map = mapRef.current;
+        if (!map) {
+          resolve(false);
+          return;
+        }
+        let settled = false;
+        const finish = (ok: boolean) => {
+          if (settled) return;
+          settled = true;
+          window.clearTimeout(timer);
+          map.off('moveend', onEnd);
+          resolve(ok);
+        };
+        const onEnd = () => finish(true);
+        const timer = window.setTimeout(() => finish(false), timeoutMs);
+        map.once('moveend', onEnd);
+      }),
+    hasMarker: (placeId) => {
+      if (!placeId) return false;
+      // markersRef tracks the latest props committed into this map instance.
+      return markersRef.current.some((marker) => marker.id === placeId);
     },
     fitWorld: () => {
       mapRef.current?.flyTo({
@@ -175,7 +260,20 @@ export const DiscoveryMap = forwardRef<DiscoveryMapHandle, DiscoveryMapProps>(fu
     },
     zoomIn: () => mapRef.current?.zoomIn(),
     zoomOut: () => mapRef.current?.zoomOut(),
-    resetNorth: () => mapRef.current?.easeTo({ bearing: 0, pitch: 0 }),
+    resetNorth: () => {
+      const map = mapRef.current;
+      if (!map) return;
+      // Prefer Mapbox's dedicated helper — more reliable than bare easeTo.
+      if (typeof map.resetNorthPitch === 'function') {
+        map.resetNorthPitch({ duration: 600, essential: true });
+        return;
+      }
+      map.easeTo({ bearing: 0, pitch: 0, duration: 600, essential: true });
+    },
+    isReady: () => {
+      const map = mapRef.current;
+      return Boolean(map && map.isStyleLoaded());
+    },
     locateUser: async () => {
       try {
         const next = await resolveUserLocation();
@@ -200,13 +298,15 @@ export const DiscoveryMap = forwardRef<DiscoveryMapHandle, DiscoveryMapProps>(fu
           currentZoom,
         );
 
-        if (!alreadyNear) {
-          map.flyTo({
-            center: [next.coordinates.longitude, next.coordinates.latitude],
-            zoom: zoomForAccuracy(next.accuracyMeters, currentZoom),
-            essential: true,
-          });
-        }
+        // Explicit locate should always re-center unless already tightly framed.
+        map.flyTo({
+          center: [next.coordinates.longitude, next.coordinates.latitude],
+          zoom: alreadyNear
+            ? Math.max(currentZoom, zoomForAccuracy(next.accuracyMeters, currentZoom))
+            : zoomForAccuracy(next.accuracyMeters, currentZoom),
+          essential: true,
+          duration: alreadyNear ? 450 : 1200,
+        });
       } catch (err) {
         if (err instanceof LocateUserError) {
           if (err.code === 'denied') writeLocationOptIn(false);
@@ -294,7 +394,7 @@ export const DiscoveryMap = forwardRef<DiscoveryMapHandle, DiscoveryMapProps>(fu
           syncTempPin(map, temporaryPinRef.current);
           syncUserLocation(map, userLocationRef.current, styleIdRef.current);
           if (styleIdRef.current === 'outdoors' && config.styles.outdoors.terrainExaggeration) {
-            if (!map.getSource('mapbox-dem')) {
+            if (!safeGetSource(map, 'mapbox-dem')) {
               map.addSource('mapbox-dem', {
                 type: 'raster-dem',
                 url: 'mapbox://mapbox.mapbox-terrain-dem-v1',
@@ -317,9 +417,15 @@ export const DiscoveryMap = forwardRef<DiscoveryMapHandle, DiscoveryMapProps>(fu
             reinstallOverlayLayers();
             // Apply any location captured before the map finished loading.
             if (pendingLocationRef.current) {
-              syncUserLocation(map, pendingLocationRef.current, styleIdRef.current);
-              userLocationRef.current = pendingLocationRef.current;
+              const pending = pendingLocationRef.current;
+              syncUserLocation(map, pending, styleIdRef.current);
+              userLocationRef.current = pending;
               pendingLocationRef.current = null;
+              map.flyTo({
+                center: [pending.coordinates.longitude, pending.coordinates.latitude],
+                zoom: zoomForAccuracy(pending.accuracyMeters, map.getZoom()),
+                essential: true,
+              });
             }
             setReady(true);
           }
@@ -378,6 +484,8 @@ export const DiscoveryMap = forwardRef<DiscoveryMapHandle, DiscoveryMapProps>(fu
               layers: [PLACES_LAYER, PLACES_SELECTED_LAYER, 'community-places-clusters'],
             });
             if (placeHits.length > 0) {
+              clearSpotHoverTimer();
+              onSpotHoverRef.current?.(null);
               if (hoverIdRef.current) {
                 clearHoverFeature(map);
                 hoverIdRef.current = null;
@@ -396,6 +504,8 @@ export const DiscoveryMap = forwardRef<DiscoveryMapHandle, DiscoveryMapProps>(fu
               layers: [TEMP_LAYER],
             });
             if (tempHits.length > 0) {
+              clearSpotHoverTimer();
+              onSpotHoverRef.current?.(null);
               if (hoverIdRef.current) {
                 clearHoverFeature(map);
                 hoverIdRef.current = null;
@@ -404,11 +514,18 @@ export const DiscoveryMap = forwardRef<DiscoveryMapHandle, DiscoveryMapProps>(fu
               return;
             }
 
-            // Touch / coarse pointers: skip continuous hover simulation.
+            // Touch / coarse pointers: skip continuous hover simulation + spot prefetch.
             if (window.matchMedia('(hover: none)').matches) {
               map.getCanvas().style.cursor = '';
               return;
             }
+
+            scheduleSpotHover({
+              coordinates: {
+                latitude: event.lngLat.lat,
+                longitude: event.lngLat.lng,
+              },
+            });
 
             const feature = pickHoverFeature(map, event.point, styleIdRef.current);
             if (!feature) {
@@ -430,6 +547,8 @@ export const DiscoveryMap = forwardRef<DiscoveryMapHandle, DiscoveryMapProps>(fu
         });
 
         map.on('mouseout', () => {
+          clearSpotHoverTimer();
+          onSpotHoverRef.current?.(null);
           if (hoverIdRef.current) {
             clearHoverFeature(map);
             hoverIdRef.current = null;
@@ -453,17 +572,15 @@ export const DiscoveryMap = forwardRef<DiscoveryMapHandle, DiscoveryMapProps>(fu
             return;
           }
 
-          // Prefer hit-overlay layers on Standard; fall back to a guarded full query.
-          const hoverish = pickHoverFeature(map, event.point, styleIdRef.current);
-          const namedProps = hoverish?.properties;
-          const featureNameValue = namedProps?.name ?? namedProps?.Name;
+          // Prefer labeled POIs (school/shop names on the basemap) over unnamed buildings.
+          const featureName = pickClickFeatureName(map, event.point, styleIdRef.current);
 
           onBackgroundClickRef.current?.({
             coordinates: {
               latitude: event.lngLat.lat,
               longitude: event.lngLat.lng,
             },
-            featureName: typeof featureNameValue === 'string' ? featureNameValue : null,
+            featureName,
           });
         });
 
@@ -526,6 +643,7 @@ export const DiscoveryMap = forwardRef<DiscoveryMapHandle, DiscoveryMapProps>(fu
     return () => {
       cancelled = true;
       if (hoverRafRef.current != null) cancelAnimationFrame(hoverRafRef.current);
+      if (spotHoverTimerRef.current != null) window.clearTimeout(spotHoverTimerRef.current);
       if (resizeMap) window.removeEventListener('resize', resizeMap);
       resizeObserver?.disconnect();
       mapRef.current?.remove();
@@ -556,6 +674,12 @@ export const DiscoveryMap = forwardRef<DiscoveryMapHandle, DiscoveryMapProps>(fu
       map.setProjection(projectionRef.current);
       ensureInteractionHitLayers(map, styleId);
       ensureHoverLayers(map, styleId);
+      // Satellite/Standard sometimes finish slot wiring after the first style.load —
+      // re-ensure hit layers once the map goes idle so POI/building picks work.
+      map.once('idle', () => {
+        ensureInteractionHitLayers(map, styleId);
+        ensureHoverLayers(map, styleId);
+      });
       clearHoverFeature(map);
       hoverIdRef.current = null;
       void syncPlaces(map, markersRef.current, selectedMarkerIdRef.current);
@@ -563,7 +687,7 @@ export const DiscoveryMap = forwardRef<DiscoveryMapHandle, DiscoveryMapProps>(fu
       syncUserLocation(map, userLocationRef.current, styleId);
 
       if (styleId === 'outdoors' && config.styles.outdoors.terrainExaggeration) {
-        if (!map.getSource('mapbox-dem')) {
+        if (!safeGetSource(map, 'mapbox-dem')) {
           map.addSource('mapbox-dem', {
             type: 'raster-dem',
             url: 'mapbox://mapbox.mapbox-terrain-dem-v1',
@@ -587,7 +711,7 @@ export const DiscoveryMap = forwardRef<DiscoveryMapHandle, DiscoveryMapProps>(fu
     const apply = () => {
       void syncPlaces(map, markers, selectedMarkerId);
     };
-    if (map.isStyleLoaded()) apply();
+    if (isMapStyleReady(map)) apply();
     else map.once('style.load', apply);
   }, [markers, selectedMarkerId, ready]);
 
@@ -595,7 +719,7 @@ export const DiscoveryMap = forwardRef<DiscoveryMapHandle, DiscoveryMapProps>(fu
     const map = mapRef.current;
     if (!map || !ready) return;
     const apply = () => syncTempPin(map, temporaryPin);
-    if (map.isStyleLoaded()) apply();
+    if (isMapStyleReady(map)) apply();
     else map.once('style.load', apply);
   }, [temporaryPin, ready]);
 
@@ -622,114 +746,122 @@ export const DiscoveryMap = forwardRef<DiscoveryMapHandle, DiscoveryMapProps>(fu
 });
 
 function ensurePlacesLayers(map: MapboxMap) {
-  if (!map.getSource(PLACES_SOURCE)) {
-    map.addSource(PLACES_SOURCE, {
-      type: 'geojson',
-      data: markersToGeoJSON([]),
-      cluster: true,
-      clusterMaxZoom: 12,
-      clusterRadius: 42,
-    });
-  }
+  if (!isMapStyleReady(map)) return;
 
-  if (!map.getLayer('community-places-clusters')) {
-    map.addLayer({
-      id: 'community-places-clusters',
-      type: 'circle',
-      source: PLACES_SOURCE,
-      filter: ['has', 'point_count'],
-      paint: {
-        'circle-color': '#174C3C',
-        'circle-radius': ['step', ['get', 'point_count'], 16, 10, 20, 50, 26],
-        'circle-stroke-width': 2,
-        'circle-stroke-color': '#FFFFFF',
-      },
-    });
-    map.addLayer({
-      id: 'community-places-cluster-count',
-      type: 'symbol',
-      source: PLACES_SOURCE,
-      filter: ['has', 'point_count'],
-      layout: {
-        'text-field': ['get', 'point_count_abbreviated'],
-        'text-size': 12,
-        'text-font': ['DIN Pro Medium', 'Arial Unicode MS Bold'],
-      },
-      paint: {
-        'text-color': '#FFFFFF',
-      },
-    });
-  }
+  try {
+    if (!safeGetSource(map, PLACES_SOURCE)) {
+      map.addSource(PLACES_SOURCE, {
+        type: 'geojson',
+        data: markersToGeoJSON([]),
+        cluster: true,
+        clusterMaxZoom: 12,
+        clusterRadius: 42,
+      });
+    }
 
-  // Migrate older circle markers → category icon symbols.
-  const existingPlaces = map.getLayer(PLACES_LAYER) as { type?: string } | undefined;
-  const existingSelected = map.getLayer(PLACES_SELECTED_LAYER) as { type?: string } | undefined;
-  if (existingPlaces?.type === 'circle') map.removeLayer(PLACES_LAYER);
-  if (existingSelected?.type === 'circle') map.removeLayer(PLACES_SELECTED_LAYER);
+    if (!map.getLayer('community-places-clusters')) {
+      map.addLayer({
+        id: 'community-places-clusters',
+        type: 'circle',
+        source: PLACES_SOURCE,
+        filter: ['has', 'point_count'],
+        paint: {
+          'circle-color': '#174C3C',
+          'circle-radius': ['step', ['get', 'point_count'], 16, 10, 20, 50, 26],
+          'circle-stroke-width': 2,
+          'circle-stroke-color': '#FFFFFF',
+        },
+      });
+      map.addLayer({
+        id: 'community-places-cluster-count',
+        type: 'symbol',
+        source: PLACES_SOURCE,
+        filter: ['has', 'point_count'],
+        layout: {
+          'text-field': ['get', 'point_count_abbreviated'],
+          'text-size': 12,
+          'text-font': ['DIN Pro Medium', 'Arial Unicode MS Bold'],
+        },
+        paint: {
+          'text-color': '#FFFFFF',
+        },
+      });
+    }
 
-  if (!map.getLayer(PLACES_LAYER)) {
-    map.addLayer({
-      id: PLACES_LAYER,
-      type: 'symbol',
-      source: PLACES_SOURCE,
-      filter: ['!', ['has', 'point_count']],
-      layout: {
-        'icon-image': categoryIconImageExpression(false) as never,
-        'icon-size': 0.9,
-        'icon-allow-overlap': true,
-        'icon-ignore-placement': true,
-      },
-    });
-  }
+    // Migrate older circle markers → category icon symbols.
+    const existingPlaces = map.getLayer(PLACES_LAYER) as { type?: string } | undefined;
+    const existingSelected = map.getLayer(PLACES_SELECTED_LAYER) as { type?: string } | undefined;
+    if (existingPlaces?.type === 'circle') map.removeLayer(PLACES_LAYER);
+    if (existingSelected?.type === 'circle') map.removeLayer(PLACES_SELECTED_LAYER);
 
-  if (!map.getLayer(PLACES_SELECTED_LAYER)) {
-    map.addLayer({
-      id: PLACES_SELECTED_LAYER,
-      type: 'symbol',
-      source: PLACES_SOURCE,
-      filter: ['all', ['!', ['has', 'point_count']], ['==', ['get', 'id'], '']],
-      layout: {
-        'icon-image': categoryIconImageExpression(true) as never,
-        'icon-size': 1.1,
-        'icon-allow-overlap': true,
-        'icon-ignore-placement': true,
-      },
-    });
-  }
+    if (!map.getLayer(PLACES_LAYER)) {
+      map.addLayer({
+        id: PLACES_LAYER,
+        type: 'symbol',
+        source: PLACES_SOURCE,
+        filter: ['!', ['has', 'point_count']],
+        layout: {
+          'icon-image': categoryIconImageExpression(false) as never,
+          'icon-size': 0.9,
+          'icon-allow-overlap': true,
+          'icon-ignore-placement': true,
+        },
+      });
+    }
 
-  const mapWithFlag = map as MapboxMap & { __hgClusterClickBound?: boolean };
-  if (!mapWithFlag.__hgClusterClickBound) {
-    mapWithFlag.__hgClusterClickBound = true;
-    map.on('click', 'community-places-clusters', (event: MapLayerMouseEvent) => {
-      const features = safeQueryRenderedFeatures(map, event.point, {
-        layers: ['community-places-clusters'],
-      }) as Array<{
-        properties?: Record<string, unknown>;
-        geometry?: { type?: string; coordinates?: [number, number] };
-      }>;
-      const clusterId = features[0]?.properties?.cluster_id;
-      const source = map.getSource(PLACES_SOURCE) as GeoJSONSource | undefined;
-      if (clusterId == null || !source) return;
-      source.getClusterExpansionZoom(Number(clusterId), (err, zoom) => {
-        const geometry = features[0]?.geometry;
-        if (err || !geometry || geometry.type !== 'Point' || !geometry.coordinates) return;
-        map.easeTo({
-          center: geometry.coordinates,
-          zoom: zoom ?? map.getZoom() + 2,
+    if (!map.getLayer(PLACES_SELECTED_LAYER)) {
+      map.addLayer({
+        id: PLACES_SELECTED_LAYER,
+        type: 'symbol',
+        source: PLACES_SOURCE,
+        filter: ['all', ['!', ['has', 'point_count']], ['==', ['get', 'id'], '']],
+        layout: {
+          'icon-image': categoryIconImageExpression(true) as never,
+          'icon-size': 1.1,
+          'icon-allow-overlap': true,
+          'icon-ignore-placement': true,
+        },
+      });
+    }
+
+    const mapWithFlag = map as MapboxMap & { __hgClusterClickBound?: boolean };
+    if (!mapWithFlag.__hgClusterClickBound) {
+      mapWithFlag.__hgClusterClickBound = true;
+      map.on('click', 'community-places-clusters', (event: MapLayerMouseEvent) => {
+        const features = safeQueryRenderedFeatures(map, event.point, {
+          layers: ['community-places-clusters'],
+        }) as Array<{
+          properties?: Record<string, unknown>;
+          geometry?: { type?: string; coordinates?: [number, number] };
+        }>;
+        const clusterId = features[0]?.properties?.cluster_id;
+        const source = safeGetSource(map, PLACES_SOURCE) as GeoJSONSource | undefined;
+        if (clusterId == null || !source) return;
+        source.getClusterExpansionZoom(Number(clusterId), (err, zoom) => {
+          const geometry = features[0]?.geometry;
+          if (err || !geometry || geometry.type !== 'Point' || !geometry.coordinates) return;
+          map.easeTo({
+            center: geometry.coordinates,
+            zoom: zoom ?? map.getZoom() + 2,
+          });
         });
       });
-    });
+    }
+  } catch {
+    /* style mid-swap */
   }
 }
 
 async function syncPlaces(map: MapboxMap, markers: MapMarker[], selectedMarkerId: string | null) {
+  if (!isMapStyleReady(map)) return;
   try {
     await ensureCategoryMarkerImages(map);
   } catch {
     /* icons optional — layers still render with fallbacks once images exist */
   }
+  if (!isMapStyleReady(map)) return;
   ensurePlacesLayers(map);
-  const source = map.getSource(PLACES_SOURCE) as GeoJSONSource | undefined;
+  const source = safeGetSource(map, PLACES_SOURCE) as GeoJSONSource | undefined;
   source?.setData(
     markersToGeoJSON(
       markers.map((marker) => ({
@@ -755,40 +887,45 @@ async function syncPlaces(map: MapboxMap, markers: MapMarker[], selectedMarkerId
 }
 
 function syncTempPin(map: MapboxMap, temporaryPin: Coordinates | null) {
-  if (!map.getSource(TEMP_SOURCE)) {
-    map.addSource(TEMP_SOURCE, {
-      type: 'geojson',
-      data: { type: 'FeatureCollection', features: [] },
-    });
-  }
-  if (!map.getLayer(TEMP_LAYER)) {
-    map.addLayer({
-      id: TEMP_LAYER,
-      type: 'circle',
-      source: TEMP_SOURCE,
-      paint: {
-        'circle-color': '#A8D96C',
-        'circle-radius': 9,
-        'circle-stroke-width': 3,
-        'circle-stroke-color': '#174C3C',
-      },
-    });
-  }
+  if (!isMapStyleReady(map)) return;
+  try {
+    if (!safeGetSource(map, TEMP_SOURCE)) {
+      map.addSource(TEMP_SOURCE, {
+        type: 'geojson',
+        data: { type: 'FeatureCollection', features: [] },
+      });
+    }
+    if (!map.getLayer(TEMP_LAYER)) {
+      map.addLayer({
+        id: TEMP_LAYER,
+        type: 'circle',
+        source: TEMP_SOURCE,
+        paint: {
+          'circle-color': '#A8D96C',
+          'circle-radius': 9,
+          'circle-stroke-width': 3,
+          'circle-stroke-color': '#174C3C',
+        },
+      });
+    }
 
-  const source = map.getSource(TEMP_SOURCE) as GeoJSONSource | undefined;
-  source?.setData({
-    type: 'FeatureCollection',
-    features: temporaryPin
-      ? [
-          {
-            type: 'Feature',
-            properties: {},
-            geometry: {
-              type: 'Point',
-              coordinates: [temporaryPin.longitude, temporaryPin.latitude],
+    const source = safeGetSource(map, TEMP_SOURCE) as GeoJSONSource | undefined;
+    source?.setData({
+      type: 'FeatureCollection',
+      features: temporaryPin
+        ? [
+            {
+              type: 'Feature',
+              properties: {},
+              geometry: {
+                type: 'Point',
+                coordinates: [temporaryPin.longitude, temporaryPin.latitude],
+              },
             },
-          },
-        ]
-      : [],
-  });
+          ]
+        : [],
+    });
+  } catch {
+    /* style mid-swap */
+  }
 }

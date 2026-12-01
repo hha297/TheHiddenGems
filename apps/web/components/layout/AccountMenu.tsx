@@ -1,22 +1,22 @@
 'use client';
 
-import Image from 'next/image';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useTranslation } from 'react-i18next';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
-import { Bookmark, FolderKanban, LogOut, MapPinned, Settings, UserRound } from 'lucide-react';
+import { LogOut, Rss, Settings, UserRound } from 'lucide-react';
 import {
   persistAuthReturn,
   useAuth,
 } from '@/components/providers/AuthProvider';
 import { Button } from '@/components/ui/button';
+import { UserAvatar } from '@/components/ui/user-avatar';
 import { resolveOAuthAvatarUrl, resolveOAuthDisplayName } from '@/lib/auth/oauth-profile';
 import { buildAuthHref } from '@/lib/auth/redirect';
 import { cn } from '@/lib/utils';
 
 export function AccountMenu() {
-  const { t } = useTranslation(['auth', 'common', 'navigation']);
+  const { t } = useTranslation(['auth', 'common', 'navigation', 'social']);
   const router = useRouter();
   const { ready, isAuthenticated, user, profile, signOut } = useAuth();
 
@@ -29,7 +29,6 @@ export function AccountMenu() {
     user?.email?.split('@')[0] ||
     t('common:profile');
   const avatarUrl = profile?.avatarUrl || oauthAvatar;
-  const initials = displayName.slice(0, 1).toUpperCase();
 
   function goAuth(mode: 'sign-in' | 'sign-up') {
     const path = window.location.pathname + window.location.search;
@@ -44,19 +43,15 @@ export function AccountMenu() {
           variant="outline"
           size="icon"
           aria-label={t('navigation:accountMenu')}
-          className="relative h-8 w-8 min-h-8 overflow-hidden rounded-full p-0"
+          className="relative h-8 w-8 min-h-8 overflow-hidden rounded-full border-[var(--color-border)] p-0"
         >
-          {isAuthenticated && avatarUrl ? (
-            <Image
-              src={avatarUrl}
-              alt=""
-              width={32}
-              height={32}
-              className="h-full w-full rounded-full object-cover"
-              unoptimized
+          {isAuthenticated ? (
+            <UserAvatar
+              name={displayName}
+              imageUrl={avatarUrl}
+              size="lg"
+              className="h-full w-full rounded-full ring-0"
             />
-          ) : isAuthenticated ? (
-            <span className="text-xs font-semibold text-[var(--color-primary)]">{initials}</span>
           ) : (
             <UserRound className="h-3.5 w-3.5" />
           )}
@@ -72,23 +67,20 @@ export function AccountMenu() {
             <div className="px-4 py-4 text-sm text-[var(--color-muted)]">{t('common:loading')}</div>
           ) : isAuthenticated ? (
             <>
-              <div className="border-b border-[var(--color-border)] px-4 py-4">
-                <p className="truncate text-sm font-semibold text-[var(--color-ink)]">{displayName}</p>
-                {user?.email ? (
-                  <p className="mt-1 truncate text-xs text-[var(--color-muted)]">{user.email}</p>
-                ) : null}
+              <div className="flex items-center gap-3 border-b border-[var(--color-border)] px-4 py-4">
+                <UserAvatar name={displayName} imageUrl={avatarUrl} size="md" />
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-semibold text-[var(--color-ink)]">{displayName}</p>
+                  {user?.email ? (
+                    <p className="mt-1 truncate text-xs text-[var(--color-muted)]">{user.email}</p>
+                  ) : null}
+                </div>
               </div>
               <MenuLink href="/profile" icon={<UserRound className="h-4 w-4" />}>
                 {t('auth:myProfile')}
               </MenuLink>
-              <MenuLink href="/saved" icon={<Bookmark className="h-4 w-4" />}>
-                {t('auth:savedPlaces')}
-              </MenuLink>
-              <MenuLink href="/contributions" icon={<MapPinned className="h-4 w-4" />}>
-                {t('auth:myContributions')}
-              </MenuLink>
-              <MenuLink href="/collections" icon={<FolderKanban className="h-4 w-4" />}>
-                {t('auth:myCollections')}
+              <MenuLink href="/feed" icon={<Rss className="h-4 w-4" />}>
+                {t('social:feedNav')}
               </MenuLink>
               <MenuLink href="/settings" icon={<Settings className="h-4 w-4" />}>
                 {t('common:settings')}

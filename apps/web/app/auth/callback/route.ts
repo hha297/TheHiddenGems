@@ -13,7 +13,9 @@ export async function GET(request: NextRequest) {
 
   if (errorDescription) {
     const signIn = new URL('/sign-in', origin);
-    signIn.searchParams.set('error', errorDescription);
+    // Keep provider errors readable but avoid dumping raw OAuth dumps in the URL.
+    const trimmed = errorDescription.trim().slice(0, 180);
+    signIn.searchParams.set('error', trimmed || 'Social sign-in failed');
     return NextResponse.redirect(signIn);
   }
 
@@ -24,7 +26,8 @@ export async function GET(request: NextRequest) {
       return NextResponse.redirect(new URL(next, origin));
     }
     const signIn = new URL('/sign-in', origin);
-    signIn.searchParams.set('error', error.message);
+    // Do not invent identity linking — surface a concise Auth error only.
+    signIn.searchParams.set('error', error.message.trim().slice(0, 180) || 'Social sign-in failed');
     return NextResponse.redirect(signIn);
   }
 

@@ -251,6 +251,9 @@ function toReverseResult(
   };
 }
 
+/** Max distance to adopt a nearby POI name (e.g. school/shop label) instead of a street. */
+const NEARBY_POI_NAME_RADIUS_M = 90;
+
 export async function reverseGeocode(params: {
   config: MapboxSearchClientConfig;
   coordinates: Coordinates;
@@ -260,27 +263,66 @@ export async function reverseGeocode(params: {
   const { config, coordinates, language, signal } = params;
 
   // Mapbox reverse: limit>1 requires a single `types` value.
-  // 1) Prefer nearby street addresses (house number + postcode).
-  // 2) Fall back to broader place types with limit=1.
-  let features = await fetchReverseFeatures({
-    config,
-    coordinates,
-    language,
-    signal,
-    types: 'address',
-    limit: 5,
-  });
-
-  if (features.length === 0) {
-    features = await fetchReverseFeatures({
+  // Fetch address + POI in parallel so labeled map spots can keep a proper title.
+  const [addressFeatures, poiFeatures] = await Promise.all([
+    fetchReverseFeatures({
       config,
       coordinates,
       language,
       signal,
-      types: 'poi,place,locality,neighborhood,region,country',
+      types: 'address',
+      limit: 5,
+    }),
+    fetchReverseFeatures({
+      config,
+      coordinates,
+      language,
+      signal,
+      types: 'poi',
+      limit: 5,
+    }),
+  ]);
+
+  const address = pickClosestGeocodeFeature(addressFeatures, coordinates);
+  const poi = pickClosestGeocodeFeature(poiFeatures, coordinates);
+
+  if (!address && !poi) {
+    const fallback = await fetchReverseFeatures({
+      config,
+      coordinates,
+      language,
+      signal,
+      types: 'place,locality,neighborhood,region,country',
       limit: 1,
     });
+    return toReverseResult(pickClosestGeocodeFeature(fallback, coordinates));
   }
 
-  return toReverseResult(pickClosestGeocodeFeature(features, coordinates));
+  const addressResult = toReverseResult(address);
+  const poiName = poi?.text?.trim() || null;
+  const poiMeters =
+    poi?.center != null
+      ? distanceMeters(coordinates, {
+          longitude: poi.center[0],
+          latitude: poi.center[1],
+        })
+      : Number.POSITIVE_INFINITY;
+
+  if (poiName && poiMeters <= NEARBY_POI_NAME_RADIUS_M) {
+    const poiResult = toReverseResult(poi);
+    return {
+      ...addressResult,
+      placeName: poiName,
+      // Keep structured address when available; otherwise use the POI place_name.
+      fullAddress: addressResult.fullAddress ?? poiResult.fullAddress,
+      locality: addressResult.locality ?? poiResult.locality,
+      region: addressResult.region ?? poiResult.region,
+      countryCode: addressResult.countryCode ?? poiResult.countryCode,
+      postcode: addressResult.postcode ?? poiResult.postcode,
+      houseNumber: addressResult.houseNumber ?? poiResult.houseNumber,
+    };
+  }
+
+  if (address) return addressResult;
+  return toReverseResult(poi);
 }

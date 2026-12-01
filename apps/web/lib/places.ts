@@ -1,5 +1,6 @@
 import type { Coordinates, GeoBounds, PlaceSummary } from '@hiddengems/types';
 import type { PlaceCategorySlug } from '@hiddengems/categories';
+import type { SearchHit } from '@/components/layout/SearchField';
 import { createClient } from '@/lib/supabase/client';
 
 type PlaceRow = {
@@ -84,11 +85,90 @@ function toSummary(row: PlaceRow, categorySlug: string | null = null): PlaceSumm
     name: row.name,
     coordinates,
     locality: row.locality,
+    region: row.region ?? null,
     countryCode: row.country_code,
     status: row.status,
     primaryCategorySlug: categorySlug,
     coverMediaUrl: null,
   };
+}
+
+/** In-memory summaries warmed from Place Details before "View on map". */
+const placeSummaryFocusCache = new Map<string, PlaceSummary>();
+
+export function cachePlaceSummaryForMap(summary: PlaceSummary): void {
+  if (!summary?.id) return;
+  if (
+    !Number.isFinite(summary.coordinates.latitude) ||
+    !Number.isFinite(summary.coordinates.longitude)
+  ) {
+    return;
+  }
+  placeSummaryFocusCache.set(summary.id, summary);
+}
+
+export function getCachedPlaceSummaryForMap(placeId: string): PlaceSummary | null {
+  const id = placeId.trim();
+  if (!id) return null;
+  return placeSummaryFocusCache.get(id) ?? null;
+}
+
+/** Load a single place for map deep-links (View on map). */
+export async function fetchPlaceSummaryById(placeId: string): Promise<PlaceSummary | null> {
+  const id = placeId.trim();
+  if (!id) return null;
+
+  const cached = placeSummaryFocusCache.get(id);
+  if (cached) return cached;
+
+  if (
+    !process.env.NEXT_PUBLIC_SUPABASE_URL ||
+    !process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY
+  ) {
+    return null;
+  }
+
+  let supabase;
+  try {
+    supabase = createClient();
+  } catch {
+    return null;
+  }
+
+  const { data, error } = await supabase
+    .from('places')
+    .select(
+      'id, slug, name, location, locality, region, country_code, status',
+    )
+    .eq('id', id)
+    .maybeSingle();
+
+  if (error || !data) {
+    if (error) console.warn('fetchPlaceSummaryById failed', error.message);
+    return null;
+  }
+
+  const summary = toSummary(data as PlaceRow);
+  if (!summary) return null;
+
+  const { data: links } = await supabase
+    .from('place_categories')
+    .select('place_id, categories(slug)')
+    .eq('place_id', summary.id)
+    .limit(1);
+
+  const link = links?.[0] as
+    | { categories: { slug: string } | { slug: string }[] | null }
+    | undefined;
+  const categories = link?.categories;
+  const slug = Array.isArray(categories) ? categories[0]?.slug : categories?.slug;
+
+  const resolved: PlaceSummary = {
+    ...summary,
+    primaryCategorySlug: slug ?? null,
+  };
+  placeSummaryFocusCache.set(resolved.id, resolved);
+  return resolved;
 }
 
 export async function fetchPlacesInViewport(
@@ -154,26 +234,41 @@ export function filterPlaces(
     categories: PlaceCategorySlug[];
     query: string;
     requireLocality?: boolean;
+    countryCode?: string | null;
+    /** @deprecated Prefer countryCode */
     countryCodes?: string[];
+    region?: string | null;
+    locality?: string | null;
   },
 ): PlaceSummary[] {
   const q = options.query.trim().toLowerCase();
-  const countryCodes = options.countryCodes ?? [];
+  const countryCode =
+    options.countryCode?.trim().toUpperCase() ||
+    options.countryCodes?.[0]?.trim().toUpperCase() ||
+    null;
+  const region = options.region?.trim().toLowerCase() || null;
+  const locality = options.locality?.trim().toLowerCase() || null;
+
   return places.filter((place) => {
     if (options.categories.length > 0) {
       const slug = place.primaryCategorySlug;
       if (!slug || !options.categories.includes(slug as PlaceCategorySlug)) return false;
     }
     if (options.requireLocality && !place.locality) return false;
-    if (countryCodes.length > 0) {
-      if (!place.countryCode || !countryCodes.includes(place.countryCode.toUpperCase())) {
-        return false;
-      }
+    if (countryCode) {
+      if (!place.countryCode || place.countryCode.toUpperCase() !== countryCode) return false;
+    }
+    if (region) {
+      if (!place.region || place.region.trim().toLowerCase() !== region) return false;
+    }
+    if (locality) {
+      if (!place.locality || place.locality.trim().toLowerCase() !== locality) return false;
     }
     if (!q) return true;
     return (
       place.name.toLowerCase().includes(q) ||
       (place.locality?.toLowerCase().includes(q) ?? false) ||
+      (place.region?.toLowerCase().includes(q) ?? false) ||
       (place.countryCode?.toLowerCase().includes(q) ?? false)
     );
   });
@@ -249,7 +344,11 @@ function classifyPlaceWriteError(message?: string | null): 'permission' | 'profi
   return 'insert';
 }
 
-/** Persist a quick-add draft as a place (+ inaugural post/media) without leaving the map. */
+/**
+ * Persist a quick-add draft as a place (+ inaugural post/media) without leaving the map.
+ * Cloudinary uploads happen first (external); DB writes go through `create_place_bundle` atomically.
+ * If the RPC fails after uploads, public IDs may be orphaned until a cleanup job runs.
+ */
 export async function createPlaceFromDraft(
   draft: QuickAddSessionDraft,
   status: 'draft' | 'published',
@@ -297,7 +396,14 @@ export async function createPlaceFromDraft(
   }
 
   const photoFiles = options?.photoFiles ?? [];
-  let uploaded: Awaited<ReturnType<typeof import('@/lib/cloudinary-upload').uploadImageFiles>> = [];
+  let uploaded: Array<{
+    publicId: string;
+    secureUrl: string;
+    width: number | null;
+    height: number | null;
+    bytes: number | null;
+    format: string | null;
+  }> = [];
   if (photoFiles.length > 0) {
     try {
       const { uploadImageFiles } = await import('@/lib/cloudinary-upload');
@@ -325,143 +431,191 @@ export async function createPlaceFromDraft(
     .eq('slug', draft.categorySlug)
     .maybeSingle();
 
-  const { data: place, error: insertError } = await supabase
-    .from('places')
-    .insert({
-      slug,
-      name: draft.name.trim(),
-      description: draft.description.trim() || null,
-      location: `SRID=4326;POINT(${longitude} ${latitude})`,
-      address_line: draft.addressLine ?? null,
-      locality: draft.locality ?? null,
-      region: draft.region ?? null,
-      country_code: countryCode,
-      status,
-      moderation_status: 'pending',
-      created_by: user.id,
-    })
-    .select('id, slug')
-    .single();
-
-  if (insertError || !place) {
-    const code = classifyPlaceWriteError(insertError?.message);
-    return { ok: false, code, message: insertError?.message };
-  }
-
-  if (category?.id) {
-    await supabase.from('place_categories').insert({
-      place_id: place.id,
-      category_id: category.id,
-    });
-  }
-
   const story = draft.story?.trim() || '';
   const tip = draft.tip?.trim() || '';
   const postBody = [story, tip ? `Tip: ${tip}` : ''].filter(Boolean).join('\n\n') || null;
 
-  let postId: string | null = null;
-  if (postBody || uploaded.length > 0) {
-    const { data: post } = await supabase
-      .from('posts')
-      .insert({
-        place_id: place.id,
-        author_id: user.id,
-        title: draft.name.trim(),
-        body: postBody,
-        visibility: 'public',
-        status: status === 'published' ? 'published' : 'draft',
-        moderation_status: 'pending',
-      })
-      .select('id')
-      .single();
-    postId = post?.id ?? null;
+  const mediaPayload = uploaded.map((image) => ({
+    publicId: image.publicId,
+    url: image.secureUrl,
+    width: image.width,
+    height: image.height,
+    mimeType: image.format ? `image/${image.format}` : null,
+    bytes: image.bytes,
+  }));
+
+  const { data: bundle, error: bundleError } = await supabase.rpc('create_place_bundle', {
+    p_name: draft.name.trim(),
+    p_slug: slug,
+    p_description: draft.description.trim() || null,
+    p_lng: longitude,
+    p_lat: latitude,
+    p_address_line: draft.addressLine ?? null,
+    p_locality: draft.locality ?? null,
+    p_region: draft.region ?? null,
+    p_country_code: countryCode,
+    p_status: status,
+    p_category_id: category?.id ?? null,
+    p_post_title: draft.name.trim(),
+    p_post_body: postBody,
+    p_media: mediaPayload,
+  });
+
+  if (bundleError || !bundle) {
+    const orphanHint =
+      uploaded.length > 0
+        ? ` orphan_media=${uploaded.map((image) => image.publicId).join(',')}`
+        : '';
+    const code = classifyPlaceWriteError(bundleError?.message);
+    return {
+      ok: false,
+      code,
+      message: `${bundleError?.message ?? 'create_place_bundle_failed'}${orphanHint}`,
+    };
   }
 
-  for (const [index, image] of uploaded.entries()) {
-    await supabase.from('media').insert({
-      owner_type: 'place',
-      owner_id: place.id,
-      kind: 'image',
-      cloudinary_public_id: image.publicId,
-      url: image.secureUrl,
-      width: image.width,
-      height: image.height,
-      mime_type: image.format ? `image/${image.format}` : null,
-      bytes: image.bytes,
-      sort_order: index,
-      created_by: user.id,
-    });
-
-    if (postId) {
-      await supabase.from('media').insert({
-        owner_type: 'post',
-        owner_id: postId,
-        kind: 'image',
-        cloudinary_public_id: image.publicId,
-        url: image.secureUrl,
-        width: image.width,
-        height: image.height,
-        mime_type: image.format ? `image/${image.format}` : null,
-        bytes: image.bytes,
-        sort_order: index,
-        created_by: user.id,
-      });
-    }
+  const result = bundle as { id?: string; slug?: string; status?: string };
+  if (!result.id || !result.slug) {
+    return { ok: false, code: 'insert', message: 'create_place_bundle_invalid_response' };
   }
 
   clearQuickAddDraft();
   return {
     ok: true,
-    id: place.id,
-    slug: place.slug,
+    id: result.id,
+    slug: result.slug,
     status,
     coverMediaUrl: uploaded[0]?.secureUrl ?? null,
   };
 }
 
-function distanceMeters(a: Coordinates, b: Coordinates): number {
-  const dlat = (a.latitude - b.latitude) * 111_320;
-  const dlng =
-    (a.longitude - b.longitude) * 111_320 * Math.cos((a.latitude * Math.PI) / 180);
-  return Math.sqrt(dlat * dlat + dlng * dlng);
-}
+export { findNearbyDuplicates, findNearestPlace } from './places-duplicates';
+import { findNearbyDuplicates } from './places-duplicates';
 
-/** Nearest community place within radius, or null. */
-export function findNearestPlace(
-  places: PlaceSummary[],
-  coordinates: Coordinates,
-  radiusMeters = 70,
-): PlaceSummary | null {
-  let best: PlaceSummary | null = null;
-  let bestDistance = Number.POSITIVE_INFINITY;
-  for (const place of places) {
-    const distance = distanceMeters(place.coordinates, coordinates);
-    if (distance <= radiusMeters && distance < bestDistance) {
-      best = place;
-      bestDistance = distance;
+type SearchPlaceRpcRow = {
+  id: string;
+  slug: string;
+  name: string;
+  locality: string | null;
+  region: string | null;
+  country_code: string | null;
+  longitude: number;
+  latitude: number;
+};
+
+/** Community place search across the database (not Mapbox). */
+export async function searchCommunityPlaces(
+  query: string,
+  options?: { limit?: number; categorySlug?: string | null; signal?: AbortSignal },
+): Promise<SearchHit[]> {
+  const term = query.trim();
+  if (term.length < 2) return [];
+
+  // AbortSignal is honored by the caller via cancellation; PostgREST client has no signal here.
+  void options?.signal;
+
+  try {
+    const supabase = createClient();
+    const { data, error } = await supabase.rpc('search_places', {
+      search_query: term,
+      result_limit: options?.limit ?? 8,
+      category_slug: options?.categorySlug ?? null,
+    });
+    if (error) {
+      console.warn('search_places failed', error.message);
+      return [];
     }
+
+    return ((data ?? []) as SearchPlaceRpcRow[])
+      .filter((row) => Number.isFinite(row.longitude) && Number.isFinite(row.latitude))
+      .map((row) => ({
+        id: `place:${row.id}`,
+        name: row.name,
+        subtitle: [row.locality, row.region, row.country_code].filter(Boolean).join(', ') || null,
+        coordinates: { longitude: row.longitude, latitude: row.latitude },
+        slug: row.slug,
+        source: 'community' as const,
+      }));
+  } catch (err) {
+    console.warn('search_places unavailable', err);
+    return [];
   }
-  return best;
 }
 
-/** Rough proximity duplicate check using already-loaded viewport places. */
-export function findNearbyDuplicates(
-  places: PlaceSummary[],
+type NearbyPlaceRpcRow = {
+  id: string;
+  slug: string;
+  name: string;
+  distance_meters: number;
+  longitude: number;
+  latitude: number;
+  locality: string | null;
+  country_code: string | null;
+  status: PlaceSummary['status'];
+};
+
+/**
+ * Server-side spatial duplicate suggestions via PostGIS `find_nearby_places`.
+ * Falls back to viewport-loaded places when the RPC is unavailable.
+ */
+export async function findNearbyDuplicatesRemote(
   name: string,
   coordinates: Coordinates,
-  radiusMeters = 80,
-): PlaceSummary[] {
-  const normalized = name.trim().toLowerCase();
-  return places.filter((place) => {
-    const distance = distanceMeters(place.coordinates, coordinates);
-    if (distance > radiusMeters) return false;
-    if (!normalized) return true;
-    return place.name.toLowerCase().includes(normalized) || normalized.includes(place.name.toLowerCase());
-  });
+  options?: {
+    radiusMeters?: number;
+    fallbackPlaces?: PlaceSummary[];
+    limit?: number;
+  },
+): Promise<PlaceSummary[]> {
+  const radiusMeters = options?.radiusMeters ?? 80;
+  const limit = options?.limit ?? 10;
+  const fallbackPlaces = options?.fallbackPlaces ?? [];
+
+  try {
+    const supabase = createClient();
+    const { data, error } = await supabase.rpc('find_nearby_places', {
+      center_lng: coordinates.longitude,
+      center_lat: coordinates.latitude,
+      radius_meters: radiusMeters,
+      name_query: name.trim() || null,
+      result_limit: limit,
+    });
+
+    if (error) {
+      console.warn('find_nearby_places failed', error.message);
+      return findNearbyDuplicates(fallbackPlaces, name, coordinates, radiusMeters);
+    }
+
+    const rows = (data ?? []) as NearbyPlaceRpcRow[];
+    return rows
+      .filter(
+        (row) =>
+          Number.isFinite(row.longitude) &&
+          Number.isFinite(row.latitude) &&
+          typeof row.id === 'string' &&
+          typeof row.slug === 'string',
+      )
+      .map((row) => ({
+        id: row.id,
+        slug: row.slug,
+        name: row.name,
+        coordinates: { longitude: row.longitude, latitude: row.latitude },
+        locality: row.locality,
+        region: null,
+        countryCode: row.country_code,
+        status: row.status,
+        primaryCategorySlug: null,
+        coverMediaUrl: null,
+      }));
+  } catch (err) {
+    console.warn('find_nearby_places unavailable', err);
+    return findNearbyDuplicates(fallbackPlaces, name, coordinates, radiusMeters);
+  }
 }
 
 export type PlacePerson = {
   id: string;
+  username: string | null;
   displayName: string;
   avatarUrl: string | null;
 };
@@ -472,6 +626,9 @@ export type PlacePreviewDetails = {
   updatedAt: string | null;
   createdBy: PlacePerson | null;
   updatedBy: PlacePerson | null;
+  likeCount: number;
+  likedByMe: boolean;
+  isOwner: boolean;
 };
 
 export type PlacePostPreview = {
@@ -493,11 +650,12 @@ type ProfileRow = {
 
 function toPlacePerson(profile: ProfileRow | undefined | null): PlacePerson | null {
   if (!profile?.id) return null;
-  const displayName =
-    profile.display_name?.trim() || profile.username?.trim() || null;
+  const username = profile.username?.trim() || null;
+  const displayName = profile.display_name?.trim() || username;
   if (!displayName) return null;
   return {
     id: profile.id,
+    username,
     displayName,
     avatarUrl: profile.avatar_url?.trim() || null,
   };
@@ -527,6 +685,39 @@ async function fetchProfilesByIds(
  * Cover image + creation/update attribution for the map Place card.
  * Does not invent people or timestamps when historical data is missing.
  */
+async function fetchPlaceLikeState(
+  supabase: ReturnType<typeof createClient>,
+  placeId: string,
+): Promise<{ likeCount: number; likedByMe: boolean; viewerId: string | null }> {
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  const viewerId = user?.id ?? null;
+
+  const [countResult, myLikeResult] = await Promise.all([
+    supabase
+      .from('likes')
+      .select('*', { count: 'exact', head: true })
+      .eq('target_type', 'place')
+      .eq('target_id', placeId),
+    viewerId
+      ? supabase
+          .from('likes')
+          .select('user_id')
+          .eq('target_type', 'place')
+          .eq('target_id', placeId)
+          .eq('user_id', viewerId)
+          .maybeSingle()
+      : Promise.resolve({ data: null }),
+  ]);
+
+  return {
+    likeCount: countResult.count ?? 0,
+    likedByMe: Boolean(myLikeResult.data),
+    viewerId,
+  };
+}
+
 export async function fetchPlacePreviewDetails(
   placeId: string,
 ): Promise<PlacePreviewDetails> {
@@ -536,6 +727,9 @@ export async function fetchPlacePreviewDetails(
     updatedAt: null,
     createdBy: null,
     updatedBy: null,
+    likeCount: 0,
+    likedByMe: false,
+    isOwner: false,
   };
 
   if (
@@ -568,24 +762,29 @@ export async function fetchPlacePreviewDetails(
         .eq('id', placeId)
         .maybeSingle();
       if (!fallback) return empty;
-      const people = await fetchProfilesByIds(supabase, [
-        fallback.created_by as string,
+      const createdById = fallback.created_by as string;
+      const [people, media, likeState] = await Promise.all([
+        fetchProfilesByIds(supabase, [createdById]),
+        supabase
+          .from('media')
+          .select('url')
+          .eq('owner_type', 'place')
+          .eq('owner_id', placeId)
+          .eq('kind', 'image')
+          .order('sort_order', { ascending: true })
+          .limit(1)
+          .maybeSingle(),
+        fetchPlaceLikeState(supabase, placeId),
       ]);
-      const { data: media } = await supabase
-        .from('media')
-        .select('url')
-        .eq('owner_type', 'place')
-        .eq('owner_id', placeId)
-        .eq('kind', 'image')
-        .order('sort_order', { ascending: true })
-        .limit(1)
-        .maybeSingle();
       return {
-        coverMediaUrl: (media?.url as string | null) ?? null,
+        coverMediaUrl: (media.data?.url as string | null) ?? null,
         createdAt: (fallback.created_at as string | null) ?? null,
         updatedAt: (fallback.updated_at as string | null) ?? null,
-        createdBy: people.get(fallback.created_by as string) ?? null,
+        createdBy: people.get(createdById) ?? null,
         updatedBy: null,
+        likeCount: likeState.likeCount,
+        likedByMe: likeState.likedByMe,
+        isOwner: Boolean(likeState.viewerId && createdById === likeState.viewerId),
       };
     }
     return empty;
@@ -593,28 +792,116 @@ export async function fetchPlacePreviewDetails(
 
   const createdById = place.created_by as string | null;
   const updatedById = (place.updated_by as string | null) ?? null;
-  const people = await fetchProfilesByIds(
-    supabase,
-    [createdById, updatedById].filter((id): id is string => Boolean(id)),
-  );
-
-  const { data: media } = await supabase
-    .from('media')
-    .select('url')
-    .eq('owner_type', 'place')
-    .eq('owner_id', placeId)
-    .eq('kind', 'image')
-    .order('sort_order', { ascending: true })
-    .limit(1)
-    .maybeSingle();
+  const [people, mediaResult, likeState] = await Promise.all([
+    fetchProfilesByIds(
+      supabase,
+      [createdById, updatedById].filter((id): id is string => Boolean(id)),
+    ),
+    supabase
+      .from('media')
+      .select('url')
+      .eq('owner_type', 'place')
+      .eq('owner_id', placeId)
+      .eq('kind', 'image')
+      .order('sort_order', { ascending: true })
+      .limit(1)
+      .maybeSingle(),
+    fetchPlaceLikeState(supabase, placeId),
+  ]);
 
   return {
-    coverMediaUrl: (media?.url as string | null) ?? null,
+    coverMediaUrl: (mediaResult.data?.url as string | null) ?? null,
     createdAt: (place.created_at as string | null) ?? null,
     updatedAt: (place.updated_at as string | null) ?? null,
     createdBy: createdById ? people.get(createdById) ?? null : null,
     updatedBy: updatedById ? people.get(updatedById) ?? null : null,
+    likeCount: likeState.likeCount,
+    likedByMe: likeState.likedByMe,
+    isOwner: Boolean(likeState.viewerId && createdById === likeState.viewerId),
   };
+}
+
+export type PlacePreviewBundle = {
+  posts: PlacePostPreview[];
+  details: PlacePreviewDetails;
+};
+
+const placePreviewCache = new Map<string, PlacePreviewBundle>();
+const placePreviewInflight = new Map<string, Promise<PlacePreviewBundle>>();
+
+export function getCachedPlacePreview(placeId: string): PlacePreviewBundle | null {
+  return placePreviewCache.get(placeId) ?? null;
+}
+
+export function patchCachedPlacePreview(
+  placeId: string,
+  detailsPatch: Partial<PlacePreviewDetails>,
+): void {
+  const existing = placePreviewCache.get(placeId);
+  if (!existing) return;
+  placePreviewCache.set(placeId, {
+    ...existing,
+    details: { ...existing.details, ...detailsPatch },
+  });
+}
+
+export function invalidatePlacePreview(placeId: string): void {
+  placePreviewCache.delete(placeId);
+  placePreviewInflight.delete(placeId);
+}
+
+/** Hard-delete own place (RLS: places_delete_own). Cascades posts/categories. */
+export async function deleteOwnedPlace(placeId: string): Promise<void> {
+  const supabase = createClient();
+  const { error } = await supabase.from('places').delete().eq('id', placeId);
+  if (error) throw error;
+  invalidatePlacePreview(placeId);
+}
+
+/** Shared loader with in-memory cache — used by map preview + viewport prefetch. */
+export async function loadPlacePreview(placeId: string): Promise<PlacePreviewBundle> {
+  const cached = placePreviewCache.get(placeId);
+  // Require like fields so older cache entries refresh after the likes wiring landed.
+  if (cached && typeof cached.details.likeCount === 'number') return cached;
+
+  const inflight = placePreviewInflight.get(placeId);
+  if (inflight) return inflight;
+
+  const promise = Promise.all([fetchPlacePosts(placeId), fetchPlacePreviewDetails(placeId)])
+    .then(([posts, details]) => {
+      const bundle: PlacePreviewBundle = { posts, details };
+      placePreviewCache.set(placeId, bundle);
+      placePreviewInflight.delete(placeId);
+      return bundle;
+    })
+    .catch((error) => {
+      placePreviewInflight.delete(placeId);
+      throw error;
+    });
+
+  placePreviewInflight.set(placeId, promise);
+  return promise;
+}
+
+/** Warm preview cache for nearby markers so hover/click can paint without a loading flash. */
+export function prefetchPlacePreviews(placeIds: string[], concurrency = 3): void {
+  const queue = placeIds.filter(
+    (id) => id && !placePreviewCache.has(id) && !placePreviewInflight.has(id),
+  );
+  if (queue.length === 0) return;
+
+  let index = 0;
+  const workers = Math.min(concurrency, queue.length);
+
+  const runNext = (): void => {
+    const placeId = queue[index++];
+    if (!placeId) return;
+    void loadPlacePreview(placeId).finally(() => {
+      runNext();
+    });
+  };
+
+  for (let i = 0; i < workers; i += 1) runNext();
 }
 
 /** Recent published posts for a place — used as community notes on the map preview. */

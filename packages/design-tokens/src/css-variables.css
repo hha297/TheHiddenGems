@@ -42,11 +42,26 @@
   --color-info-soft: #e2eff4;
   --color-focus-ring: rgba(23, 76, 60, 0.28);
 
-  /* Typography — Darker Grotesque + logo (apps/web/lib/fonts.ts) */
-  --font-sans: var(--font-sans-face), ui-sans-serif, system-ui, sans-serif;
-  --font-serif: var(--font-sans-face), ui-sans-serif, system-ui, sans-serif;
-  --font-mono: var(--font-sans-face), ui-sans-serif, system-ui, sans-serif;
+  /* Typography — JetBrains Mono + Tiny5 logo (apps/web/lib/fonts.ts) */
+  --font-sans: var(--font-sans-face), ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --font-serif: var(--font-sans-face), ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --font-mono: var(--font-sans-face), ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   --font-logo: var(--font-logo-face), var(--font-sans-face), ui-sans-serif, system-ui, sans-serif;
+
+  /* Semantic type sizes — keep in sync with src/typography.ts */
+  --type-display-xl: 56px;
+  --type-display-lg: 40px;
+  --type-heading-xl: 32px;
+  --type-heading-lg: 24px;
+  --type-heading-md: 20px;
+  --type-heading-sm: 18px;
+  --type-body-lg: 20px;
+  --type-body-md: 18px;
+  --type-body-sm: 14px;
+  --type-label-md: 14px;
+  --type-meta: 14px;
+  --type-button: 16px;
+  --type-caption: 14px;
 
   /* Spacing (4px base) */
   --space-xxs: 2px;

@@ -7,10 +7,12 @@ import { useTranslation } from 'react-i18next';
 import { isPasswordValid, passwordsMatch } from '@hiddengems/core';
 import { AuthShell } from '@/components/auth/AuthShell';
 import { AuthField, authInputClassName } from '@/components/auth/auth-field';
+import { ExistingAccountGuidance } from '@/components/auth/ExistingAccountGuidance';
 import { PasswordFields } from '@/components/auth/PasswordFields';
 import { SocialAuthButtons } from '@/components/auth/SocialAuthButtons';
 import { Button } from '@/components/ui/button';
 import { persistAuthReturn, useAuth } from '@/components/providers/AuthProvider';
+import type { AuthProviderKind } from '@/lib/auth/account-providers';
 import { buildAuthHref, safeRedirectPath } from '@/lib/auth/redirect';
 import { focusFirstInvalidField } from '@/lib/focus-invalid-field';
 
@@ -22,7 +24,7 @@ function SignUpForm() {
   const nextPath = safeRedirectPath(searchParams.get('next'), '/');
 
   const [fullName, setFullName] = useState('');
-  const [email, setEmail] = useState('');
+  const [email, setEmail] = useState(searchParams.get('email') ?? '');
   const [phone, setPhone] = useState('');
   const [addressLine, setAddressLine] = useState('');
   const [city, setCity] = useState('');
@@ -30,6 +32,9 @@ function SignUpForm() {
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [existingAccount, setExistingAccount] = useState(false);
+  const [existingProviders, setExistingProviders] = useState<AuthProviderKind[]>([]);
+  const [existingEmailConfirmed, setExistingEmailConfirmed] = useState<boolean | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [pending, setPending] = useState(false);
 
@@ -59,6 +64,9 @@ function SignUpForm() {
   async function onSubmit(event: FormEvent) {
     event.preventDefault();
     setError(null);
+    setExistingAccount(false);
+    setExistingProviders([]);
+    setExistingEmailConfirmed(null);
     const { ok, firstId } = validate();
     if (!ok) {
       focusFirstInvalidField([firstId]);
@@ -75,6 +83,13 @@ function SignUpForm() {
       postcode: postcode.trim() || undefined,
     });
     setPending(false);
+
+    if (result.existingAccount) {
+      setExistingAccount(true);
+      setExistingProviders(result.providers);
+      setExistingEmailConfirmed(result.emailConfirmed);
+      return;
+    }
 
     if (result.error) {
       setError(result.error);
@@ -214,6 +229,16 @@ function SignUpForm() {
           </p>
         ) : null}
 
+        {existingAccount ? (
+          <ExistingAccountGuidance
+            email={email}
+            nextPath={nextPath}
+            providers={existingProviders}
+            emailConfirmed={existingEmailConfirmed}
+            onOAuthError={(message) => setError(message || t('auth:oauthFailed'))}
+          />
+        ) : null}
+
         <Button
           type="submit"
           className="w-full"
@@ -231,7 +256,7 @@ function SignUpForm() {
       <p className="mt-6 text-center text-sm text-[var(--color-muted)]">
         {t('auth:hasAccount')}{' '}
         <Link
-          href={buildAuthHref('/sign-in', { next: nextPath })}
+          href={buildAuthHref('/sign-in', { email: email.trim() || null, next: nextPath })}
           className="cursor-pointer font-semibold text-[var(--color-primary)] hover:underline"
         >
           {t('common:signIn')}

@@ -1,8 +1,10 @@
 {
   "appName": "The Hidden Gems",
+  "copyrightLine": "© {{year}} {{name}}",
   "loading": "Loading…",
   "save": "Save",
   "cancel": "Cancel",
+  "confirm": "Confirm",
   "close": "Close",
   "continue": "Continue",
   "clearAll": "Clear all",
@@ -18,5 +20,12 @@
   "savedPlaces": "Saved places",
   "settings": "Settings",
   "list": "List",
-  "map": "Map"
+  "map": "Map",
+  "delete": "Delete",
+  "done": "Done",
+  "edit": "Edit",
+  "retry": "Retry",
+  "showLess": "Show less",
+  "previous": "Previous",
+  "next": "Next"
 }

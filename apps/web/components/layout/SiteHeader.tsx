@@ -2,10 +2,11 @@
 
 import { useTranslation } from 'react-i18next';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
-import { Check, ChevronDown, Moon, Sun } from 'lucide-react';
+import { Check, Moon, Sun } from 'lucide-react';
 import { LOCALE_META, SUPPORTED_LOCALES, type AppLocale } from '@hiddengems/i18n';
 import { BrandMark } from '@/components/brand/BrandMark';
 import { AccountMenu } from '@/components/layout/AccountMenu';
+import { NotificationBell } from '@/components/social/NotificationBell';
 import { Button } from '@/components/ui/button';
 import { LocaleFlag } from '@/components/ui/locale-flag';
 import { useAppChrome } from '@/components/providers/AppProviders';
@@ -54,6 +55,7 @@ export function SiteHeader({ contextLabel }: SiteHeaderProps) {
             {theme === 'light' ? <Moon className="h-4 w-4" /> : <Sun className="h-4 w-4" />}
           </Button>
 
+          <NotificationBell />
           <AccountMenu />
         </div>
       </div>
@@ -77,14 +79,13 @@ function LocaleMenu({
           type="button"
           aria-label={label}
           className={cn(
-            'inline-flex h-9 cursor-pointer items-center gap-1 rounded-[var(--radius-sm)] px-2',
+            'inline-flex h-9 cursor-pointer items-center justify-center rounded-[var(--radius-sm)] px-2',
             'text-[var(--color-body)] transition',
             'hover:bg-[var(--color-surface-soft)] hover:text-[var(--color-primary)]',
             'focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]',
           )}
         >
           <LocaleFlag locale={locale} className="h-3.5 w-[21px] rounded-[1px]" />
-          <ChevronDown className="h-3.5 w-3.5 opacity-50" aria-hidden />
         </button>
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>

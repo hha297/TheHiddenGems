@@ -56,7 +56,7 @@ export function Select({
         aria-label={ariaLabel}
         aria-invalid={ariaInvalid}
         className={cn(
-          'inline-flex h-11 w-full cursor-pointer items-center justify-between gap-2 rounded-[var(--radius-sm)] border border-[var(--color-border)] bg-[var(--color-surface)] px-3 text-left text-sm text-[var(--color-ink)] transition',
+          'inline-flex h-11 w-full cursor-pointer items-center gap-2 rounded-[var(--radius-sm)] border border-[var(--color-border)] bg-[var(--color-surface)] py-2 pr-3.5 pl-3 text-left text-sm text-[var(--color-ink)] transition',
           'hover:border-[var(--color-border-strong)]',
           'focus:border-[var(--color-primary)] focus:shadow-[var(--focus-ring)] focus:outline-none',
           'data-[placeholder]:text-[var(--color-muted)]',
@@ -66,14 +66,17 @@ export function Select({
           className,
         )}
       >
-        <span className="flex min-w-0 items-center gap-2">
+        <span className="inline-flex min-w-0 flex-1 items-center gap-2">
           {SelectedIcon ? (
             <SelectedIcon className="h-4 w-4 shrink-0 text-[var(--color-primary)]" aria-hidden />
           ) : null}
-          <SelectPrimitive.Value placeholder={placeholder} />
+          <SelectPrimitive.Value placeholder={placeholder} className="min-w-0 truncate" />
         </span>
         <SelectPrimitive.Icon asChild>
-          <ChevronDown className="h-4 w-4 shrink-0 text-[var(--color-muted)]" aria-hidden />
+          <ChevronDown
+            className="mr-0.5 h-4 w-4 shrink-0 text-[var(--color-muted)] opacity-80"
+            aria-hidden
+          />
         </SelectPrimitive.Icon>
       </SelectPrimitive.Trigger>
 
@@ -82,7 +85,7 @@ export function Select({
           position="popper"
           sideOffset={6}
           className={cn(
-            'z-[80] max-h-[min(18rem,var(--radix-select-content-available-height))] w-[var(--radix-select-trigger-width)] overflow-hidden',
+            'z-[100] max-h-[min(18rem,var(--radix-select-content-available-height))] w-[var(--radix-select-trigger-width)] overflow-hidden',
             'rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface)] p-1.5 shadow-[var(--shadow-medium)]',
           )}
         >

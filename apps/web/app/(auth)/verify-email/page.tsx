@@ -68,7 +68,8 @@ function VerifyEmailContent() {
       return;
     }
     setCooldown(RESEND_COOLDOWN_SEC);
-    pushToast({ title: t('auth:resendSuccess'), tone: 'success' });
+    // Neutral copy — Auth may silently no-op for already-verified or unknown addresses.
+    pushToast({ title: t('auth:resendNeutral'), tone: 'success' });
   }
 
   if (verified) {
@@ -136,14 +137,14 @@ function VerifyEmailContent() {
         </Button>
 
         <Link
-          href={buildAuthHref('/sign-up', { next: nextPath })}
+          href={buildAuthHref('/sign-up', { email: email || null, next: nextPath })}
           className="inline-flex h-11 w-full cursor-pointer items-center justify-center rounded-[var(--radius-sm)] text-sm font-semibold text-[var(--color-primary)] hover:underline"
         >
           {t('auth:changeEmail')}
         </Link>
 
         <Link
-          href={buildAuthHref('/sign-in', { next: nextPath })}
+          href={buildAuthHref('/sign-in', { email: email || null, next: nextPath })}
           className="inline-flex h-11 w-full cursor-pointer items-center justify-center rounded-[var(--radius-sm)] border border-[var(--color-border)] text-sm font-semibold text-[var(--color-ink)]"
         >
           {t('common:signIn')}

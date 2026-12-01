@@ -1,6 +1,20 @@
 {
   "searchPlaceholder": "Hae paikkoja, kaupunkeja, maita…",
   "addPlace": "Lisää paikka",
+  "contribute": "Osallistu",
+  "contributeAddPlace": "Lisää uusi paikka",
+  "contributeAddPlaceHint": "Valitse sijainti kartalta ja täytä tiedot.",
+  "contributeShareExperience": "Jaa kokemus",
+  "contributeShareExperienceHint": "Etsi paikka ja lisää huomio tai kuvia.",
+  "contributeShareExperiencePickerBody": "Etsi yhteisön paikka jakaaksesi kokemuksesi.",
+  "contributeSuggestEdit": "Ehdota muokkausta",
+  "contributeSuggestEditHint": "Ehdota korjauksia paikan tietoihin.",
+  "comingSoon": "Tulossa",
+  "contributeFindPlacePlaceholder": "Hae yhteisön paikkoja…",
+  "contributeFindPlaceHint": "Kirjoita vähintään 2 merkkiä hakeaksesi.",
+  "contributeNoPlacesFound": "Sopivia paikkoja ei löytynyt.",
+  "contributePickLocationTitle": "Valitse sijainti",
+  "contributePickLocationBody": "Napsauta karttaa asettaaksesi löydön. Voit myös hakea osoitetta yläpalkista.",
   "moreFilters": "Lisää suodattimia",
   "moreCategories": "Lisää kategorioita",
   "advancedFilters": "Lisäsuodattimet",
@@ -15,5 +29,7 @@
   "openFilters": "Avaa suodattimet",
   "introTitle": "Löydä paikkoja, jotka kannattaa tuntea",
   "introBody": "Yhteisön kartta oikeista kokemuksista — luontoa, paikallisia suosikkeja, hyödyllisiä löytöjä ja unohdettuja kulmia.",
-  "dismissIntro": "Selvä"
+  "dismissIntro": "Selvä",
+  "communityResult": "Community",
+  "mapResult": "Map"
 }

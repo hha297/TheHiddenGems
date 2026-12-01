@@ -1,0 +1,49 @@
+export type PublicUserSummary = {
+  id: string;
+  username: string;
+  displayName: string;
+  avatarUrl: string | null;
+  bio?: string | null;
+};
+
+export type PublicProfile = PublicUserSummary & {
+  createdAt: string | null;
+  placesCount: number;
+  followersCount: number;
+  followingCount: number;
+  isFollowing: boolean;
+  isFollower: boolean;
+  isOwnProfile: boolean;
+  isBlockedByMe: boolean;
+};
+
+export type FollowListKind = 'followers' | 'following';
+
+export type ActivityFeedItem = {
+  id: string;
+  actorId: string;
+  eventType: 'place_created' | 'post_created';
+  entityType: 'place' | 'post';
+  entityId: string;
+  placeId: string | null;
+  createdAt: string;
+  actor: PublicUserSummary;
+  place: {
+    slug: string;
+    name: string;
+    locality: string | null;
+    region: string | null;
+    countryCode: string | null;
+    coverUrl: string | null;
+  } | null;
+};
+
+export type NotificationItem = {
+  id: string;
+  type: 'new_follower' | 'followed_place' | 'followed_contribution';
+  actor: PublicUserSummary | null;
+  entityType: 'user' | 'place' | 'post' | null;
+  entityId: string | null;
+  isRead: boolean;
+  createdAt: string;
+};
