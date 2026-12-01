@@ -2,12 +2,13 @@
 
 import * as React from 'react';
 import * as SelectPrimitive from '@radix-ui/react-select';
-import { Check, ChevronDown } from 'lucide-react';
+import { Check, ChevronDown, type LucideIcon } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 export type SelectOption = {
   value: string;
   label: string;
+  icon?: LucideIcon;
 };
 
 type SelectProps = {
@@ -40,6 +41,9 @@ export function Select({
   'aria-label': ariaLabel,
   'aria-invalid': ariaInvalid,
 }: SelectProps) {
+  const selected = options.find((option) => option.value === value);
+  const SelectedIcon = selected?.icon;
+
   return (
     <SelectPrimitive.Root
       value={value || undefined}
@@ -62,7 +66,12 @@ export function Select({
           className,
         )}
       >
-        <SelectPrimitive.Value placeholder={placeholder} />
+        <span className="flex min-w-0 items-center gap-2">
+          {SelectedIcon ? (
+            <SelectedIcon className="h-4 w-4 shrink-0 text-[var(--color-primary)]" aria-hidden />
+          ) : null}
+          <SelectPrimitive.Value placeholder={placeholder} />
+        </span>
         <SelectPrimitive.Icon asChild>
           <ChevronDown className="h-4 w-4 shrink-0 text-[var(--color-muted)]" aria-hidden />
         </SelectPrimitive.Icon>
@@ -78,24 +87,28 @@ export function Select({
           )}
         >
           <SelectPrimitive.Viewport className="flex flex-col gap-0.5">
-            {options.map((option) => (
-              <SelectPrimitive.Item
-                key={option.value}
-                value={option.value}
-                className={cn(
-                  'relative flex cursor-pointer items-center gap-2 rounded-[var(--radius-sm)] py-2.5 pr-3 pl-8 text-sm text-[var(--color-ink)] outline-none select-none',
-                  'data-[highlighted]:bg-[var(--color-surface-soft)] data-[highlighted]:text-[var(--color-primary)]',
-                  'data-[state=checked]:bg-[var(--color-primary-soft)] data-[state=checked]:font-medium data-[state=checked]:text-[var(--color-primary)]',
-                )}
-              >
-                <span className="absolute top-1/2 left-2.5 flex h-4 w-4 -translate-y-1/2 items-center justify-center">
-                  <SelectPrimitive.ItemIndicator>
-                    <Check className="h-3.5 w-3.5" strokeWidth={2.5} aria-hidden />
-                  </SelectPrimitive.ItemIndicator>
-                </span>
-                <SelectPrimitive.ItemText>{option.label}</SelectPrimitive.ItemText>
-              </SelectPrimitive.Item>
-            ))}
+            {options.map((option) => {
+              const Icon = option.icon;
+              return (
+                <SelectPrimitive.Item
+                  key={option.value}
+                  value={option.value}
+                  className={cn(
+                    'relative flex cursor-pointer items-center gap-2 rounded-[var(--radius-sm)] py-2.5 pr-3 pl-8 text-sm text-[var(--color-ink)] outline-none select-none',
+                    'data-[highlighted]:bg-[var(--color-surface-soft)] data-[highlighted]:text-[var(--color-primary)]',
+                    'data-[state=checked]:bg-[var(--color-primary-soft)] data-[state=checked]:font-medium data-[state=checked]:text-[var(--color-primary)]',
+                  )}
+                >
+                  <span className="absolute top-1/2 left-2.5 flex h-4 w-4 -translate-y-1/2 items-center justify-center">
+                    <SelectPrimitive.ItemIndicator>
+                      <Check className="h-3.5 w-3.5" strokeWidth={2.5} aria-hidden />
+                    </SelectPrimitive.ItemIndicator>
+                  </span>
+                  {Icon ? <Icon className="h-4 w-4 shrink-0 opacity-80" aria-hidden /> : null}
+                  <SelectPrimitive.ItemText>{option.label}</SelectPrimitive.ItemText>
+                </SelectPrimitive.Item>
+              );
+            })}
           </SelectPrimitive.Viewport>
         </SelectPrimitive.Content>
       </SelectPrimitive.Portal>

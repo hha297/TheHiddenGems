@@ -31,6 +31,6 @@ describe('design-tokens', () => {
     expect(theme.mode).toBe('light');
     expect(theme.color.primary).toBe(colors.primary);
     expect(theme.color.background).toBe(colors.canvas);
-    expect(typography.bodyMd.fontSize).toBe(16);
+    expect(typography.bodyMd.fontSize).toBe(21);
   });
 });

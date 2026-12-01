@@ -83,10 +83,173 @@ export async function suggestPlaces(params: {
 export type ReverseGeocodeResult = {
   placeName: string | null;
   fullAddress: string | null;
+  houseNumber: string | null;
+  postcode: string | null;
   locality: string | null;
   region: string | null;
   countryCode: string | null;
 };
+
+type MapboxGeocodeFeature = {
+  place_name?: string;
+  text?: string;
+  /** House / building number when place_type includes address. */
+  address?: string;
+  center?: [number, number];
+  context?: Array<{ id?: string; text?: string; short_code?: string }>;
+  place_type?: string[];
+  properties?: { short_code?: string; address?: string };
+};
+
+function formatFullAddress(parts: {
+  street: string | null;
+  houseNumber: string | null;
+  postcode: string | null;
+  locality: string | null;
+  region: string | null;
+  country: string | null;
+  fallback: string | null;
+}): string | null {
+  const streetLine = [parts.street, parts.houseNumber].filter(Boolean).join(' ').trim();
+  const cityLine = [parts.postcode, parts.locality].filter(Boolean).join(' ').trim();
+  const composed = [streetLine || null, cityLine || null, parts.country || parts.region || null]
+    .filter(Boolean)
+    .join(', ');
+  if (composed) return composed;
+  return parts.fallback;
+}
+
+function distanceMeters(
+  from: Coordinates,
+  to: { longitude: number; latitude: number },
+): number {
+  const dlat = (to.latitude - from.latitude) * 111_320;
+  const dlng =
+    (to.longitude - from.longitude) * 111_320 * Math.cos((from.latitude * Math.PI) / 180);
+  return Math.sqrt(dlat * dlat + dlng * dlng);
+}
+
+/** Prefer the geographically closest feature (with a soft boost for house numbers). */
+function pickClosestGeocodeFeature(
+  features: MapboxGeocodeFeature[],
+  origin: Coordinates,
+): MapboxGeocodeFeature | null {
+  if (features.length === 0) return null;
+  let best: MapboxGeocodeFeature | null = null;
+  let bestScore = Number.POSITIVE_INFINITY;
+  for (const feature of features) {
+    if (!feature.center) continue;
+    const meters = distanceMeters(origin, {
+      longitude: feature.center[0],
+      latitude: feature.center[1],
+    });
+    const hasHouse =
+      (typeof feature.address === 'string' && feature.address.trim().length > 0) ||
+      (typeof feature.properties?.address === 'string' &&
+        feature.properties.address.trim().length > 0);
+    // Small bias toward numbered addresses when distances are similar.
+    const score = meters - (hasHouse ? 8 : 0);
+    if (score < bestScore) {
+      bestScore = score;
+      best = feature;
+    }
+  }
+  return best ?? features[0] ?? null;
+}
+
+async function fetchReverseFeatures(params: {
+  config: MapboxSearchClientConfig;
+  coordinates: Coordinates;
+  language?: string;
+  signal?: AbortSignal;
+  types: string;
+  limit: number;
+}): Promise<MapboxGeocodeFeature[]> {
+  const { config, coordinates, language, signal, types, limit } = params;
+  const url = new URL(
+    `https://api.mapbox.com/geocoding/v5/mapbox.places/${coordinates.longitude},${coordinates.latitude}.json`,
+  );
+  url.searchParams.set('access_token', config.accessToken);
+  url.searchParams.set('limit', String(limit));
+  url.searchParams.set('types', types);
+  if (language) url.searchParams.set('language', language);
+
+  const response = await fetch(url, { signal });
+  if (!response.ok) {
+    throw new Error(`Mapbox reverse geocode failed (${response.status})`);
+  }
+  const payload = (await response.json()) as { features?: MapboxGeocodeFeature[] };
+  return payload.features ?? [];
+}
+
+function toReverseResult(
+  feature: MapboxGeocodeFeature | null,
+): ReverseGeocodeResult {
+  if (!feature) {
+    return {
+      placeName: null,
+      fullAddress: null,
+      houseNumber: null,
+      postcode: null,
+      locality: null,
+      region: null,
+      countryCode: null,
+    };
+  }
+
+  const context = feature.context ?? [];
+  const findContext = (prefix: string) =>
+    context.find((item) => typeof item.id === 'string' && item.id.startsWith(prefix));
+
+  const postcodeCtx = findContext('postcode.');
+  const placeCtx = findContext('place.');
+  const localityCtx = findContext('locality.') ?? findContext('neighborhood.');
+  const regionCtx = findContext('region.');
+  const countryCtx = findContext('country.');
+
+  const houseNumber =
+    (typeof feature.address === 'string' && feature.address.trim()) ||
+    (typeof feature.properties?.address === 'string' && feature.properties.address.trim()) ||
+    null;
+
+  const streetName = feature.text?.trim() || null;
+  const locality = localityCtx?.text ?? placeCtx?.text ?? null;
+  const region = regionCtx?.text ?? null;
+  const country = countryCtx?.text ?? null;
+  const postcode = postcodeCtx?.text ?? null;
+
+  const countryCodeRaw =
+    countryCtx?.short_code?.toUpperCase() ??
+    feature.properties?.short_code?.toUpperCase() ??
+    null;
+
+  const composed =
+    formatFullAddress({
+      street: streetName,
+      houseNumber,
+      postcode,
+      locality,
+      region,
+      country,
+      fallback: feature.place_name ?? null,
+    }) ?? feature.place_name ?? null;
+
+  const placeNameFromApi = feature.place_name?.trim() || null;
+  const preferApiPlaceName =
+    placeNameFromApi &&
+    (!houseNumber || placeNameFromApi.includes(houseNumber)) &&
+    (!postcode || placeNameFromApi.includes(postcode));
+
+  return {
+    placeName: streetName,
+    fullAddress: preferApiPlaceName ? placeNameFromApi : composed,
+    houseNumber,
+    postcode,
+    locality,
+    region,
+    countryCode: countryCodeRaw ? countryCodeRaw.slice(-2) : null,
+  };
+}
 
 export async function reverseGeocode(params: {
   config: MapboxSearchClientConfig;
@@ -95,49 +258,29 @@ export async function reverseGeocode(params: {
   signal?: AbortSignal;
 }): Promise<ReverseGeocodeResult> {
   const { config, coordinates, language, signal } = params;
-  const url = new URL(
-    `https://api.mapbox.com/geocoding/v5/mapbox.places/${coordinates.longitude},${coordinates.latitude}.json`,
-  );
-  url.searchParams.set('access_token', config.accessToken);
-  url.searchParams.set('limit', '1');
-  url.searchParams.set('types', 'address,poi,place,locality,neighborhood,region,country');
-  if (language) url.searchParams.set('language', language);
 
-  const response = await fetch(url, { signal });
-  if (!response.ok) {
-    throw new Error(`Mapbox reverse geocode failed (${response.status})`);
+  // Mapbox reverse: limit>1 requires a single `types` value.
+  // 1) Prefer nearby street addresses (house number + postcode).
+  // 2) Fall back to broader place types with limit=1.
+  let features = await fetchReverseFeatures({
+    config,
+    coordinates,
+    language,
+    signal,
+    types: 'address',
+    limit: 5,
+  });
+
+  if (features.length === 0) {
+    features = await fetchReverseFeatures({
+      config,
+      coordinates,
+      language,
+      signal,
+      types: 'poi,place,locality,neighborhood,region,country',
+      limit: 1,
+    });
   }
 
-  const payload = (await response.json()) as {
-    features?: Array<{
-      place_name?: string;
-      text?: string;
-      context?: Array<{ id?: string; text?: string; short_code?: string }>;
-      place_type?: string[];
-      properties?: { short_code?: string };
-    }>;
-  };
-
-  const feature = payload.features?.[0];
-  const context = feature?.context ?? [];
-  const findContext = (prefix: string) =>
-    context.find((item) => typeof item.id === 'string' && item.id.startsWith(prefix));
-
-  const placeCtx = findContext('place.');
-  const localityCtx = findContext('locality.') ?? findContext('neighborhood.');
-  const regionCtx = findContext('region.');
-  const countryCtx = findContext('country.');
-
-  const countryCode =
-    countryCtx?.short_code?.toUpperCase() ??
-    feature?.properties?.short_code?.toUpperCase() ??
-    null;
-
-  return {
-    placeName: feature?.text ?? null,
-    fullAddress: feature?.place_name ?? null,
-    locality: localityCtx?.text ?? placeCtx?.text ?? null,
-    region: regionCtx?.text ?? null,
-    countryCode: countryCode ? countryCode.slice(-2) : null,
-  };
+  return toReverseResult(pickClosestGeocodeFeature(features, coordinates));
 }

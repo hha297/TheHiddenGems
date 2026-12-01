@@ -16,7 +16,7 @@ export function ViewModeToggle({ viewMode, onViewModeChange, className }: ViewMo
   return (
     <div
       className={cn(
-        'pointer-events-auto inline-flex items-center rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface)] p-0.5 shadow-[var(--shadow-medium)]',
+        'pointer-events-auto inline-flex items-center gap-0.5 rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface)] p-1 shadow-[var(--shadow-medium)]',
         className,
       )}
       role="group"
@@ -28,7 +28,7 @@ export function ViewModeToggle({ viewMode, onViewModeChange, className }: ViewMo
         aria-pressed={viewMode === 'map'}
         onClick={() => onViewModeChange('map')}
         className={cn(
-          'inline-flex h-10 w-10 cursor-pointer items-center justify-center rounded-[6px] transition',
+          'inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-[var(--radius-sm)] transition',
           viewMode === 'map'
             ? 'bg-[var(--color-primary-soft)] text-[var(--color-primary)]'
             : 'text-[var(--color-muted)] hover:text-[var(--color-ink)]',
@@ -42,7 +42,7 @@ export function ViewModeToggle({ viewMode, onViewModeChange, className }: ViewMo
         aria-pressed={viewMode === 'list'}
         onClick={() => onViewModeChange('list')}
         className={cn(
-          'inline-flex h-10 w-10 cursor-pointer items-center justify-center rounded-[6px] transition',
+          'inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-[var(--radius-sm)] transition',
           viewMode === 'list'
             ? 'bg-[var(--color-primary-soft)] text-[var(--color-primary)]'
             : 'text-[var(--color-muted)] hover:text-[var(--color-ink)]',

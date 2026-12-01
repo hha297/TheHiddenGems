@@ -1,10 +1,13 @@
 {
   "nature": "Thiên nhiên",
-  "foodDrink": "Quán cà phê & nhà hàng",
+  "foodDrink": "Quán Cà Phê & Nhà Hàng",
   "shops": "Cửa hàng",
   "services": "Dịch vụ",
-  "accommodation": "Lưu trú",
-  "workStudy": "Làm việc & học tập",
+  "accommodation": "Chỗ ở",
+  "workStudy": "Làm Việc & Học Tập",
   "attractions": "Điểm tham quan",
-  "housing": "Nhà ở"
+  "housing": "Nhà ở",
+  "artsCulture": "Nghệ Thuật & Văn Hóa",
+  "wellness": "Sức Khỏe & Thư Giãn",
+  "nightlife": "Về đêm"
 }

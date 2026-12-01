@@ -40,6 +40,7 @@ export const tailwindTheme = {
     sans: fontFamilies.sans.split(', '),
     serif: fontFamilies.serif.split(', '),
     mono: fontFamilies.mono.split(', '),
+    logo: fontFamilies.logo.split(', '),
   },
   fontSize: Object.fromEntries(
     Object.entries(typography).map(([key, value]) => [

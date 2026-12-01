@@ -5,6 +5,9 @@
   "zoomIn": "Zoom in",
   "zoomOut": "Zoom out",
   "resetNorth": "Reset north",
+  "projectionGlobe": "3D globe",
+  "projectionFlat": "Flat map",
+  "projectionToggle": "Map projection",
   "styles": {
     "standard": "Standard",
     "satellite": "Satellite",
@@ -19,11 +22,11 @@
     "light": "Minimal light cartography",
     "dark": "Dark cartography"
   },
-  "locationDenied": "Location permission was denied",
-  "locationDeniedHelp": "Enable location access for this site in your browser settings, then try again.",
-  "locationUnsupported": "This browser does not support geolocation",
+  "locationDenied": "Location access is required",
+  "locationDeniedHelp": "Allow location for this site to find yourself on the map.",
+  "locationUnsupported": "This browser does not support location",
   "locationUnavailable": "Your location is currently unavailable",
-  "locationTimeout": "Timed out while finding your location",
+  "locationTimeout": "Finding your location took too long. Try again.",
   "locationUnknownError": "Could not get your current location",
   "geocodeFailed": "Could not resolve an address for this point. You can still name the place."
 }

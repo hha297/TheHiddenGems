@@ -1,8 +1,41 @@
+import type { Metadata } from 'next';
 import Link from 'next/link';
+import { PlaceDetailView } from '@/components/place/PlaceDetailView';
+import { fetchPlaceDetailBySlug } from '@/lib/place-detail';
 
 type PlaceDetailPageProps = {
   params: Promise<{ slug: string }>;
 };
+
+export async function generateMetadata({
+  params,
+}: PlaceDetailPageProps): Promise<Metadata> {
+  const { slug } = await params;
+  if (
+    !process.env.NEXT_PUBLIC_SUPABASE_URL ||
+    !process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY
+  ) {
+    return { title: 'Place' };
+  }
+
+  try {
+    const { createClient } = await import('@/lib/supabase/server');
+    const supabase = await createClient();
+    const { data } = await supabase
+      .from('places')
+      .select('name, locality, country_code')
+      .eq('slug', slug)
+      .maybeSingle();
+    if (!data?.name) return { title: 'Place' };
+    const location = [data.locality, data.country_code].filter(Boolean).join(', ');
+    return {
+      title: data.name,
+      description: location ? `${data.name} · ${location}` : data.name,
+    };
+  } catch {
+    return { title: 'Place' };
+  }
+}
 
 export default async function PlaceDetailPage({ params }: PlaceDetailPageProps) {
   const { slug } = await params;
@@ -23,13 +56,13 @@ export default async function PlaceDetailPage({ params }: PlaceDetailPageProps) 
 
   const { createClient } = await import('@/lib/supabase/server');
   const supabase = await createClient();
-  const { data: place } = await supabase
-    .from('places')
-    .select('id, slug, name, description, locality, region, country_code, status')
-    .eq('slug', slug)
-    .maybeSingle();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
 
-  if (!place) {
+  const detail = await fetchPlaceDetailBySlug(supabase, slug, user?.id ?? null);
+
+  if (!detail) {
     return (
       <main className="mx-auto max-w-2xl px-4 py-16">
         <h1 className="text-2xl font-semibold text-[var(--color-ink)]">Place not found</h1>
@@ -40,19 +73,10 @@ export default async function PlaceDetailPage({ params }: PlaceDetailPageProps) 
     );
   }
 
-  const location = [place.locality, place.region, place.country_code].filter(Boolean).join(', ');
-
   return (
-    <main className="mx-auto max-w-2xl px-4 py-10">
-      <Link href="/" className="text-sm font-semibold text-[var(--color-primary)]">
-        ← Map
-      </Link>
-      <h1 className="mt-4 text-3xl font-semibold text-[var(--color-ink)]">{place.name}</h1>
-      {location ? <p className="mt-2 text-[var(--color-muted)]">{location}</p> : null}
-      {place.description ? (
-        <p className="mt-6 text-base leading-relaxed text-[var(--color-body)]">{place.description}</p>
-      ) : null}
-      <p className="mt-8 text-xs tracking-wide text-[var(--color-muted)] uppercase">{place.status}</p>
-    </main>
+    <PlaceDetailView
+      initial={detail}
+      mapboxToken={process.env.NEXT_PUBLIC_MAPBOX_ACCESS_TOKEN ?? null}
+    />
   );
 }

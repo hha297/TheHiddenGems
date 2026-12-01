@@ -42,10 +42,11 @@
   --color-info-soft: #e2eff4;
   --color-focus-ring: rgba(23, 76, 60, 0.28);
 
-  /* Typography */
-  --font-sans: Manrope, Inter, -apple-system, system-ui, sans-serif;
-  --font-serif: 'DM Serif Display', Georgia, 'Times New Roman', serif;
-  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  /* Typography — Darker Grotesque + logo (apps/web/lib/fonts.ts) */
+  --font-sans: var(--font-sans-face), ui-sans-serif, system-ui, sans-serif;
+  --font-serif: var(--font-sans-face), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-sans-face), ui-sans-serif, system-ui, sans-serif;
+  --font-logo: var(--font-logo-face), var(--font-sans-face), ui-sans-serif, system-ui, sans-serif;
 
   /* Spacing (4px base) */
   --space-xxs: 2px;

@@ -3,9 +3,10 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import * as Popover from '@radix-ui/react-popover';
-import { Layers, LocateFixed, Minus, Navigation2, Plus } from 'lucide-react';
+import { Globe2, Layers, LocateFixed, Map as MapIcon, Minus, Navigation2, Plus } from 'lucide-react';
 import { DEFAULT_MAPBOX_STYLES } from '@hiddengems/api/mapbox';
 import type { MapStyleId } from '@hiddengems/types';
+import type { MapProjectionMode } from '@/components/maps/DiscoveryMap';
 import { ViewModeToggle } from '@/components/maps/ViewModeToggle';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
@@ -13,6 +14,8 @@ import { cn } from '@/lib/utils';
 type MapControlsProps = {
   styleId: MapStyleId;
   onStyleChange: (styleId: MapStyleId) => void;
+  projection: MapProjectionMode;
+  onProjectionChange: (projection: MapProjectionMode) => void;
   onZoomIn: () => void;
   onZoomOut: () => void;
   onResetNorth: () => void;
@@ -24,6 +27,8 @@ type MapControlsProps = {
 export function MapControls({
   styleId,
   onStyleChange,
+  projection,
+  onProjectionChange,
   onZoomIn,
   onZoomOut,
   onResetNorth,
@@ -33,6 +38,7 @@ export function MapControls({
 }: MapControlsProps) {
   const { t } = useTranslation('map');
   const [open, setOpen] = useState(false);
+  const isGlobe = projection === 'globe';
 
   return (
     <div className="pointer-events-none absolute top-3 right-3 z-[28] flex flex-col items-end gap-2 md:top-4 md:right-4">
@@ -78,6 +84,22 @@ export function MapControls({
         onClick={onResetNorth}
       >
         <Navigation2 className="h-4 w-4" />
+      </Button>
+
+      <Button
+        variant="secondary"
+        size="icon"
+        className={cn(
+          'pointer-events-auto cursor-pointer border shadow-[var(--shadow-medium)]',
+          isGlobe
+            ? 'border-[var(--color-primary)] bg-[var(--color-primary-soft)] text-[var(--color-primary)]'
+            : 'border-[var(--color-border)] bg-[var(--color-surface)]',
+        )}
+        aria-label={t('projectionToggle')}
+        title={isGlobe ? t('projectionGlobe') : t('projectionFlat')}
+        onClick={() => onProjectionChange(isGlobe ? 'mercator' : 'globe')}
+      >
+        {isGlobe ? <Globe2 className="h-4 w-4" /> : <MapIcon className="h-4 w-4" />}
       </Button>
 
       <Popover.Root open={open} onOpenChange={setOpen}>

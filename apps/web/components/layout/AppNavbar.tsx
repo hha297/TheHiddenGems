@@ -1,11 +1,10 @@
 'use client';
 
-import Image from 'next/image';
-import Link from 'next/link';
 import { useTranslation } from 'react-i18next';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { Check, ChevronDown, Moon, Plus, Sun } from 'lucide-react';
 import { LOCALE_META, SUPPORTED_LOCALES, type AppLocale } from '@hiddengems/i18n';
+import { BrandMark } from '@/components/brand/BrandMark';
 import { AccountMenu } from '@/components/layout/AccountMenu';
 import { SearchField, type SearchHit } from '@/components/layout/SearchField';
 import { Button } from '@/components/ui/button';
@@ -37,25 +36,14 @@ export function AppNavbar({
     <header className="z-[40] border-b border-[var(--color-border)] bg-[var(--color-surface)]">
       <div className="relative mx-auto flex max-w-[1600px] items-center justify-between px-3 py-2 md:px-5">
         {/* Left — brand */}
-        <Link
-          href="/"
-          className="relative z-10 flex min-h-10 shrink-0 cursor-pointer items-center gap-2"
-        >
-          <Image
-            src="/logo.jpg"
-            alt=""
-            width={32}
-            height={32}
-            className="rounded-[var(--radius-sm)]"
-            priority
-          />
-          <span className="hidden text-sm font-semibold tracking-wide text-[var(--color-primary)] sm:inline">
-            {t('common:appName')}
-          </span>
-        </Link>
+        <BrandMark
+          priority
+          className="relative z-10 min-h-10 cursor-pointer"
+          wordmarkClassName="hidden sm:inline"
+        />
 
         {/* Center — search + add place (true screen center) */}
-        <div className="absolute top-1/2 left-1/2 hidden w-[min(42rem,calc(100%-18rem))] -translate-x-1/2 -translate-y-1/2 items-center gap-2 md:flex">
+        <div className="absolute top-1/2 left-1/2 hidden w-[min(42rem,calc(100%-18rem))] -translate-x-1/2 -translate-y-1/2 items-center gap-3 md:flex">
           <SearchField
             value={searchQuery}
             onChange={onSearchQueryChange}
@@ -65,10 +53,10 @@ export function AppNavbar({
           />
           <Button
             onClick={onAddPlace}
-            className="h-10 shrink-0 cursor-pointer px-3"
+            className="h-10 min-h-10 shrink-0 cursor-pointer px-4"
             aria-label={t('navigation:addPlace')}
           >
-            <Plus className="h-4 w-4" />
+            <Plus aria-hidden />
             <span className="hidden lg:inline">{t('navigation:addPlace')}</span>
           </Button>
         </div>
@@ -105,10 +93,10 @@ export function AppNavbar({
         <Button
           onClick={onAddPlace}
           size="icon"
-          className="h-11 w-11 shrink-0 cursor-pointer"
+          className="h-11 w-11 min-h-11 shrink-0 cursor-pointer"
           aria-label={t('navigation:addPlace')}
         >
-          <Plus className="h-4 w-4" />
+          <Plus aria-hidden />
         </Button>
       </div>
     </header>
@@ -148,7 +136,7 @@ function LocaleMenu({
           sideOffset={8}
           className="z-[60] w-52 overflow-hidden rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface)] p-1.5 shadow-[var(--shadow-medium)]"
         >
-          <DropdownMenu.Label className="px-2.5 pt-1.5 pb-2 text-[11px] font-semibold tracking-[0.08em] text-[var(--color-muted)] uppercase">
+          <DropdownMenu.Label className="px-2.5 pt-1.5 pb-2 text-xs font-semibold tracking-[0.08em] text-[var(--color-muted)] uppercase">
             {label}
           </DropdownMenu.Label>
           {SUPPORTED_LOCALES.map((code) => {

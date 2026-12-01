@@ -1,7 +1,8 @@
 'use client';
 
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Search } from 'lucide-react';
+import { Search, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 export type SearchHit = {
@@ -34,13 +35,19 @@ export function SearchField({
   inputClassName,
 }: SearchFieldProps) {
   const { t } = useTranslation(['navigation', 'common']);
-  const showHits = value.trim().length > 0 && hits.length > 0;
+  const [menuOpen, setMenuOpen] = useState(false);
+  const showHits = menuOpen && value.trim().length > 0 && hits.length > 0;
+
+  useEffect(() => {
+    if (!value.trim()) setMenuOpen(false);
+  }, [value]);
 
   return (
     <form
       className={cn('relative min-w-0 w-full', className)}
       onSubmit={(event) => {
         event.preventDefault();
+        setMenuOpen(false);
         onSubmit();
       }}
     >
@@ -50,10 +57,21 @@ export function SearchField({
       />
       <input
         value={value}
-        onChange={(event) => onChange(event.target.value)}
+        onChange={(event) => {
+          setMenuOpen(true);
+          onChange(event.target.value);
+        }}
+        onFocus={() => {
+          if (value.trim().length > 0 && hits.length > 0) setMenuOpen(true);
+        }}
+        onBlur={() => {
+          // Delay so option click still registers before the menu unmounts.
+          window.setTimeout(() => setMenuOpen(false), 120);
+        }}
         placeholder={t('navigation:searchPlaceholder')}
         className={cn(
-          'h-10 w-full rounded-[var(--radius-sm)] border border-[var(--color-border)] bg-[var(--color-surface)] pr-3 pl-10 text-sm text-[var(--color-ink)] placeholder:text-[var(--color-muted)] focus:border-[var(--color-primary)] focus:shadow-[var(--focus-ring)] focus:outline-none',
+          'h-10 w-full rounded-[var(--radius-sm)] border border-[var(--color-border)] bg-[var(--color-surface)] pl-10 text-sm text-[var(--color-ink)] placeholder:text-[var(--color-muted)] focus:border-[var(--color-primary)] focus:shadow-[var(--focus-ring)] focus:outline-none',
+          value ? 'pr-10' : 'pr-3',
           inputClassName,
         )}
         aria-label={t('common:search')}
@@ -62,6 +80,23 @@ export function SearchField({
         role="combobox"
         autoComplete="off"
       />
+
+      {value ? (
+        <button
+          type="button"
+          aria-label={t('common:clear')}
+          className="absolute top-1/2 right-1.5 z-[1] inline-flex h-7 w-7 -translate-y-1/2 cursor-pointer items-center justify-center rounded-[var(--radius-sm)] text-[var(--color-muted)] hover:bg-[var(--color-surface-soft)] hover:text-[var(--color-ink)]"
+          onMouseDown={(event) => {
+            event.preventDefault();
+          }}
+          onClick={() => {
+            setMenuOpen(false);
+            onChange('');
+          }}
+        >
+          <X className="h-4 w-4" />
+        </button>
+      ) : null}
 
       {showHits ? (
         <div className="absolute top-[calc(100%+6px)] right-0 left-0 z-[70] overflow-hidden rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface)] shadow-[var(--shadow-medium)]">
@@ -72,7 +107,14 @@ export function SearchField({
                   type="button"
                   role="option"
                   className="block w-full cursor-pointer border-b border-[var(--color-border)] px-3 py-2.5 text-left last:border-b-0 hover:bg-[var(--color-surface-soft)]"
-                  onClick={() => onSelectHit(hit)}
+                  onMouseDown={(event) => {
+                    // Prevent input blur from racing the click.
+                    event.preventDefault();
+                  }}
+                  onClick={() => {
+                    setMenuOpen(false);
+                    onSelectHit(hit);
+                  }}
                 >
                   <div className="text-sm font-semibold text-[var(--color-ink)]">{hit.name}</div>
                   {hit.subtitle ? (

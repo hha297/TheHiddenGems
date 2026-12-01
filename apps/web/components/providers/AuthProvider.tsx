@@ -8,8 +8,15 @@ import {
   useMemo,
   useState,
 } from 'react';
-import type { Session, User } from '@supabase/supabase-js';
+import type { Provider, Session, User } from '@supabase/supabase-js';
 import { createClient } from '@/lib/supabase/client';
+import { resolveOAuthAvatarUrl, resolveOAuthDisplayName } from '@/lib/auth/oauth-profile';
+import { safeRedirectPath } from '@/lib/auth/redirect';
+import {
+  clearRememberPreference,
+  markRememberPreference,
+  shouldClearEphemeralSession,
+} from '@/lib/auth/remember';
 
 export type AuthProfile = {
   id: string;
@@ -18,17 +25,41 @@ export type AuthProfile = {
   avatarUrl: string | null;
 };
 
+export type SignUpProfileInput = {
+  fullName: string;
+  phone?: string;
+  addressLine?: string;
+  city?: string;
+  postcode?: string;
+};
+
 type AuthContextValue = {
   ready: boolean;
   session: Session | null;
   user: User | null;
   profile: AuthProfile | null;
   isAuthenticated: boolean;
-  signInWithPassword: (email: string, password: string) => Promise<{ error: string | null }>;
+  signInWithPassword: (
+    email: string,
+    password: string,
+    options?: { rememberMe?: boolean },
+  ) => Promise<{ error: string | null }>;
   signUpWithPassword: (
     email: string,
     password: string,
+    profile: SignUpProfileInput,
   ) => Promise<{ error: string | null; needsEmailConfirmation: boolean }>;
+  signInWithOAuth: (
+    provider: 'google' | 'github',
+    nextPath?: string | null,
+  ) => Promise<{ error: string | null }>;
+  requestPasswordReset: (email: string) => Promise<{ error: string | null }>;
+  updatePassword: (password: string) => Promise<{ error: string | null }>;
+  resendVerificationEmail: (email: string) => Promise<{ error: string | null }>;
+  /** Confirm signup with the email OTP (`{{ .Token }}`, typically 8 digits). */
+  verifySignupOtp: (email: string, token: string) => Promise<{ error: string | null }>;
+  /** Start recovery session with the email reset OTP. */
+  verifyRecoveryOtp: (email: string, token: string) => Promise<{ error: string | null }>;
   signOut: () => Promise<void>;
   refreshProfile: () => Promise<void>;
 };
@@ -44,7 +75,10 @@ export type AuthReturnContext = {
 
 export function persistAuthReturn(ctx: AuthReturnContext) {
   if (typeof window === 'undefined') return;
-  window.sessionStorage.setItem(AUTH_RETURN_KEY, JSON.stringify(ctx));
+  window.sessionStorage.setItem(
+    AUTH_RETURN_KEY,
+    JSON.stringify({ ...ctx, path: safeRedirectPath(ctx.path) }),
+  );
 }
 
 export function readAuthReturn(): AuthReturnContext | null {
@@ -52,7 +86,8 @@ export function readAuthReturn(): AuthReturnContext | null {
   const raw = window.sessionStorage.getItem(AUTH_RETURN_KEY);
   if (!raw) return null;
   try {
-    return JSON.parse(raw) as AuthReturnContext;
+    const parsed = JSON.parse(raw) as AuthReturnContext;
+    return { ...parsed, path: safeRedirectPath(parsed.path) };
   } catch {
     return null;
   }
@@ -67,6 +102,10 @@ export function useAuth() {
   const value = useContext(AuthContext);
   if (!value) throw new Error('useAuth must be used within AuthProvider');
   return value;
+}
+
+function mapAuthError(error: { message?: string } | null | undefined, fallback: string) {
+  return error?.message?.trim() || fallback;
 }
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
@@ -99,6 +138,49 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
+  const maybeEnrichProfileFromOAuth = useCallback(
+    async (user: User) => {
+      try {
+        const supabase = createClient();
+        const { data: existing } = await supabase
+          .from('profiles')
+          .select('id, display_name, avatar_url, username')
+          .eq('id', user.id)
+          .maybeSingle();
+
+        if (!existing) return;
+
+        const providerName = resolveOAuthDisplayName(user);
+        const providerAvatar = resolveOAuthAvatarUrl(user);
+        const emailLocal = user.email?.split('@')[0]?.toLowerCase() ?? '';
+
+        const updates: { display_name?: string; avatar_url?: string } = {};
+
+        // Fill empty avatar from Google/GitHub. Never overwrite a custom URL.
+        if (!existing.avatar_url && providerAvatar) {
+          updates.avatar_url = providerAvatar;
+        }
+
+        // Fill empty / email-local display names from provider — do not clobber real custom names.
+        const currentName = (existing.display_name ?? '').trim();
+        const looksAuto =
+          !currentName ||
+          currentName.toLowerCase() === emailLocal ||
+          currentName === existing.username;
+        if (looksAuto && providerName) {
+          updates.display_name = providerName;
+        }
+
+        if (Object.keys(updates).length === 0) return;
+        await supabase.from('profiles').update(updates).eq('id', user.id);
+        await loadProfile(user.id);
+      } catch {
+        /* non-blocking */
+      }
+    },
+    [loadProfile],
+  );
+
   useEffect(() => {
     let mounted = true;
 
@@ -112,21 +194,36 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     const supabase = createClient();
 
-    void supabase.auth.getSession().then(({ data }) => {
+    void (async () => {
+      const { data } = await supabase.auth.getSession();
       if (!mounted) return;
+
+      if (data.session && shouldClearEphemeralSession()) {
+        await supabase.auth.signOut();
+        clearRememberPreference();
+        setSession(null);
+        setProfile(null);
+        setReady(true);
+        return;
+      }
+
       setSession(data.session);
       if (data.session?.user) {
         void loadProfile(data.session.user.id);
+        void maybeEnrichProfileFromOAuth(data.session.user);
       }
       setReady(true);
-    });
+    })();
 
     const {
       data: { subscription },
-    } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+    } = supabase.auth.onAuthStateChange((event, nextSession) => {
       setSession(nextSession);
       if (nextSession?.user) {
         void loadProfile(nextSession.user.id);
+        if (event === 'SIGNED_IN' || event === 'INITIAL_SESSION' || event === 'TOKEN_REFRESHED') {
+          void maybeEnrichProfileFromOAuth(nextSession.user);
+        }
       } else {
         setProfile(null);
       }
@@ -137,7 +234,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       mounted = false;
       subscription.unsubscribe();
     };
-  }, [loadProfile]);
+  }, [loadProfile, maybeEnrichProfileFromOAuth]);
 
   const value = useMemo<AuthContextValue>(
     () => ({
@@ -146,21 +243,44 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       user: session?.user ?? null,
       profile,
       isAuthenticated: Boolean(session?.user),
-      signInWithPassword: async (email, password) => {
+      signInWithPassword: async (email, password, options) => {
         try {
+          const rememberMe = options?.rememberMe !== false;
+          markRememberPreference(rememberMe);
           const supabase = createClient();
-          const { error } = await supabase.auth.signInWithPassword({ email, password });
-          return { error: error?.message ?? null };
+          const { error } = await supabase.auth.signInWithPassword({
+            email: email.trim(),
+            password,
+          });
+          return { error: error ? mapAuthError(error, 'Sign in failed') : null };
         } catch (err) {
           return { error: err instanceof Error ? err.message : 'Sign in unavailable' };
         }
       },
-      signUpWithPassword: async (email, password) => {
+      signUpWithPassword: async (email, password, profileInput) => {
         try {
           const supabase = createClient();
-          const { data, error } = await supabase.auth.signUp({ email, password });
+          const fullName = profileInput.fullName.trim();
+          const { data, error } = await supabase.auth.signUp({
+            email: email.trim(),
+            password,
+            options: {
+              data: {
+                full_name: fullName,
+                display_name: fullName,
+                phone: profileInput.phone?.trim() || null,
+                address_line: profileInput.addressLine?.trim() || null,
+                city: profileInput.city?.trim() || null,
+                postcode: profileInput.postcode?.trim() || null,
+              },
+              emailRedirectTo:
+                typeof window !== 'undefined'
+                  ? `${window.location.origin}/auth/callback?next=${encodeURIComponent('/verify-email')}`
+                  : undefined,
+            },
+          });
           return {
-            error: error?.message ?? null,
+            error: error ? mapAuthError(error, 'Sign up failed') : null,
             needsEmailConfirmation: Boolean(data.user) && !data.session,
           };
         } catch (err) {
@@ -170,6 +290,86 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           };
         }
       },
+      signInWithOAuth: async (provider, nextPath) => {
+        try {
+          markRememberPreference(true);
+          const supabase = createClient();
+          const next = safeRedirectPath(nextPath, '/');
+          const redirectTo = `${window.location.origin}/auth/callback?next=${encodeURIComponent(next)}`;
+          const { error } = await supabase.auth.signInWithOAuth({
+            provider: provider as Provider,
+            options: { redirectTo },
+          });
+          return { error: error ? mapAuthError(error, 'OAuth failed') : null };
+        } catch (err) {
+          return { error: err instanceof Error ? err.message : 'OAuth unavailable' };
+        }
+      },
+      requestPasswordReset: async (email) => {
+        try {
+          const supabase = createClient();
+          const redirectTo = `${window.location.origin}/auth/callback?next=${encodeURIComponent('/reset-password')}`;
+          const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
+            redirectTo,
+          });
+          // Always report success to the UI for account enumeration safety —
+          // callers should show a neutral message regardless.
+          if (error) return { error: mapAuthError(error, 'Reset request failed') };
+          return { error: null };
+        } catch (err) {
+          return { error: err instanceof Error ? err.message : 'Reset unavailable' };
+        }
+      },
+      updatePassword: async (password) => {
+        try {
+          const supabase = createClient();
+          const { error } = await supabase.auth.updateUser({ password });
+          return { error: error ? mapAuthError(error, 'Password update failed') : null };
+        } catch (err) {
+          return { error: err instanceof Error ? err.message : 'Password update unavailable' };
+        }
+      },
+      resendVerificationEmail: async (email) => {
+        try {
+          const supabase = createClient();
+          const { error } = await supabase.auth.resend({
+            type: 'signup',
+            email: email.trim(),
+            options: {
+              emailRedirectTo: `${window.location.origin}/auth/callback?next=${encodeURIComponent('/verify-email')}`,
+            },
+          });
+          return { error: error ? mapAuthError(error, 'Resend failed') : null };
+        } catch (err) {
+          return { error: err instanceof Error ? err.message : 'Resend unavailable' };
+        }
+      },
+      verifySignupOtp: async (email, token) => {
+        try {
+          const supabase = createClient();
+          const { error } = await supabase.auth.verifyOtp({
+            email: email.trim(),
+            token: token.trim(),
+            type: 'signup',
+          });
+          return { error: error ? mapAuthError(error, 'Invalid or expired code') : null };
+        } catch (err) {
+          return { error: err instanceof Error ? err.message : 'Verification unavailable' };
+        }
+      },
+      verifyRecoveryOtp: async (email, token) => {
+        try {
+          const supabase = createClient();
+          const { error } = await supabase.auth.verifyOtp({
+            email: email.trim(),
+            token: token.trim(),
+            type: 'recovery',
+          });
+          return { error: error ? mapAuthError(error, 'Invalid or expired code') : null };
+        } catch (err) {
+          return { error: err instanceof Error ? err.message : 'Verification unavailable' };
+        }
+      },
       signOut: async () => {
         try {
           const supabase = createClient();
@@ -177,6 +377,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         } catch {
           /* ignore when auth client unavailable */
         }
+        clearRememberPreference();
         setProfile(null);
       },
       refreshProfile: async () => {

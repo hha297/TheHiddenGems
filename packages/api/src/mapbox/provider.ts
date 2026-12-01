@@ -76,10 +76,14 @@ export const DEFAULT_MAPBOX_STYLES: Record<MapStyleId, MapStyleDefinition> = {
   },
 };
 
-/** World-level default camera for first visit */
+/**
+ * World-level default camera for first visit.
+ * Zoom ~2.1 frames a usable world overview without an oversized globe.
+ * DiscoveryMap forces mercator projection on web for predictable first paint.
+ */
 export const WORLD_CAMERA = {
   center: { latitude: 20, longitude: 10 } satisfies Coordinates,
-  zoom: 1.6,
+  zoom: 2.1,
 } as const;
 
 export function createMapProviderConfig(accessToken: string): MapProviderConfig {

@@ -1,0 +1,795 @@
+import type { Coordinates } from '@hiddengems/types';
+import { createClient as createBrowserClient } from '@/lib/supabase/client';
+import { parseLocation } from '@/lib/places';
+import type { PlacePerson } from '@/lib/places';
+
+export type PlaceMediaItem = {
+  id: string;
+  url: string;
+  width: number | null;
+  height: number | null;
+  altText: string | null;
+  createdBy: string | null;
+};
+
+export type PlaceContribution = {
+  id: string;
+  title: string | null;
+  body: string | null;
+  createdAt: string;
+  author: PlacePerson | null;
+  media: PlaceMediaItem[];
+  likeCount: number;
+  likedByMe: boolean;
+  commentCount: number;
+};
+
+export type PlaceComment = {
+  id: string;
+  postId: string;
+  body: string;
+  createdAt: string;
+  parentId: string | null;
+  author: PlacePerson | null;
+};
+
+export type RelatedPlaceCard = {
+  id: string;
+  slug: string;
+  name: string;
+  locality: string | null;
+  countryCode: string | null;
+  primaryCategorySlug: string | null;
+  coverMediaUrl: string | null;
+};
+
+export type PlaceDetailData = {
+  id: string;
+  slug: string;
+  name: string;
+  description: string | null;
+  addressLine: string | null;
+  locality: string | null;
+  region: string | null;
+  countryCode: string | null;
+  status: string;
+  coordinates: Coordinates | null;
+  primaryCategorySlug: string | null;
+  createdAt: string | null;
+  updatedAt: string | null;
+  createdBy: PlacePerson | null;
+  updatedBy: PlacePerson | null;
+  media: PlaceMediaItem[];
+  contributions: PlaceContribution[];
+  likeCount: number;
+  likedByMe: boolean;
+  savedByMe: boolean;
+  isOwner: boolean;
+  related: RelatedPlaceCard[];
+};
+
+type ProfileRow = {
+  id: string;
+  display_name: string | null;
+  username: string | null;
+  avatar_url: string | null;
+};
+
+function toPerson(row: ProfileRow | undefined | null): PlacePerson | null {
+  if (!row?.id) return null;
+  const displayName = row.display_name?.trim() || row.username?.trim() || null;
+  if (!displayName) return null;
+  return {
+    id: row.id,
+    displayName,
+    avatarUrl: row.avatar_url?.trim() || null,
+  };
+}
+
+type SupabaseLike = Awaited<ReturnType<typeof createBrowserClient>>;
+
+async function loadProfiles(
+  supabase: SupabaseLike,
+  ids: Array<string | null | undefined>,
+): Promise<Map<string, PlacePerson>> {
+  const unique = [...new Set(ids.filter((id): id is string => Boolean(id)))];
+  const map = new Map<string, PlacePerson>();
+  if (unique.length === 0) return map;
+  const { data } = await supabase
+    .from('profiles')
+    .select('id, display_name, username, avatar_url')
+    .in('id', unique);
+  for (const row of (data ?? []) as ProfileRow[]) {
+    const person = toPerson(row);
+    if (person) map.set(person.id, person);
+  }
+  return map;
+}
+
+/** Full place payload for `/places/[slug]`. Works with server or browser client. */
+export async function fetchPlaceDetailBySlug(
+  supabase: SupabaseLike,
+  slug: string,
+  viewerId: string | null,
+): Promise<PlaceDetailData | null> {
+  const { data: place, error } = await supabase
+    .from('places')
+    .select(
+      'id, slug, name, description, location, address_line, locality, region, country_code, status, created_by, updated_by, created_at, updated_at',
+    )
+    .eq('slug', slug)
+    .maybeSingle();
+
+  if (error || !place) {
+    // Retry without updated_by if migration not applied yet.
+    if (error?.message?.includes('updated_by')) {
+      const { data: fallback } = await supabase
+        .from('places')
+        .select(
+          'id, slug, name, description, location, address_line, locality, region, country_code, status, created_by, created_at, updated_at',
+        )
+        .eq('slug', slug)
+        .maybeSingle();
+      if (!fallback) return null;
+      return fetchPlaceDetailFromRow(supabase, { ...fallback, updated_by: null }, viewerId);
+    }
+    return null;
+  }
+
+  return fetchPlaceDetailFromRow(supabase, place, viewerId);
+}
+
+async function fetchPlaceDetailFromRow(
+  supabase: SupabaseLike,
+  place: Record<string, unknown>,
+  viewerId: string | null,
+): Promise<PlaceDetailData | null> {
+  const placeId = place.id as string;
+  const createdById = place.created_by as string | null;
+  const updatedById = (place.updated_by as string | null) ?? null;
+
+  const [{ data: categoryRows }, { data: mediaRows }, { data: postRows }] = await Promise.all([
+    supabase
+      .from('place_categories')
+      .select('category_id, categories(slug)')
+      .eq('place_id', placeId)
+      .limit(1),
+    supabase
+      .from('media')
+      .select('id, url, width, height, alt_text, created_by, sort_order')
+      .eq('owner_type', 'place')
+      .eq('owner_id', placeId)
+      .eq('kind', 'image')
+      .order('sort_order', { ascending: true }),
+    supabase
+      .from('posts')
+      .select('id, title, body, created_at, author_id')
+      .eq('place_id', placeId)
+      .eq('status', 'published')
+      .order('created_at', { ascending: false }),
+  ]);
+
+  const postIds = (postRows ?? []).map((p) => p.id as string);
+  const authorIds = (postRows ?? []).map((p) => p.author_id as string);
+
+  let postMediaByPost = new Map<string, PlaceMediaItem[]>();
+  let likeCountByPost = new Map<string, number>();
+  let likedPosts = new Set<string>();
+  let commentCountByPost = new Map<string, number>();
+  let placeLikeCount = 0;
+  let likedByMe = false;
+  let savedByMe = false;
+
+  if (postIds.length > 0) {
+    const { data: postMedia } = await supabase
+      .from('media')
+      .select('id, url, width, height, alt_text, created_by, owner_id, sort_order')
+      .eq('owner_type', 'post')
+      .in('owner_id', postIds)
+      .eq('kind', 'image')
+      .order('sort_order', { ascending: true });
+
+    postMediaByPost = new Map();
+    for (const row of postMedia ?? []) {
+      const ownerId = row.owner_id as string;
+      const list = postMediaByPost.get(ownerId) ?? [];
+      list.push({
+        id: row.id as string,
+        url: row.url as string,
+        width: (row.width as number | null) ?? null,
+        height: (row.height as number | null) ?? null,
+        altText: (row.alt_text as string | null) ?? null,
+        createdBy: (row.created_by as string | null) ?? null,
+      });
+      postMediaByPost.set(ownerId, list);
+    }
+  }
+
+  // Likes / saves / comments may be missing before migration — fail soft.
+  const placeLikes = await supabase
+    .from('likes')
+    .select('*', { count: 'exact', head: true })
+    .eq('target_type', 'place')
+    .eq('target_id', placeId);
+
+  if (!placeLikes.error) {
+    placeLikeCount = placeLikes.count ?? 0;
+
+    if (viewerId) {
+      const { data: myPlaceLike } = await supabase
+        .from('likes')
+        .select('user_id')
+        .eq('target_type', 'place')
+        .eq('target_id', placeId)
+        .eq('user_id', viewerId)
+        .maybeSingle();
+      likedByMe = Boolean(myPlaceLike);
+
+      const { data: saved } = await supabase
+        .from('saved_places')
+        .select('place_id')
+        .eq('place_id', placeId)
+        .eq('user_id', viewerId)
+        .maybeSingle();
+      savedByMe = Boolean(saved);
+    }
+
+    if (postIds.length > 0) {
+      const { data: postLikes } = await supabase
+        .from('likes')
+        .select('target_id, user_id')
+        .eq('target_type', 'post')
+        .in('target_id', postIds);
+
+      for (const row of postLikes ?? []) {
+        const id = row.target_id as string;
+        likeCountByPost.set(id, (likeCountByPost.get(id) ?? 0) + 1);
+        if (viewerId && row.user_id === viewerId) likedPosts.add(id);
+      }
+
+      const { data: comments } = await supabase
+        .from('comments')
+        .select('post_id')
+        .in('post_id', postIds);
+      for (const row of comments ?? []) {
+        const id = row.post_id as string;
+        commentCountByPost.set(id, (commentCountByPost.get(id) ?? 0) + 1);
+      }
+    }
+  }
+
+  const people = await loadProfiles(supabase, [
+    createdById,
+    updatedById,
+    ...authorIds,
+    ...((mediaRows ?? []).map((m) => m.created_by as string | null) ?? []),
+  ]);
+
+  const categorySlug =
+    (
+      categoryRows?.[0] as
+        | { categories?: { slug?: string } | { slug?: string }[] | null }
+        | undefined
+    )?.categories;
+  const primaryCategorySlug = Array.isArray(categorySlug)
+    ? categorySlug[0]?.slug ?? null
+    : categorySlug?.slug ?? null;
+
+  const media: PlaceMediaItem[] = (mediaRows ?? []).map((row) => ({
+    id: row.id as string,
+    url: row.url as string,
+    width: (row.width as number | null) ?? null,
+    height: (row.height as number | null) ?? null,
+    altText: (row.alt_text as string | null) ?? null,
+    createdBy: (row.created_by as string | null) ?? null,
+  }));
+
+  const contributions: PlaceContribution[] = (postRows ?? []).map((row) => {
+    const id = row.id as string;
+    const authorId = row.author_id as string;
+    return {
+      id,
+      title: (row.title as string | null) ?? null,
+      body: (row.body as string | null) ?? null,
+      createdAt: row.created_at as string,
+      author: people.get(authorId) ?? null,
+      media: postMediaByPost.get(id) ?? [],
+      likeCount: likeCountByPost.get(id) ?? 0,
+      likedByMe: likedPosts.has(id),
+      commentCount: commentCountByPost.get(id) ?? 0,
+    };
+  });
+
+  const coordinates = parseLocation(place.location);
+  const related = await fetchRelatedPlaces(supabase, {
+    placeId,
+    coordinates,
+    categorySlug: primaryCategorySlug,
+  });
+
+  return {
+    id: placeId,
+    slug: place.slug as string,
+    name: place.name as string,
+    description: (place.description as string | null) ?? null,
+    addressLine: (place.address_line as string | null) ?? null,
+    locality: (place.locality as string | null) ?? null,
+    region: (place.region as string | null) ?? null,
+    countryCode: (place.country_code as string | null) ?? null,
+    status: place.status as string,
+    coordinates,
+    primaryCategorySlug,
+    createdAt: (place.created_at as string | null) ?? null,
+    updatedAt: (place.updated_at as string | null) ?? null,
+    createdBy: createdById ? people.get(createdById) ?? null : null,
+    updatedBy: updatedById ? people.get(updatedById) ?? null : null,
+    media,
+    contributions,
+    likeCount: placeLikeCount,
+    likedByMe,
+    savedByMe,
+    isOwner: Boolean(viewerId && createdById === viewerId),
+    related,
+  };
+}
+
+async function fetchRelatedPlaces(
+  supabase: SupabaseLike,
+  opts: {
+    placeId: string;
+    coordinates: Coordinates | null;
+    categorySlug: string | null;
+  },
+): Promise<RelatedPlaceCard[]> {
+  // Nearby via viewport around the place when coordinates exist.
+  if (opts.coordinates) {
+    const pad = 0.08;
+    const { data } = await supabase.rpc('places_in_viewport', {
+      min_lng: opts.coordinates.longitude - pad,
+      min_lat: opts.coordinates.latitude - pad,
+      max_lng: opts.coordinates.longitude + pad,
+      max_lat: opts.coordinates.latitude + pad,
+      result_limit: 12,
+    });
+    const rows = (data ?? []) as Array<{
+      id: string;
+      slug: string;
+      name: string;
+      locality: string | null;
+      country_code: string | null;
+    }>;
+    const others = rows.filter((r) => r.id !== opts.placeId).slice(0, 6);
+    if (others.length === 0) return [];
+
+    const ids = others.map((r) => r.id);
+    const [{ data: cats }, { data: covers }] = await Promise.all([
+      supabase
+        .from('place_categories')
+        .select('place_id, categories(slug)')
+        .in('place_id', ids),
+      supabase
+        .from('media')
+        .select('owner_id, url, sort_order')
+        .eq('owner_type', 'place')
+        .eq('kind', 'image')
+        .in('owner_id', ids)
+        .order('sort_order', { ascending: true }),
+    ]);
+
+    const catByPlace = new Map<string, string>();
+    for (const row of cats ?? []) {
+      const placeId = row.place_id as string;
+      if (catByPlace.has(placeId)) continue;
+      const raw = row.categories as { slug?: string } | { slug?: string }[] | null;
+      const slug = Array.isArray(raw) ? raw[0]?.slug : raw?.slug;
+      if (slug) catByPlace.set(placeId, slug);
+    }
+
+    const coverByPlace = new Map<string, string>();
+    for (const row of covers ?? []) {
+      const ownerId = row.owner_id as string;
+      if (!coverByPlace.has(ownerId)) coverByPlace.set(ownerId, row.url as string);
+    }
+
+    // Prefer same category when available.
+    const sorted = [...others].sort((a, b) => {
+      const aMatch = opts.categorySlug && catByPlace.get(a.id) === opts.categorySlug ? 0 : 1;
+      const bMatch = opts.categorySlug && catByPlace.get(b.id) === opts.categorySlug ? 0 : 1;
+      return aMatch - bMatch;
+    });
+
+    return sorted.slice(0, 4).map((row) => ({
+      id: row.id,
+      slug: row.slug,
+      name: row.name,
+      locality: row.locality,
+      countryCode: row.country_code,
+      primaryCategorySlug: catByPlace.get(row.id) ?? null,
+      coverMediaUrl: coverByPlace.get(row.id) ?? null,
+    }));
+  }
+
+  return [];
+}
+
+export async function togglePlaceLike(placeId: string, liked: boolean): Promise<boolean> {
+  const supabase = createBrowserClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) throw new Error('unauthenticated');
+
+  if (liked) {
+    const { error } = await supabase
+      .from('likes')
+      .delete()
+      .eq('user_id', user.id)
+      .eq('target_type', 'place')
+      .eq('target_id', placeId);
+    if (error) throw error;
+    return false;
+  }
+
+  const { error } = await supabase.from('likes').upsert(
+    { user_id: user.id, target_type: 'place', target_id: placeId },
+    { onConflict: 'user_id,target_type,target_id' },
+  );
+  if (error) throw error;
+  return true;
+}
+
+export async function togglePostLike(postId: string, liked: boolean): Promise<boolean> {
+  const supabase = createBrowserClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) throw new Error('unauthenticated');
+
+  if (liked) {
+    const { error } = await supabase
+      .from('likes')
+      .delete()
+      .eq('user_id', user.id)
+      .eq('target_type', 'post')
+      .eq('target_id', postId);
+    if (error) throw error;
+    return false;
+  }
+
+  const { error } = await supabase.from('likes').upsert(
+    { user_id: user.id, target_type: 'post', target_id: postId },
+    { onConflict: 'user_id,target_type,target_id' },
+  );
+  if (error) throw error;
+  return true;
+}
+
+export async function toggleSavedPlace(placeId: string, saved: boolean): Promise<boolean> {
+  const supabase = createBrowserClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) throw new Error('unauthenticated');
+
+  if (saved) {
+    await supabase.from('saved_places').delete().eq('user_id', user.id).eq('place_id', placeId);
+    // Also remove from all owned collections.
+    const { data: cols } = await supabase
+      .from('collections')
+      .select('id')
+      .eq('owner_id', user.id);
+    const ids = (cols ?? []).map((c) => c.id as string);
+    if (ids.length > 0) {
+      await supabase.from('collection_places').delete().in('collection_id', ids).eq('place_id', placeId);
+    }
+    return false;
+  }
+
+  const { error } = await supabase
+    .from('saved_places')
+    .upsert({ user_id: user.id, place_id: placeId }, { onConflict: 'user_id,place_id' });
+  if (error) throw error;
+
+  // Ensure default collection exists and contains the place.
+  let { data: defaultCol } = await supabase
+    .from('collections')
+    .select('id')
+    .eq('owner_id', user.id)
+    .eq('is_default', true)
+    .maybeSingle();
+
+  if (!defaultCol) {
+    const { data: created } = await supabase
+      .from('collections')
+      .insert({
+        owner_id: user.id,
+        name: 'Saved Places',
+        is_default: true,
+      })
+      .select('id')
+      .single();
+    defaultCol = created;
+  }
+
+  if (defaultCol?.id) {
+    await supabase.from('collection_places').upsert(
+      { collection_id: defaultCol.id, place_id: placeId },
+      { onConflict: 'collection_id,place_id' },
+    );
+  }
+
+  return true;
+}
+
+export type UserCollection = {
+  id: string;
+  name: string;
+  isDefault: boolean;
+  containsPlace: boolean;
+};
+
+export async function listUserCollections(placeId: string): Promise<UserCollection[]> {
+  const supabase = createBrowserClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) return [];
+
+  const { data: cols } = await supabase
+    .from('collections')
+    .select('id, name, is_default')
+    .eq('owner_id', user.id)
+    .order('created_at', { ascending: true });
+
+  const ids = (cols ?? []).map((c) => c.id as string);
+  const containing = new Set<string>();
+  if (ids.length > 0) {
+    const { data: links } = await supabase
+      .from('collection_places')
+      .select('collection_id')
+      .eq('place_id', placeId)
+      .in('collection_id', ids);
+    for (const row of links ?? []) containing.add(row.collection_id as string);
+  }
+
+  return (cols ?? []).map((c) => ({
+    id: c.id as string,
+    name: c.name as string,
+    isDefault: Boolean(c.is_default),
+    containsPlace: containing.has(c.id as string),
+  }));
+}
+
+export async function createCollection(name: string): Promise<UserCollection> {
+  const supabase = createBrowserClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) throw new Error('unauthenticated');
+
+  const trimmed = name.trim();
+  if (!trimmed) throw new Error('empty_name');
+
+  const { data, error } = await supabase
+    .from('collections')
+    .insert({ owner_id: user.id, name: trimmed, is_default: false })
+    .select('id, name, is_default')
+    .single();
+  if (error || !data) throw error ?? new Error('create_failed');
+
+  return {
+    id: data.id as string,
+    name: data.name as string,
+    isDefault: Boolean(data.is_default),
+    containsPlace: false,
+  };
+}
+
+export async function setPlaceInCollection(
+  collectionId: string,
+  placeId: string,
+  include: boolean,
+): Promise<void> {
+  const supabase = createBrowserClient();
+  if (include) {
+    const { error } = await supabase
+      .from('collection_places')
+      .upsert(
+        { collection_id: collectionId, place_id: placeId },
+        { onConflict: 'collection_id,place_id' },
+      );
+    if (error) throw error;
+    // Keep saved_places in sync when adding to any collection.
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+    if (user) {
+      await supabase
+        .from('saved_places')
+        .upsert({ user_id: user.id, place_id: placeId }, { onConflict: 'user_id,place_id' });
+    }
+  } else {
+    const { error } = await supabase
+      .from('collection_places')
+      .delete()
+      .eq('collection_id', collectionId)
+      .eq('place_id', placeId);
+    if (error) throw error;
+  }
+}
+
+export async function submitContribution(input: {
+  placeId: string;
+  body: string;
+  files: File[];
+}): Promise<PlaceContribution> {
+  const supabase = createBrowserClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) throw new Error('unauthenticated');
+
+  const body = input.body.trim();
+  if (!body && input.files.length === 0) throw new Error('empty');
+
+  const { data: post, error } = await supabase
+    .from('posts')
+    .insert({
+      place_id: input.placeId,
+      author_id: user.id,
+      body: body || null,
+      visibility: 'public',
+      status: 'published',
+      moderation_status: 'pending',
+    })
+    .select('id, title, body, created_at, author_id')
+    .single();
+  if (error || !post) throw error ?? new Error('post_failed');
+
+  const media: PlaceMediaItem[] = [];
+  if (input.files.length > 0) {
+    const { uploadImageFiles } = await import('@/lib/cloudinary-upload');
+    const uploaded = await uploadImageFiles(input.files, `hiddengems/${user.id}/posts`);
+    for (const [index, image] of uploaded.entries()) {
+      const { data: row } = await supabase
+        .from('media')
+        .insert({
+          owner_type: 'post',
+          owner_id: post.id,
+          kind: 'image',
+          cloudinary_public_id: image.publicId,
+          url: image.secureUrl,
+          width: image.width,
+          height: image.height,
+          mime_type: image.format ? `image/${image.format}` : null,
+          bytes: image.bytes,
+          sort_order: index,
+          created_by: user.id,
+        })
+        .select('id, url, width, height, alt_text, created_by')
+        .single();
+      if (row) {
+        media.push({
+          id: row.id as string,
+          url: row.url as string,
+          width: (row.width as number | null) ?? null,
+          height: (row.height as number | null) ?? null,
+          altText: (row.alt_text as string | null) ?? null,
+          createdBy: (row.created_by as string | null) ?? null,
+        });
+      }
+    }
+  }
+
+  const people = await loadProfiles(supabase, [user.id]);
+  return {
+    id: post.id as string,
+    title: (post.title as string | null) ?? null,
+    body: (post.body as string | null) ?? null,
+    createdAt: post.created_at as string,
+    author: people.get(user.id) ?? null,
+    media,
+    likeCount: 0,
+    likedByMe: false,
+    commentCount: 0,
+  };
+}
+
+export async function fetchPostComments(postId: string): Promise<PlaceComment[]> {
+  const supabase = createBrowserClient();
+  const { data, error } = await supabase
+    .from('comments')
+    .select('id, post_id, body, created_at, parent_id, author_id')
+    .eq('post_id', postId)
+    .order('created_at', { ascending: true });
+  if (error || !data) return [];
+
+  const people = await loadProfiles(
+    supabase,
+    data.map((row) => row.author_id as string),
+  );
+
+  return data.map((row) => ({
+    id: row.id as string,
+    postId: row.post_id as string,
+    body: row.body as string,
+    createdAt: row.created_at as string,
+    parentId: (row.parent_id as string | null) ?? null,
+    author: people.get(row.author_id as string) ?? null,
+  }));
+}
+
+export async function submitComment(input: {
+  postId: string;
+  body: string;
+  parentId?: string | null;
+}): Promise<PlaceComment> {
+  const supabase = createBrowserClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) throw new Error('unauthenticated');
+
+  const body = input.body.trim();
+  if (!body) throw new Error('empty');
+
+  const { data, error } = await supabase
+    .from('comments')
+    .insert({
+      post_id: input.postId,
+      author_id: user.id,
+      body,
+      parent_id: input.parentId ?? null,
+    })
+    .select('id, post_id, body, created_at, parent_id, author_id')
+    .single();
+  if (error || !data) throw error ?? new Error('comment_failed');
+
+  const people = await loadProfiles(supabase, [user.id]);
+  return {
+    id: data.id as string,
+    postId: data.post_id as string,
+    body: data.body as string,
+    createdAt: data.created_at as string,
+    parentId: (data.parent_id as string | null) ?? null,
+    author: people.get(user.id) ?? null,
+  };
+}
+
+export async function submitReport(input: {
+  targetType: 'place' | 'post' | 'comment' | 'media' | 'user';
+  targetId: string;
+  reason: string;
+  details?: string;
+}): Promise<void> {
+  const supabase = createBrowserClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) throw new Error('unauthenticated');
+
+  const { error } = await supabase.from('reports').insert({
+    reporter_id: user.id,
+    target_type: input.targetType,
+    target_id: input.targetId,
+    reason: input.reason,
+    details: input.details?.trim() || null,
+  });
+  if (error) throw error;
+}
+
+export function buildExternalMapsUrl(coordinates: Coordinates): string {
+  const { latitude, longitude } = coordinates;
+  return `https://www.google.com/maps/dir/?api=1&destination=${latitude},${longitude}`;
+}
+
+export function buildMapboxStaticUrl(
+  coordinates: Coordinates,
+  accessToken: string,
+  width = 800,
+  height = 360,
+): string {
+  const { longitude, latitude } = coordinates;
+  const pin = `pin-s+174C3C(${longitude},${latitude})`;
+  return `https://api.mapbox.com/styles/v1/mapbox/outdoors-v12/static/${pin}/${longitude},${latitude},14,0/${width}x${height}@2x?access_token=${accessToken}`;
+}

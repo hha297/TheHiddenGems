@@ -1,7 +1,27 @@
-@import "@hiddengems/design-tokens/css";
-@import "tailwindcss";
+@import '@hiddengems/design-tokens/css';
+@import 'tailwindcss';
+
+/* Faces from apps/web/lib/fonts.ts — Darker Grotesque + logo */
+@theme inline {
+  --font-sans: var(--font-sans-face), ui-sans-serif, system-ui, sans-serif;
+  --font-serif: var(--font-sans-face), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-sans-face), ui-sans-serif, system-ui, sans-serif;
+  --font-logo: var(--font-logo-face), var(--font-sans-face), ui-sans-serif, system-ui, sans-serif;
+}
 
 @theme {
+  /* Type scale tuned for Darker Grotesque (optically small) */
+  --text-xs: 16px;
+  --text-sm: 18px;
+  --text-base: 20px;
+  --text-lg: 22px;
+  --text-xl: 24px;
+  --text-2xl: 28px;
+  --text-3xl: 32px;
+  --text-4xl: 36px;
+  --text-5xl: 40px;
+  --text-6xl: 44px;
+
   --color-primary: #174c3c;
   --color-primary-hover: #123d30;
   --color-primary-soft: #e2ece6;
@@ -22,9 +42,6 @@
   --color-warning: #a86616;
   --color-info: #286b8a;
   --color-on-primary: #ffffff;
-
-  --font-sans: Manrope, Inter, -apple-system, system-ui, sans-serif;
-  --font-serif: "DM Serif Display", Georgia, "Times New Roman", serif;
 
   --radius-xs: 4px;
   --radius-sm: 8px;
@@ -72,8 +89,16 @@ html[data-theme='dark'] {
     background: var(--color-canvas);
     color: var(--color-ink);
     font-family: var(--font-sans);
+    font-size: var(--text-base);
+    line-height: 1.45;
     -webkit-font-smoothing: antialiased;
     text-rendering: optimizeLegibility;
+  }
+
+  /* Lucide defaults to inline — block removes baseline gap in flex rows */
+  svg.lucide {
+    display: block;
+    flex-shrink: 0;
   }
 
   :focus-visible {
@@ -105,5 +130,28 @@ html[data-theme='dark'] {
   input:disabled,
   select:disabled {
     cursor: not-allowed;
+  }
+}
+
+@keyframes place-like {
+  0% {
+    transform: scale(1);
+  }
+  40% {
+    transform: scale(1.22);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes place-fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
   }
 }

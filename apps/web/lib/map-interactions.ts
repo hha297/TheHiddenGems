@@ -1,5 +1,9 @@
 import type { GeoJSONSource, Map as MapboxMap, MapboxGeoJSONFeature, PointLike } from 'mapbox-gl';
+import { colors } from '@hiddengems/design-tokens';
 import type { Coordinates } from '@hiddengems/types';
+
+/** User-location overlay — forest green primary from DESIGN.MD. */
+const USER_LOCATION_COLOR = colors.primary;
 
 type PolygonGeometry = {
   type: 'Polygon';
@@ -47,6 +51,7 @@ export const INTERACTION_SOURCE = 'hg-streets-interaction';
 export const HIT_LAYER_PREFIX = 'hg-hit-';
 
 export const LOCATION_OPT_IN_KEY = 'hiddengems.locationOptIn';
+export const LAST_USER_LOCATION_KEY = 'hiddengems.lastUserLocation';
 
 /** Styles whose basemap does not reliably expose footprints to queryRenderedFeatures. */
 export function styleNeedsHitOverlay(styleId: string): boolean {
@@ -95,12 +100,22 @@ type LayerWithSlot = {
   minzoom?: number;
 };
 
+/** True when Mapbox will accept addSource / addLayer. */
+export function isMapStyleReady(map: MapboxMap): boolean {
+  try {
+    return map.isStyleLoaded();
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Invisible Mapbox Streets v8 layers used only for pointer hit-testing.
  * Needed for Mapbox Standard (3D basemap is not queryable) and helps Satellite.
  */
 export function ensureInteractionHitLayers(map: MapboxMap, styleId: string) {
   if (!styleNeedsHitOverlay(styleId)) return;
+  if (!isMapStyleReady(map)) return;
 
   if (!map.getSource(INTERACTION_SOURCE)) {
     map.addSource(INTERACTION_SOURCE, {
@@ -162,13 +177,56 @@ export function ensureInteractionHitLayers(map: MapboxMap, styleId: string) {
 
 export function readLocationOptIn(): boolean {
   if (typeof window === 'undefined') return false;
-  return window.sessionStorage.getItem(LOCATION_OPT_IN_KEY) === '1';
+  return window.localStorage.getItem(LOCATION_OPT_IN_KEY) === '1';
 }
 
 export function writeLocationOptIn(enabled: boolean) {
   if (typeof window === 'undefined') return;
-  if (enabled) window.sessionStorage.setItem(LOCATION_OPT_IN_KEY, '1');
-  else window.sessionStorage.removeItem(LOCATION_OPT_IN_KEY);
+  if (enabled) {
+    window.localStorage.setItem(LOCATION_OPT_IN_KEY, '1');
+    // Clear legacy session key if present.
+    window.sessionStorage.removeItem(LOCATION_OPT_IN_KEY);
+  } else {
+    window.localStorage.removeItem(LOCATION_OPT_IN_KEY);
+    window.sessionStorage.removeItem(LOCATION_OPT_IN_KEY);
+    window.localStorage.removeItem(LAST_USER_LOCATION_KEY);
+  }
+}
+
+/** Last successful locate — used as the first-paint camera on reload. */
+export function readLastUserLocation(): UserLocationState | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(LAST_USER_LOCATION_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<UserLocationState>;
+    const latitude = parsed.coordinates?.latitude;
+    const longitude = parsed.coordinates?.longitude;
+    if (typeof latitude !== 'number' || typeof longitude !== 'number') return null;
+    if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return null;
+    return {
+      coordinates: { latitude, longitude },
+      accuracyMeters:
+        typeof parsed.accuracyMeters === 'number' && Number.isFinite(parsed.accuracyMeters)
+          ? parsed.accuracyMeters
+          : null,
+      updatedAt: typeof parsed.updatedAt === 'number' ? parsed.updatedAt : Date.now(),
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function writeLastUserLocation(location: UserLocationState) {
+  if (typeof window === 'undefined') return;
+  window.localStorage.setItem(
+    LAST_USER_LOCATION_KEY,
+    JSON.stringify({
+      coordinates: location.coordinates,
+      accuracyMeters: location.accuracyMeters,
+      updatedAt: location.updatedAt,
+    }),
+  );
 }
 
 /** Approximate geodesic circle as polygon (meters). */
@@ -227,7 +285,24 @@ export function userLocationToGeoJSON(location: UserLocationState | null): Simpl
   return { type: 'FeatureCollection', features };
 }
 
-export function ensureUserLocationLayers(map: MapboxMap) {
+function styleSlot(styleId: string): string | undefined {
+  return styleNeedsHitOverlay(styleId) ? 'top' : undefined;
+}
+
+function addGeoJsonLayer(
+  map: MapboxMap,
+  definition: Record<string, unknown> & { id: string },
+  slot?: string,
+) {
+  if (map.getLayer(definition.id)) map.removeLayer(definition.id);
+  const withSlot = slot ? { ...definition, slot } : definition;
+  map.addLayer(withSlot as Parameters<MapboxMap['addLayer']>[0]);
+}
+
+/** Brand accuracy ring + location dot. Uses Standard `top` slot when needed. */
+export function ensureUserLocationLayers(map: MapboxMap, styleId: string) {
+  if (!isMapStyleReady(map)) return;
+
   if (!map.getSource(USER_LOCATION_SOURCE)) {
     map.addSource(USER_LOCATION_SOURCE, {
       type: 'geojson',
@@ -235,70 +310,87 @@ export function ensureUserLocationLayers(map: MapboxMap) {
     });
   }
 
-  if (!map.getLayer(USER_LOCATION_ACCURACY_LAYER)) {
-    map.addLayer({
+  const slot = styleSlot(styleId);
+
+  addGeoJsonLayer(
+    map,
+    {
       id: USER_LOCATION_ACCURACY_LAYER,
       type: 'fill',
       source: USER_LOCATION_SOURCE,
       filter: ['==', ['get', 'kind'], 'accuracy'],
       paint: {
-        'fill-color': '#1A73E8',
-        'fill-opacity': 0.14,
+        'fill-color': USER_LOCATION_COLOR,
+        'fill-opacity': 0.16,
       },
-    });
-  }
+    },
+    slot,
+  );
 
-  if (!map.getLayer(USER_LOCATION_ACCURACY_OUTLINE_LAYER)) {
-    map.addLayer({
+  addGeoJsonLayer(
+    map,
+    {
       id: USER_LOCATION_ACCURACY_OUTLINE_LAYER,
       type: 'line',
       source: USER_LOCATION_SOURCE,
       filter: ['==', ['get', 'kind'], 'accuracy'],
       paint: {
-        'line-color': '#1A73E8',
-        'line-width': 1,
-        'line-opacity': 0.35,
+        'line-color': USER_LOCATION_COLOR,
+        'line-width': 1.5,
+        'line-opacity': 0.45,
       },
-    });
-  }
+    },
+    slot,
+  );
 
-  if (!map.getLayer(USER_LOCATION_DOT_HALO_LAYER)) {
-    map.addLayer({
+  addGeoJsonLayer(
+    map,
+    {
       id: USER_LOCATION_DOT_HALO_LAYER,
       type: 'circle',
       source: USER_LOCATION_SOURCE,
       filter: ['==', ['get', 'kind'], 'dot'],
       paint: {
-        'circle-radius': 14,
-        'circle-color': '#1A73E8',
-        'circle-opacity': 0.18,
+        'circle-radius': 16,
+        'circle-color': USER_LOCATION_COLOR,
+        'circle-opacity': 0.22,
       },
-    });
-  }
+    },
+    slot,
+  );
 
-  if (!map.getLayer(USER_LOCATION_DOT_LAYER)) {
-    map.addLayer({
+  addGeoJsonLayer(
+    map,
+    {
       id: USER_LOCATION_DOT_LAYER,
       type: 'circle',
       source: USER_LOCATION_SOURCE,
       filter: ['==', ['get', 'kind'], 'dot'],
       paint: {
-        'circle-radius': 7,
-        'circle-color': '#1A73E8',
+        'circle-radius': 8,
+        'circle-color': USER_LOCATION_COLOR,
         'circle-stroke-width': 3,
         'circle-stroke-color': '#FFFFFF',
       },
-    });
-  }
+    },
+    slot,
+  );
 }
 
-export function syncUserLocation(map: MapboxMap, location: UserLocationState | null) {
-  ensureUserLocationLayers(map);
+export function syncUserLocation(
+  map: MapboxMap,
+  location: UserLocationState | null,
+  styleId: string,
+) {
+  if (!isMapStyleReady(map)) return;
+  ensureUserLocationLayers(map, styleId);
   const source = map.getSource(USER_LOCATION_SOURCE) as GeoJSONSource | undefined;
   source?.setData(userLocationToGeoJSON(location));
 }
 
-export function ensureHoverLayers(map: MapboxMap) {
+export function ensureHoverLayers(map: MapboxMap, styleId: string) {
+  if (!isMapStyleReady(map)) return;
+
   if (!map.getSource(HOVER_SOURCE)) {
     map.addSource(HOVER_SOURCE, {
       type: 'geojson',
@@ -306,8 +398,11 @@ export function ensureHoverLayers(map: MapboxMap) {
     });
   }
 
-  if (!map.getLayer(HOVER_FILL_LAYER)) {
-    map.addLayer({
+  const slot = styleSlot(styleId);
+
+  addGeoJsonLayer(
+    map,
+    {
       id: HOVER_FILL_LAYER,
       type: 'fill',
       source: HOVER_SOURCE,
@@ -320,11 +415,13 @@ export function ensureHoverLayers(map: MapboxMap) {
         'fill-color': '#174C3C',
         'fill-opacity': 0.18,
       },
-    });
-  }
+    },
+    slot,
+  );
 
-  if (!map.getLayer(HOVER_LINE_LAYER)) {
-    map.addLayer({
+  addGeoJsonLayer(
+    map,
+    {
       id: HOVER_LINE_LAYER,
       type: 'line',
       source: HOVER_SOURCE,
@@ -348,11 +445,13 @@ export function ensureHoverLayers(map: MapboxMap) {
         ],
         'line-opacity': 0.95,
       },
-    });
-  }
+    },
+    slot,
+  );
 
-  if (!map.getLayer(HOVER_CIRCLE_LAYER)) {
-    map.addLayer({
+  addGeoJsonLayer(
+    map,
+    {
       id: HOVER_CIRCLE_LAYER,
       type: 'circle',
       source: HOVER_SOURCE,
@@ -368,8 +467,9 @@ export function ensureHoverLayers(map: MapboxMap) {
         'circle-stroke-width': 2,
         'circle-stroke-color': '#174C3C',
       },
-    });
-  }
+    },
+    slot,
+  );
 }
 
 export function clearHoverFeature(map: MapboxMap) {
@@ -377,8 +477,8 @@ export function clearHoverFeature(map: MapboxMap) {
   source?.setData({ type: 'FeatureCollection', features: [] });
 }
 
-export function setHoverFeature(map: MapboxMap, feature: HoverableFeature) {
-  ensureHoverLayers(map);
+export function setHoverFeature(map: MapboxMap, feature: HoverableFeature, styleId = 'standard') {
+  ensureHoverLayers(map, styleId);
   const source = map.getSource(HOVER_SOURCE) as GeoJSONSource | undefined;
   if (!source || !feature.geometry) return;
 
@@ -552,8 +652,51 @@ function isTooLargeToHover(feature: HoverableFeature, zoom: number): boolean {
   return span > maxSpan;
 }
 
-export function pickHoverFeature(map: MapboxMap, point: PointLike): HoverableFeature | null {
-  const features = map.queryRenderedFeatures(point) as HoverableFeature[];
+/**
+ * Safe wrapper around Mapbox `queryRenderedFeatures`.
+ * Mapbox Standard / 3D model tiles can throw (`getModel` undefined) when querying
+ * all layers — never let that bubble into React.
+ */
+export function safeQueryRenderedFeatures(
+  map: MapboxMap,
+  point: PointLike,
+  options?: { layers?: string[] },
+): MapboxGeoJSONFeature[] {
+  try {
+    if (!map.isStyleLoaded()) return [];
+    if (options?.layers) {
+      const layers = options.layers.filter((id) => Boolean(map.getLayer(id)));
+      if (layers.length === 0) return [];
+      return map.queryRenderedFeatures(point, { layers });
+    }
+    return map.queryRenderedFeatures(point);
+  } catch {
+    return [];
+  }
+}
+
+const HOVER_HIT_LAYERS = [
+  `${HIT_LAYER_PREFIX}building`,
+  `${HIT_LAYER_PREFIX}park`,
+  `${HIT_LAYER_PREFIX}water`,
+] as const;
+
+export function pickHoverFeature(
+  map: MapboxMap,
+  point: PointLike,
+  styleId?: string,
+): HoverableFeature | null {
+  // Prefer dedicated hit-overlay layers on Standard/Satellite — querying the full
+  // Standard style can crash inside Mapbox model padding evaluation.
+  const hitLayers = HOVER_HIT_LAYERS.filter((id) => map.getLayer(id));
+  const preferHitOnly = Boolean(styleId && styleNeedsHitOverlay(styleId)) || hitLayers.length > 0;
+
+  const features = (
+    preferHitOnly && hitLayers.length > 0
+      ? safeQueryRenderedFeatures(map, point, { layers: [...hitLayers] })
+      : safeQueryRenderedFeatures(map, point)
+  ) as HoverableFeature[];
+
   const zoom = map.getZoom();
 
   const candidates = features
@@ -580,32 +723,94 @@ export function featureIdentity(feature: HoverableFeature): string {
   return `${source}:${sourceLayer}:${layerId}:${String(id)}`;
 }
 
-export function getCurrentPositionOnce(): Promise<GeolocationPosition> {
-  if (!navigator.geolocation) {
+/** Duck-type PositionError — `instanceof` is unreliable across browser realms. */
+function isPositionError(error: unknown): error is GeolocationPositionError {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    'code' in error &&
+    typeof (error as { code: unknown }).code === 'number'
+  );
+}
+
+function positionErrorToLocateError(error: GeolocationPositionError): LocateUserError {
+  if (error.code === 1) return new LocateUserError('denied', error.message);
+  if (error.code === 2) return new LocateUserError('unavailable', error.message);
+  if (error.code === 3) return new LocateUserError('timeout', error.message);
+  return new LocateUserError('unknown', error.message);
+}
+
+function requestPosition(options: PositionOptions): Promise<GeolocationPosition> {
+  return new Promise((resolve, reject) => {
+    navigator.geolocation.getCurrentPosition(resolve, reject, options);
+  });
+}
+
+/** Reject coarse network/IP estimates that can be kilometers off. */
+const MAX_ACCEPTABLE_ACCURACY_METERS = 1_000;
+
+function assertUsablePosition(position: GeolocationPosition): GeolocationPosition {
+  const accuracy = position.coords.accuracy;
+  if (Number.isFinite(accuracy) && accuracy > MAX_ACCEPTABLE_ACCURACY_METERS) {
+    throw new LocateUserError(
+      'unavailable',
+      `Location accuracy too coarse (${Math.round(accuracy)}m)`,
+    );
+  }
+  return position;
+}
+
+/**
+ * One-shot high-accuracy browser geolocation only — no IP/network approximation.
+ * Requires an explicit site Allow (and working OS location services).
+ */
+export async function getCurrentPositionOnce(): Promise<GeolocationPosition> {
+  if (typeof window === 'undefined' || !navigator.geolocation) {
     throw new LocateUserError('unsupported', 'Geolocation unsupported');
   }
 
-  return new Promise((resolve, reject) => {
-    navigator.geolocation.getCurrentPosition(
-      resolve,
-      (error) => {
-        if (error.code === error.PERMISSION_DENIED) {
-          reject(new LocateUserError('denied', error.message));
-        } else if (error.code === error.POSITION_UNAVAILABLE) {
-          reject(new LocateUserError('unavailable', error.message));
-        } else if (error.code === error.TIMEOUT) {
-          reject(new LocateUserError('timeout', error.message));
-        } else {
-          reject(new LocateUserError('unknown', error.message));
-        }
-      },
-      {
-        enableHighAccuracy: true,
-        timeout: 12000,
-        maximumAge: 30_000,
-      },
+  if (!window.isSecureContext) {
+    throw new LocateUserError(
+      'unavailable',
+      'Geolocation requires a secure context (HTTPS or localhost)',
     );
-  });
+  }
+
+  // Always call getCurrentPosition on this path (Locate is a user gesture).
+  // That is the only way the browser can show the native Allow dialog when
+  // permission is still "prompt". We never short-circuit on Permissions API
+  // "denied" here — if the site was previously Blocked, the browser will not
+  // re-prompt and will fail with PERMISSION_DENIED (code 1).
+  try {
+    const position = await requestPosition({
+      enableHighAccuracy: true,
+      timeout: 20_000,
+      maximumAge: 0,
+    });
+    return assertUsablePosition(position);
+  } catch (error) {
+    if (error instanceof LocateUserError) throw error;
+    if (isPositionError(error)) throw positionErrorToLocateError(error);
+    throw new LocateUserError(
+      'unknown',
+      error instanceof Error ? error.message : 'Locate failed',
+    );
+  }
+}
+
+/** Resolve precise user location from the browser only. */
+export async function resolveUserLocation(): Promise<UserLocationState> {
+  const position = await getCurrentPositionOnce();
+  return {
+    coordinates: {
+      latitude: position.coords.latitude,
+      longitude: position.coords.longitude,
+    },
+    accuracyMeters: Number.isFinite(position.coords.accuracy)
+      ? position.coords.accuracy
+      : null,
+    updatedAt: Date.now(),
+  };
 }
 
 export async function queryGeolocationPermission(): Promise<PermissionState | 'unsupported'> {

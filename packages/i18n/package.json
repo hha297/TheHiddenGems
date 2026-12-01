@@ -18,6 +18,8 @@
   },
   "scripts": {
     "build": "tsc -p tsconfig.json && node ./scripts/copy-locales.mjs",
+    "dev": "node ./scripts/copy-locales.mjs && tsc -p tsconfig.json --watch --preserveWatchOutput",
+    "audit:locales": "node ./scripts/audit-locales.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "lint": "eslint .",
     "test": "vitest run",

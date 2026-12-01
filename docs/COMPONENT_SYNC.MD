@@ -10,6 +10,8 @@
 | Validation & env schemas | `@hiddengems/schemas` |
 | Domain types | `@hiddengems/types` |
 | Map style IDs, geocoding helpers, camera defaults | `@hiddengems/api/mapbox` |
+| Password rules / strength | `@hiddengems/core` (`evaluatePassword`, etc.) |
+| Auth pages (web) | `/sign-in`, `/sign-up`, `/forgot-password`, `/reset-password`, `/verify-email` — see `docs/AUTH_SETUP.MD` |
 
 ## Icons
 

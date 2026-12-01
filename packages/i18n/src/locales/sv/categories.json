@@ -1,10 +1,13 @@
 {
   "nature": "Natur",
-  "foodDrink": "Caféer & restauranger",
+  "foodDrink": "Caféer & Restauranger",
   "shops": "Butiker",
   "services": "Tjänster",
   "accommodation": "Boende",
-  "workStudy": "Arbete & studier",
-  "attractions": "Sevärdheter",
-  "housing": "Boendeområden"
+  "workStudy": "Arbete & Studier",
+  "attractions": "Attraktioner",
+  "housing": "Boendeområden",
+  "artsCulture": "Konst & Kultur",
+  "wellness": "Välmående",
+  "nightlife": "Nattliv"
 }

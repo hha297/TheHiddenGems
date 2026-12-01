@@ -5,6 +5,9 @@
   "zoomIn": "Lähennä",
   "zoomOut": "Loitonna",
   "resetNorth": "Palauta pohjoinen",
+  "projectionGlobe": "3D-pallo",
+  "projectionFlat": "Tasokartta",
+  "projectionToggle": "Karttaprojektio",
   "styles": {
     "standard": "Standardi",
     "satellite": "Satelliitti",
@@ -19,11 +22,11 @@
     "light": "Minimalistinen vaalea kartta",
     "dark": "Tumma karttatyyli"
   },
-  "locationDenied": "Sijainnin käyttö estetty",
-  "locationDeniedHelp": "Salli sijainti tälle sivustolle selaimen asetuksista ja yritä uudelleen.",
+  "locationDenied": "Sijainnin käyttöoikeus tarvitaan",
+  "locationDeniedHelp": "Salli sijainti tälle sivustolle, jotta löydät itsesi kartalta.",
   "locationUnsupported": "Tämä selain ei tue sijaintipalvelua",
   "locationUnavailable": "Sijaintiasi ei ole juuri nyt saatavilla",
-  "locationTimeout": "Sijainnin haku aikakatkaistiin",
+  "locationTimeout": "Sijainnin haku kesti liian kauan. Yritä uudelleen.",
   "locationUnknownError": "Nykyistä sijaintia ei saatu",
   "geocodeFailed": "Osoitetta ei löytynyt. Voit silti nimetä paikan."
 }

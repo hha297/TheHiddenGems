@@ -5,6 +5,9 @@
   "zoomIn": "Phóng to",
   "zoomOut": "Thu nhỏ",
   "resetNorth": "Về hướng Bắc",
+  "projectionGlobe": "Địa cầu 3D",
+  "projectionFlat": "Bản đồ phẳng",
+  "projectionToggle": "Kiểu chiếu bản đồ",
   "styles": {
     "standard": "Tiêu chuẩn",
     "satellite": "Vệ tinh",
@@ -19,11 +22,11 @@
     "light": "Bản đồ sáng tối giản",
     "dark": "Bản đồ tối"
   },
-  "locationDenied": "Quyền vị trí bị từ chối",
-  "locationDeniedHelp": "Bật quyền vị trí cho trang này trong cài đặt trình duyệt, rồi thử lại.",
+  "locationDenied": "Cần quyền truy cập vị trí",
+  "locationDeniedHelp": "Cho phép vị trí cho trang này để tìm bạn trên bản đồ.",
   "locationUnsupported": "Trình duyệt này không hỗ trợ định vị",
-  "locationUnavailable": "Không lấy được vị trí hiện tại",
-  "locationTimeout": "Hết thời gian khi tìm vị trí của bạn",
+  "locationUnavailable": "Hiện không lấy được vị trí của bạn",
+  "locationTimeout": "Tìm vị trí quá lâu. Thử lại.",
   "locationUnknownError": "Không thể lấy vị trí hiện tại",
   "geocodeFailed": "Không tìm được địa chỉ. Bạn vẫn có thể đặt tên cho nơi này."
 }
