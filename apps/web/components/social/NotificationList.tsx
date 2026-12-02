@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useTranslation } from 'react-i18next';
 import { UserAvatar } from '@/components/ui/user-avatar';
 import { formatRelativeTime } from '@/lib/format-relative-time';
+import { notificationCopy } from '@/lib/social/notification-copy';
 import type { NotificationItem } from '@/lib/social/types';
 import { cn } from '@/lib/utils';
 
@@ -12,6 +13,32 @@ type NotificationListProps = {
   compact?: boolean;
   onSelect?: (item: NotificationItem) => void;
 };
+
+function hrefFor(item: NotificationItem): string | null {
+  if (item.type === 'new_follower' && item.actor) {
+    return `/users/${encodeURIComponent(item.actor.username)}`;
+  }
+  if (item.type === 'followed_place' || item.type === 'followed_contribution') {
+    return '/feed';
+  }
+  if (
+    item.type === 'content_hidden' ||
+    item.type === 'content_removed' ||
+    item.type === 'content_restored'
+  ) {
+    return '/notifications';
+  }
+  if (
+    item.type === 'report_reviewed_action' ||
+    item.type === 'report_reviewed_no_action' ||
+    item.type === 'report_closed' ||
+    item.type === 'report_resolved' ||
+    item.type === 'report_dismissed'
+  ) {
+    return '/notifications';
+  }
+  return null;
+}
 
 export function NotificationList({ items, compact = false, onSelect }: NotificationListProps) {
   const { t, i18n } = useTranslation('social');
@@ -29,19 +56,12 @@ export function NotificationList({ items, compact = false, onSelect }: Notificat
     <ul className={cn(compact ? 'max-h-[min(24rem,70vh)] overflow-y-auto' : undefined)}>
       {items.map((item) => {
         const name = item.actor?.displayName ?? t('notifications');
-        const body =
-          item.type === 'new_follower'
-            ? t('notificationNewFollower', { name })
-            : item.type === 'followed_place'
-              ? t('notificationFollowedPlace', { name })
-              : t('notificationFollowedContribution', { name });
-
-        const href =
-          item.type === 'new_follower' && item.actor
-            ? `/users/${encodeURIComponent(item.actor.username)}`
-            : item.type !== 'new_follower'
-              ? '/feed'
-              : null;
+        const copy = notificationCopy(
+          item,
+          (key, options) => String(t(key, options)),
+          name,
+        );
+        const href = hrefFor(item);
 
         const content = (
           <>
@@ -63,7 +83,8 @@ export function NotificationList({ items, compact = false, onSelect }: Notificat
                   !item.isRead && 'font-medium text-[var(--color-ink)]',
                 )}
               >
-                {body}
+                <span className="block font-semibold text-[var(--color-ink)]">{copy.title}</span>
+                <span className="mt-0.5 block">{copy.body}</span>
               </span>
               {formatRelativeTime(item.createdAt, i18n.language) ? (
                 <time

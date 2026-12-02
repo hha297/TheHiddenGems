@@ -74,6 +74,11 @@
   "placeDeleted": "Đã xóa địa điểm",
   "reportPlace": "Báo cáo địa điểm",
   "reportComment": "Báo cáo",
+  "deleteComment": "Xóa",
+  "deleteCommentConfirm": "Xóa bình luận này?",
+  "deleteContribution": "Xóa ghi chú",
+  "deleteContributionConfirm": "Xóa đóng góp này vĩnh viễn?",
+  "contributionDeleted": "Đã xóa đóng góp",
   "reportTitle": "Báo cáo nội dung này",
   "reportDescription": "Cho chúng tôi biết vấn đề gì. Báo cáo sẽ được kiểm duyệt và không tự động xóa nội dung.",
   "reportReason": "Lý do",
@@ -198,5 +203,6 @@
   "browseEmptyHint": "Thử tìm rộng hơn hoặc xóa bớt bộ lọc.",
   "browseLoadFailed": "Không tải được địa điểm",
   "browseShowResults": "Hiện {{count}} địa điểm",
-  "browsePagination": "Trang kết quả"
+  "browsePagination": "Trang kết quả",
+  "reportNotAllowed": "This content can’t be reported right now."
 }

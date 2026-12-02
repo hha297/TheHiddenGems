@@ -14,7 +14,9 @@ Product and architecture source of truth:
 - [`docs/BUSINESS_PLAN.MD`](./docs/BUSINESS_PLAN.MD)
 - [`docs/DESIGN.MD`](./docs/DESIGN.MD)
 - [`docs/TECH_STACK.MD`](./docs/TECH_STACK.MD)
-- [`docs/SECURITY.md`](./docs/SECURITY.md)
+- [`docs/WEB_MVP_ROADMAP.md`](./docs/WEB_MVP_ROADMAP.md) — web MVP status & execution plan
+- [`docs/IMPLEMENTATIONS.MD`](./docs/IMPLEMENTATIONS.MD) — detailed implementation inventory
+- [`AGENTS.md`](./AGENTS.md) — contributor / security guardrails
 
 ## Prerequisites
 

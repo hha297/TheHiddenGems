@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
-import { isPasswordValid, passwordsMatch } from '@hiddengems/core';
+import { isPasswordValid, isUsernameValid, passwordsMatch } from '@hiddengems/core';
 import { AuthShell } from '@/components/auth/AuthShell';
 import { AuthField, authInputClassName } from '@/components/auth/auth-field';
 import { ExistingAccountGuidance } from '@/components/auth/ExistingAccountGuidance';
@@ -24,6 +24,7 @@ function SignUpForm() {
   const nextPath = safeRedirectPath(searchParams.get('next'), '/');
 
   const [fullName, setFullName] = useState('');
+  const [username, setUsername] = useState('');
   const [email, setEmail] = useState(searchParams.get('email') ?? '');
   const [phone, setPhone] = useState('');
   const [addressLine, setAddressLine] = useState('');
@@ -44,6 +45,10 @@ function SignUpForm() {
     if (!fullName.trim()) {
       next.fullName = t('auth:fullNameRequired');
       firstId ??= 'sign-up-name';
+    }
+    if (!isUsernameValid(username)) {
+      next.username = t('auth:usernameInvalid');
+      firstId ??= 'sign-up-username';
     }
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
       next.email = t('auth:emailRequired');
@@ -77,6 +82,7 @@ function SignUpForm() {
 
     const result = await signUpWithPassword(email.trim(), password, {
       fullName: fullName.trim(),
+      username: username.trim(),
       phone: phone.trim() || undefined,
       addressLine: addressLine.trim() || undefined,
       city: city.trim() || undefined,
@@ -139,6 +145,25 @@ function SignUpForm() {
             onChange={(event) => setFullName(event.target.value)}
             placeholder={t('auth:fullNamePlaceholder')}
             aria-invalid={Boolean(fieldErrors.fullName)}
+            className={authInputClassName}
+          />
+        </AuthField>
+
+        <AuthField
+          label={t('auth:username')}
+          htmlFor="sign-up-username"
+          hint={t('auth:usernameHint')}
+          error={fieldErrors.username}
+        >
+          <input
+            id="sign-up-username"
+            type="text"
+            autoComplete="username"
+            required
+            value={username}
+            onChange={(event) => setUsername(event.target.value)}
+            placeholder={t('auth:usernamePlaceholder')}
+            aria-invalid={Boolean(fieldErrors.username)}
             className={authInputClassName}
           />
         </AuthField>
@@ -246,7 +271,8 @@ function SignUpForm() {
             pending ||
             !isPasswordValid(password) ||
             !passwordsMatch(password, confirmPassword) ||
-            !fullName.trim()
+            !fullName.trim() ||
+            !isUsernameValid(username)
           }
         >
           {pending ? t('auth:creatingAccount') : t('auth:createAccount')}

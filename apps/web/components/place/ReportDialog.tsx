@@ -50,8 +50,12 @@ export function ReportDialog({
       onOpenChange(false);
       setDetails('');
       onSubmitted?.();
-    } catch {
-      setError(t('places:reportFailed'));
+    } catch (err) {
+      setError(
+        err instanceof Error && err.message === 'report_target_not_reportable'
+          ? t('places:reportNotAllowed')
+          : t('places:reportFailed'),
+      );
     } finally {
       setPending(false);
     }

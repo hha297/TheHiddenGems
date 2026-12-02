@@ -76,7 +76,7 @@ function VerifyEmailContent() {
     return (
       <AuthShell title={t('auth:verifiedTitle')} description={t('auth:verifiedBody')}>
         <Button className="w-full" onClick={() => router.replace(nextPath)}>
-          {t('auth:backToMap')}
+          {t('common:continue')}
         </Button>
       </AuthShell>
     );

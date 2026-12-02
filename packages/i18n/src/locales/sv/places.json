@@ -74,6 +74,11 @@
   "placeDeleted": "Platsen har tagits bort",
   "reportPlace": "Rapportera plats",
   "reportComment": "Rapportera",
+  "deleteComment": "Ta bort",
+  "deleteCommentConfirm": "Ta bort den här kommentaren?",
+  "deleteContribution": "Ta bort anteckning",
+  "deleteContributionConfirm": "Ta bort det här bidraget permanent?",
+  "contributionDeleted": "Bidraget har tagits bort",
   "reportTitle": "Rapportera det här innehållet",
   "reportDescription": "Berätta vad som är fel. Rapporter granskas av moderatorer och tar inte bort innehållet automatiskt.",
   "reportReason": "Orsak",
@@ -198,5 +203,6 @@
   "browseEmptyHint": "Prova en bredare sökning eller rensa filter.",
   "browseLoadFailed": "Kunde inte ladda platser",
   "browseShowResults": "Visa {{count}} platser",
-  "browsePagination": "Resultatsidor"
+  "browsePagination": "Resultatsidor",
+  "reportNotAllowed": "This content can’t be reported right now."
 }

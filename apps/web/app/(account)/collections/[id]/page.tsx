@@ -264,9 +264,6 @@ export default function CollectionDetailPage() {
           {places.length === 0 ? (
             <div className="space-y-3 text-sm text-[var(--color-muted)]">
               <p>{t('auth:collectionEmpty')}</p>
-              <Link href="/" className="font-semibold text-[var(--color-primary)] hover:underline">
-                {t('auth:backToMap')}
-              </Link>
             </div>
           ) : (
             <ul className="grid gap-4 sm:grid-cols-2">

@@ -794,6 +794,36 @@ export async function fetchPostComments(postId: string): Promise<PlaceComment[]>
   }));
 }
 
+export async function deleteOwnContribution(postId: string): Promise<void> {
+  const supabase = createBrowserClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) throw new Error('unauthenticated');
+
+  const { error } = await supabase
+    .from('posts')
+    .delete()
+    .eq('id', postId)
+    .eq('author_id', user.id);
+  if (error) throw error;
+}
+
+export async function deleteOwnComment(commentId: string): Promise<void> {
+  const supabase = createBrowserClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) throw new Error('unauthenticated');
+
+  const { error } = await supabase
+    .from('comments')
+    .delete()
+    .eq('id', commentId)
+    .eq('author_id', user.id);
+  if (error) throw error;
+}
+
 export async function submitComment(input: {
   postId: string;
   body: string;
@@ -843,6 +873,25 @@ export async function submitReport(input: {
   } = await supabase.auth.getUser();
   if (!user) throw new Error('unauthenticated');
 
+  // Hidden/deleted content cannot receive new reports (DB trigger also enforces).
+  if (input.targetType === 'place' || input.targetType === 'post' || input.targetType === 'comment') {
+    const table =
+      input.targetType === 'place'
+        ? 'places'
+        : input.targetType === 'post'
+          ? 'posts'
+          : 'comments';
+    const { data: target } = await supabase
+      .from(table)
+      .select('moderation_status')
+      .eq('id', input.targetId)
+      .maybeSingle();
+    const status = (target as { moderation_status?: string } | null)?.moderation_status;
+    if (status === 'flagged' || status === 'rejected') {
+      throw new Error('report_target_not_reportable');
+    }
+  }
+
   const { error } = await supabase.from('reports').insert({
     reporter_id: user.id,
     target_type: input.targetType,
@@ -850,7 +899,12 @@ export async function submitReport(input: {
     reason: input.reason,
     details: input.details?.trim() || null,
   });
-  if (error) throw error;
+  if (error) {
+    if (error.message?.includes('report_target_not_reportable')) {
+      throw new Error('report_target_not_reportable');
+    }
+    throw error;
+  }
 }
 
 export function buildExternalMapsUrl(coordinates: Coordinates): string {

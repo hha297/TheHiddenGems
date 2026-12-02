@@ -1,6 +1,11 @@
 import { createHash } from 'node:crypto';
 import { NextResponse } from 'next/server';
 import { constrainCloudinaryFolder } from '@/lib/cloudinary-folder';
+import {
+  checkRateLimit,
+  clientIpFromRequest,
+  rateLimitHeaders,
+} from '@/lib/rate-limit';
 import { createClient } from '@/lib/supabase/server';
 
 type SignBody = {
@@ -31,6 +36,18 @@ export async function POST(request: Request) {
 
   if (!user) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  }
+
+  const limited = checkRateLimit({
+    key: `cloudinary-sign:${user.id}:${clientIpFromRequest(request)}`,
+    limit: 30,
+    windowMs: 60_000,
+  });
+  if (!limited.ok) {
+    return NextResponse.json(
+      { error: 'Too many upload requests. Try again shortly.' },
+      { status: 429, headers: rateLimitHeaders(limited) },
+    );
   }
 
   let body: SignBody = {};
