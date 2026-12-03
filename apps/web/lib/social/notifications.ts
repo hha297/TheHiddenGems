@@ -16,9 +16,18 @@ function mapNotificationRow(
     is_read: boolean;
     created_at: string;
     actor_id: string | null;
+    payload?: Record<string, unknown> | null;
   },
   actor: ReturnType<typeof toPublicUserSummary>,
 ): NotificationItem {
+  const raw = row.payload && typeof row.payload === 'object' ? row.payload : {};
+  const payload: NotificationItem['payload'] = {};
+  if (typeof raw.message === 'string') payload.message = raw.message;
+  if (typeof raw.publicReason === 'string') payload.publicReason = raw.publicReason;
+  if (typeof raw.publicExplanation === 'string') {
+    payload.publicExplanation = raw.publicExplanation;
+  }
+
   return {
     id: row.id,
     type: row.type,
@@ -27,6 +36,7 @@ function mapNotificationRow(
     entityId: row.entity_id,
     isRead: row.is_read,
     createdAt: row.created_at,
+    payload,
   };
 }
 
@@ -40,7 +50,7 @@ export async function listNotifications(params?: {
 
   const { data, error } = await supabase
     .from('notifications')
-    .select('id, type, actor_id, entity_type, entity_id, is_read, created_at')
+    .select('id, type, actor_id, entity_type, entity_id, is_read, created_at, payload')
     .order('created_at', { ascending: false })
     .range(offset, offset + limit - 1);
 

@@ -1,7 +1,24 @@
 import { NextResponse } from 'next/server';
 import { geoProvider } from '@/lib/geo';
+import {
+  checkRateLimit,
+  clientIpFromRequest,
+  rateLimitHeaders,
+} from '@/lib/rate-limit';
 
 export async function GET(request: Request) {
+  const limited = checkRateLimit({
+    key: `geo-cities:${clientIpFromRequest(request)}`,
+    limit: 120,
+    windowMs: 60_000,
+  });
+  if (!limited.ok) {
+    return NextResponse.json(
+      { error: 'Too many requests' },
+      { status: 429, headers: rateLimitHeaders(limited) },
+    );
+  }
+
   const { searchParams } = new URL(request.url);
   const country = searchParams.get('country')?.trim();
   const region = searchParams.get('region')?.trim() || null;

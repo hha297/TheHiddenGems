@@ -38,12 +38,31 @@ export type ActivityFeedItem = {
   } | null;
 };
 
+export type NotificationType =
+  | 'new_follower'
+  | 'followed_place'
+  | 'followed_contribution'
+  | 'report_reviewed_action'
+  | 'report_reviewed_no_action'
+  | 'report_closed'
+  | 'report_resolved'
+  | 'report_dismissed'
+  | 'content_hidden'
+  | 'content_removed'
+  | 'content_restored';
+
 export type NotificationItem = {
   id: string;
-  type: 'new_follower' | 'followed_place' | 'followed_contribution';
+  type: NotificationType;
   actor: PublicUserSummary | null;
-  entityType: 'user' | 'place' | 'post' | null;
+  entityType: 'user' | 'place' | 'post' | 'comment' | 'report' | null;
   entityId: string | null;
   isRead: boolean;
   createdAt: string;
+  /** Public-safe metadata only (admin message). Never reporter identity. */
+  payload?: {
+    message?: string;
+    publicReason?: string;
+    publicExplanation?: string;
+  };
 };

@@ -1,5 +1,6 @@
 {
   "searchPlaceholder": "Search places, cities, countries…",
+  "searchPlaceholderShort": "Search places…",
   "addPlace": "Add a Place",
   "contribute": "Contribute",
   "contributeAddPlace": "Add a new place",
@@ -21,6 +22,9 @@
   "filters": "Filters",
   "applyFilters": "Apply",
   "allPlaces": "All Places",
+  "exploreCategories": "Explore categories",
+  "exploreCategoriesBody": "Choose what to discover on the map.",
+  "categoriesSelected": "{{count}} categories",
   "filterHasLocality": "Has city / locality",
   "filterCountry": "Country",
   "filterNoCountries": "No country data in the current map view yet.",

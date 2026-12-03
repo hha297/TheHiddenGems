@@ -15,7 +15,7 @@ This document is the long-term engineering reference for what exists in the repo
 | Following feed | **Implemented** | `/feed`, `following_feed` RPC, `ActivityFeed` |
 | Notifications | **Implemented** | bell + `/notifications` + prefs; activity notify migration `…012` |
 | Blocks / report user | **Implemented** | settings blocked list; profile block/report; `ReportDialog` `user` |
-| Moderation foundation | **Partially Implemented** | `/admin/moderation` + `ADMIN_EMAILS` + service role |
+| Moderation lifecycle | **Implemented** (apply `…017`) | Dual report/content status; Hide/Restore + Resolve/Dismiss with mandatory user messages; no history/internal-notes UI. Admin auth via `profiles.role` |
 | Suggested people | **Partially Implemented** | popularity via `suggested_people` (not deep personalization) |
 
 Migrations to apply on remote: `20260329000011_social_community.sql`, `20260329000012_followed_activity_notifications.sql`.
@@ -139,12 +139,12 @@ flowchart LR
 | Saves                      | Implemented           | Not Implemented | Implemented           | **Implemented**           | Save opens multi-collection modal; `saved_places` synced with collection membership; Saved account page.     |
 | Comments                   | Implemented           | Not Implemented | Implemented           | **Partially Implemented** | On posts in place detail; nested `parent_id` supported in schema.                                            |
 | Collections                | Implemented           | Not Implemented | Implemented           | **Implemented**           | Multi-select save modal + create; account overview + detail (rename/description/delete/remove places). Public browse still out of scope. |
-| Reports                    | Implemented           | Not Implemented | Implemented           | **Partially Implemented** | User report dialog (place/post/comment/user); admin `/admin/moderation` via `ADMIN_EMAILS` + service role.   |
+| Reports                    | Implemented           | Not Implemented | Implemented           | **Implemented**           | User report dialog; admin inbox with independent report outcomes + content actions (`…016`).                 |
 | Follow / activity feed     | Implemented           | Not Implemented | Implemented           | **Implemented** (web)     | `user_follows` + `/feed` following activity; place detail/profile FollowButton.                              |
 | Notifications              | Implemented           | Not Implemented | Implemented           | **Implemented** (web)     | In-app bell + `/notifications`; prefs in settings; follower + followed-activity types.                       |
 | Org / brand associations   | Not Implemented       | Not Implemented | Not Implemented       | **Not Implemented**       | BrandMark is product branding only.                                                                          |
 | Settings / privacy         | Implemented           | Foundation Only | Not Implemented       | **Partially Implemented** | Web: locale, password, notification prefs, blocked users, privacy copy. Mobile locale only.                  |
-| Admin / moderation         | Partially Implemented | Not Implemented | Foundation Only       | **Partially Implemented** | `/admin/moderation` + `/api/admin/reports` (ADMIN_EMAILS). No full staff RLS roles.                          |
+| Admin / moderation         | Implemented           | Not Implemented | Foundation Only       | **Implemented** (web)     | Dual statuses; hide/restore/remove; audit history; `profiles.role=admin`. Ban still missing.                  |
 | Recommendations            | Partially Implemented | Not Implemented | Implemented           | **Partially Implemented** | `suggested_people` RPC + SuggestedPeople on feed empty state (popularity-based).                             |
 | Analytics / observability  | Not Implemented       | Not Implemented | Not Implemented       | **Not Implemented**       | No product analytics SDK found.                                                                              |
 
@@ -379,9 +379,23 @@ erDiagram
 - `places.location` — `geography(Point,4326)` + GiST index.
 - `places.status` — `draft | published | archived | hidden`.
 - `places.moderation_status` — `pending | approved | flagged | rejected`.
-- `posts.visibility` — includes `followers` **without** a follows system (**Foundation Only** semantic).
+  - Product labels: **Published**=`approved`, **Hidden**=`flagged`, **Deleted**=`rejected` (soft). Independent from report status.
+- `posts.visibility` — includes `followers` (follows system now implemented).
 - `media` — Cloudinary metadata only; binaries not in Postgres.
-- `reports` — open/reviewing/resolved/dismissed; no staff update policies beyond reporter select.
+- `reports` — `open | reviewing | resolved | dismissed`. Reporter select/insert only; admin updates via service role.
+- `moderation_audit_log` — immutable admin actions; `public_reason` (owner-visible) vs `internal_note` (admin-only); service_role only.
+- `notifications` — social + moderation types (`report_reviewed_*`, `content_hidden|removed|restored`); `payload` public-safe only; dedupe on `(recipient_id, type, source_event_id)`.
+
+### Report vs content lifecycle (web admin)
+
+| Concern | States | Notes |
+| --- | --- | --- |
+| Report | open → reviewing → resolved / dismissed | Resolve/Dismiss require `message_to_reporter`; independent per report |
+| Content | approved ↔ flagged (hidden); rejected = deleted | Hide/Restore require `message_to_owner`; do not auto-change reports |
+| Notifications | reporter on resolve/dismiss; owner on hide/restore | Payload carries admin `message` only — never reporter identity |
+| New reports | blocked when target is flagged/rejected | DB trigger + `submitReport` guard; existing reports kept |
+
+No moderation history UI and no internal notes (by design). Public discovery requires `moderation_status = approved` for non-owners.
 
 ### 6.3 RPC and triggers
 
@@ -406,13 +420,13 @@ erDiagram
 
 RLS enabled on core and social tables. Patterns:
 
-- Public read of published places (and pending moderation still visible in select/RPC — product choice).
+- Public read of published places requires `moderation_status = approved` (owners still see own pending/flagged).
 - Authenticated insert/update/delete own rows for places/posts/media where policies say so.
 - Likes publicly selectable; insert/delete own.
 - Saved places private to owner.
 - Collections: owner or `is_public`.
-- Comments visible when parent post is visible.
-- Reports: insert own; select own only — **no moderator role**.
+- Comments visible when parent post is visible and comment is approved.
+- Reports: insert own; select own only. Admin moderation uses `profiles.role = admin` + service-role APIs.
 
 **Needs Verification:** whether any remote/local environment was bootstrapped from `bootstrap.sql` without later migrations (social features would fail-soft or error); whether `service_role` is ever used from web (should not be — `.env.example` keeps it commented).
 

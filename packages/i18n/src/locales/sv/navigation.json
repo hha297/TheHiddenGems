@@ -1,5 +1,6 @@
 {
   "searchPlaceholder": "Sök platser, städer, länder…",
+  "searchPlaceholderShort": "Sök platser…",
   "addPlace": "Lägg till plats",
   "contribute": "Bidra",
   "contributeAddPlace": "Lägg till en ny plats",
@@ -21,6 +22,9 @@
   "filters": "Filter",
   "applyFilters": "Tillämpa",
   "allPlaces": "Alla platser",
+  "exploreCategories": "Utforska kategorier",
+  "exploreCategoriesBody": "Välj vad du vill upptäcka på kartan.",
+  "categoriesSelected": "{{count}} kategorier",
   "filterHasLocality": "Har stad / ort",
   "filterCountry": "Land i vyn",
   "filterNoCountries": "Ingen landdata i den aktuella kartvyn ännu.",

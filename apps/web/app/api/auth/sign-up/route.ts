@@ -1,6 +1,12 @@
 import { NextResponse } from 'next/server';
+import { isUsernameValid, normalizeUsername } from '@hiddengems/core';
 import { resolveExistingAccountByEmail } from '@/lib/auth/account-providers.server';
 import { interpretSignUpResponse } from '@/lib/auth/signup-result';
+import {
+  checkRateLimit,
+  clientIpFromRequest,
+  rateLimitHeaders,
+} from '@/lib/rate-limit';
 import { createClient } from '@/lib/supabase/server';
 
 type SignUpBody = {
@@ -8,6 +14,7 @@ type SignUpBody = {
   password?: string;
   profile?: {
     fullName?: string;
+    username?: string;
     phone?: string;
     addressLine?: string;
     city?: string;
@@ -21,6 +28,18 @@ type SignUpBody = {
  * a public email/provider oracle.
  */
 export async function POST(request: Request) {
+  const limited = checkRateLimit({
+    key: `sign-up:${clientIpFromRequest(request)}`,
+    limit: 8,
+    windowMs: 15 * 60_000,
+  });
+  if (!limited.ok) {
+    return NextResponse.json(
+      { status: 'error', message: 'Too many sign-up attempts. Try again later.' },
+      { status: 429, headers: rateLimitHeaders(limited) },
+    );
+  }
+
   let body: SignUpBody;
   try {
     body = (await request.json()) as SignUpBody;
@@ -31,8 +50,14 @@ export async function POST(request: Request) {
   const email = body.email?.trim() ?? '';
   const password = body.password ?? '';
   const fullName = body.profile?.fullName?.trim() ?? '';
+  const username = normalizeUsername(body.profile?.username ?? '');
 
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || password.length < 8 || fullName.length < 1) {
+  if (
+    !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ||
+    password.length < 8 ||
+    fullName.length < 1 ||
+    !isUsernameValid(username)
+  ) {
     return NextResponse.json({ status: 'error', message: 'Invalid signup payload' }, { status: 400 });
   }
 
@@ -46,6 +71,7 @@ export async function POST(request: Request) {
         data: {
           full_name: fullName,
           display_name: fullName,
+          username,
           phone: body.profile?.phone?.trim() || null,
           address_line: body.profile?.addressLine?.trim() || null,
           city: body.profile?.city?.trim() || null,

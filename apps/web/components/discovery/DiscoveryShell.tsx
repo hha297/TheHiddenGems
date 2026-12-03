@@ -1094,6 +1094,7 @@ export function DiscoveryShell({ mapboxToken }: DiscoveryShellProps) {
             );
           }}
           onClearCategories={() => setActiveCategories([])}
+          onSetCategories={setActiveCategories}
           advancedFilters={advancedFilters}
           onAdvancedFiltersChange={setAdvancedFilters}
         />

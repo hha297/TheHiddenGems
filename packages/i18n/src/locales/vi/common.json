@@ -13,6 +13,7 @@
   "more": "Thêm",
   "themeLight": "Giao diện sáng",
   "themeDark": "Giao diện tối",
+  "appearance": "Giao diện",
   "language": "Ngôn ngữ",
   "signIn": "Đăng nhập",
   "signOut": "Đăng xuất",
@@ -27,5 +28,7 @@
   "retry": "Thử lại",
   "showLess": "Thu gọn",
   "previous": "Trước",
-  "next": "Sau"
+  "next": "Sau",
+  "themeSystem": "System",
+  "saved": "Saved"
 }

@@ -1,7 +1,6 @@
 'use client';
 
 import dynamic from 'next/dynamic';
-import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -15,6 +14,7 @@ import {
   MoreHorizontal,
   Navigation,
   Share2,
+  Trash2,
 } from 'lucide-react';
 import { getCategoryBySlug, getCategoryColor } from '@hiddengems/categories';
 import { AuthRequiredDialog } from '@/components/auth/AuthRequiredDialog';
@@ -26,6 +26,7 @@ import { PlaceGallery } from '@/components/place/PlaceGallery';
 import { ReportDialog } from '@/components/place/ReportDialog';
 import { SaveCollectionDialog } from '@/components/place/SaveCollectionDialog';
 import { Button } from '@/components/ui/button';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { iconLabelClass, iconLabelStartClass } from '@/components/ui/icon-label';
 import { FollowButton } from '@/components/social/FollowButton';
 import { UserIdentity } from '@/components/social/UserIdentity';
@@ -40,6 +41,8 @@ import { prefetchCategoryMarkerImages } from '@/lib/map-category-markers';
 import { buildMapFocusHref, placeDetailToMapSummary } from '@/lib/map-focus';
 import {
   buildExternalMapsUrl,
+  deleteOwnComment,
+  deleteOwnContribution,
   fetchPostComments,
   submitComment,
   submitContribution,
@@ -73,7 +76,7 @@ export function PlaceDetailView({ initial, mapboxToken }: PlaceDetailViewProps) 
   const { t, i18n } = useTranslation(['places', 'categories', 'common', 'auth']);
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { isAuthenticated, ready: authReady } = useAuth();
+  const { isAuthenticated, ready: authReady, user } = useAuth();
   const { pushToast } = useToast();
 
   const [data, setData] = useState(initial);
@@ -84,6 +87,13 @@ export function PlaceDetailView({ initial, mapboxToken }: PlaceDetailViewProps) 
     type: 'place' | 'post' | 'comment';
     id: string;
   }>(null);
+  const [deleteTarget, setDeleteTarget] = useState<null | {
+    kind: 'contribution' | 'comment';
+    postId: string;
+    comment?: PlaceComment;
+    contribution?: PlaceContribution;
+  }>(null);
+  const [deleteBusy, setDeleteBusy] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [creatorFollowing, setCreatorFollowing] = useState(false);
 
@@ -355,11 +365,57 @@ export function PlaceDetailView({ initial, mapboxToken }: PlaceDetailViewProps) 
     }
   }
 
+  async function confirmDeleteTarget() {
+    if (!deleteTarget) return;
+    setDeleteBusy(true);
+    try {
+      if (deleteTarget.kind === 'contribution' && deleteTarget.contribution) {
+        const post = deleteTarget.contribution;
+        await deleteOwnContribution(post.id);
+        setData((d) => ({
+          ...d,
+          contributions: d.contributions.filter((c) => c.id !== post.id),
+        }));
+        setOpenComments((prev) => {
+          const next = { ...prev };
+          delete next[post.id];
+          return next;
+        });
+        pushToast({ tone: 'success', title: t('places:contributionDeleted') });
+      } else if (deleteTarget.kind === 'comment' && deleteTarget.comment) {
+        const comment = deleteTarget.comment;
+        const postId = deleteTarget.postId;
+        await deleteOwnComment(comment.id);
+        setOpenComments((prev) => {
+          const current = prev[postId];
+          if (!Array.isArray(current)) return prev;
+          return {
+            ...prev,
+            [postId]: current.filter((item) => item.id !== comment.id),
+          };
+        });
+        setData((d) => ({
+          ...d,
+          contributions: d.contributions.map((c) =>
+            c.id === postId
+              ? { ...c, commentCount: Math.max(0, c.commentCount - 1) }
+              : c,
+          ),
+        }));
+      }
+      setDeleteTarget(null);
+    } catch {
+      pushToast({ tone: 'error', title: t('places:actionFailed') });
+    } finally {
+      setDeleteBusy(false);
+    }
+  }
+
   return (
     <div className="min-h-screen bg-[var(--color-canvas)]">
       <SiteHeader contextLabel={data.name} />
 
-      <main className="mx-auto max-w-[1180px] px-4 pb-28 pt-5 sm:px-6 sm:pt-7 lg:px-8 lg:pb-20">
+      <main className="mx-auto max-w-[1180px] px-4 pt-5 pb-[calc(7rem+env(safe-area-inset-bottom))] sm:px-6 sm:pt-7 lg:px-8 lg:pb-20">
         {/* Hero */}
         <section className="animate-[place-fade-up_0.4s_ease-out]">
           <PlaceGallery
@@ -407,7 +463,7 @@ export function PlaceDetailView({ initial, mapboxToken }: PlaceDetailViewProps) 
 
           <div className="mt-3 flex items-start justify-between gap-4">
             <div className="min-w-0">
-              <h1 className="text-3xl leading-[1.12] font-semibold tracking-tight text-[var(--color-ink)] sm:text-4xl">
+              <h1 className="text-2xl leading-[1.15] font-semibold tracking-tight break-words text-[var(--color-ink)] sm:text-3xl sm:leading-[1.12] lg:text-4xl">
                 {data.name}
               </h1>
               {locationLine ? (
@@ -711,17 +767,35 @@ export function PlaceDetailView({ initial, mapboxToken }: PlaceDetailViewProps) 
                               ) : null}
                             </div>
                           </div>
-                          <button
-                            type="button"
-                            aria-label={t('places:moreActions')}
-                            className="inline-flex h-8 w-8 items-center justify-center rounded-[var(--radius-sm)] text-[var(--color-muted)] transition hover:bg-[var(--color-surface-soft)] hover:text-[var(--color-ink)]"
-                            onClick={() => {
-                              if (!requireAuth()) return;
-                              setReportTarget({ type: 'post', id: post.id });
-                            }}
-                          >
-                            <MoreHorizontal className="h-4 w-4" />
-                          </button>
+                          <div className="flex items-center gap-1">
+                            {user?.id && post.author?.id === user.id ? (
+                              <button
+                                type="button"
+                                aria-label={t('places:deleteContribution')}
+                                className="inline-flex h-8 w-8 items-center justify-center rounded-[var(--radius-sm)] text-[var(--color-muted)] transition hover:bg-[var(--color-danger-soft)] hover:text-[var(--color-danger)]"
+                                onClick={() =>
+                                  setDeleteTarget({
+                                    kind: 'contribution',
+                                    postId: post.id,
+                                    contribution: post,
+                                  })
+                                }
+                              >
+                                <Trash2 className="h-4 w-4" />
+                              </button>
+                            ) : null}
+                            <button
+                              type="button"
+                              aria-label={t('places:moreActions')}
+                              className="inline-flex h-8 w-8 items-center justify-center rounded-[var(--radius-sm)] text-[var(--color-muted)] transition hover:bg-[var(--color-surface-soft)] hover:text-[var(--color-ink)]"
+                              onClick={() => {
+                                if (!requireAuth()) return;
+                                setReportTarget({ type: 'post', id: post.id });
+                              }}
+                            >
+                              <MoreHorizontal className="h-4 w-4" />
+                            </button>
+                          </div>
                         </div>
 
                         {post.title && post.title !== data.name ? (
@@ -813,16 +887,37 @@ export function PlaceDetailView({ initial, mapboxToken }: PlaceDetailViewProps) 
                                       <p className="mt-0.5 text-sm leading-relaxed text-[var(--color-body)]">
                                         {comment.body}
                                       </p>
-                                      <button
-                                        type="button"
-                                        className="mt-1 text-xs font-medium text-[var(--color-danger)]"
-                                        onClick={() => {
-                                          if (!requireAuth()) return;
-                                          setReportTarget({ type: 'comment', id: comment.id });
-                                        }}
-                                      >
-                                        {t('places:reportComment')}
-                                      </button>
+                                      <div className="mt-1 flex flex-wrap gap-3">
+                                        {user?.id && comment.author?.id === user.id ? (
+                                          <button
+                                            type="button"
+                                            className="text-xs font-medium text-[var(--color-danger)]"
+                                            onClick={() =>
+                                              setDeleteTarget({
+                                                kind: 'comment',
+                                                postId: post.id,
+                                                comment,
+                                              })
+                                            }
+                                          >
+                                            {t('places:deleteComment')}
+                                          </button>
+                                        ) : (
+                                          <button
+                                            type="button"
+                                            className="text-xs font-medium text-[var(--color-danger)]"
+                                            onClick={() => {
+                                              if (!requireAuth()) return;
+                                              setReportTarget({
+                                                type: 'comment',
+                                                id: comment.id,
+                                              });
+                                            }}
+                                          >
+                                            {t('places:reportComment')}
+                                          </button>
+                                        )}
+                                      </div>
                                     </div>
                                   </li>
                                 ))}
@@ -1000,27 +1095,31 @@ export function PlaceDetailView({ initial, mapboxToken }: PlaceDetailViewProps) 
         ) : null}
       </main>
 
-      <div className="fixed inset-x-0 bottom-0 z-40 border-t border-[var(--color-border)]/80 bg-[var(--color-surface)]/95 px-3 py-2.5 backdrop-blur-md lg:hidden">
-        <div className="mx-auto grid max-w-lg grid-cols-3 gap-2">
+      <div className="fixed inset-x-0 bottom-0 z-40 border-t border-[var(--color-border)]/80 bg-[var(--color-surface)]/95 px-3 pt-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] backdrop-blur-md lg:hidden">
+        <div className="mx-auto grid max-w-lg grid-cols-3 gap-1.5 sm:gap-2">
           <Button
             variant={data.likedByMe ? 'primary' : 'outline'}
-            className="h-11"
+            className="h-11 min-w-0 px-2"
             onClick={() => void handleLikePlace()}
           >
             <Heart className={cn(data.likedByMe && 'fill-current')} />
-            <span>{data.likeCount > 0 ? data.likeCount : t('places:like')}</span>
+            <span className="truncate text-xs sm:text-sm">
+              {data.likeCount > 0 ? data.likeCount : t('places:like')}
+            </span>
           </Button>
           <Button
             variant={data.savedByMe ? 'primary' : 'outline'}
-            className="h-11"
+            className="h-11 min-w-0 px-2"
             onClick={() => handleSavePlace()}
           >
             <Bookmark className={cn(data.savedByMe && 'fill-current')} />
-            <span>{data.savedByMe ? t('places:saved') : t('places:save')}</span>
+            <span className="truncate text-xs sm:text-sm">
+              {data.savedByMe ? t('places:saved') : t('places:save')}
+            </span>
           </Button>
-          <Button variant="outline" className="h-11" onClick={() => void handleShare()}>
+          <Button variant="outline" className="h-11 min-w-0 px-2" onClick={() => void handleShare()}>
             <Share2 />
-            <span>{t('places:share')}</span>
+            <span className="truncate text-xs sm:text-sm">{t('places:share')}</span>
           </Button>
         </div>
       </div>
@@ -1052,6 +1151,21 @@ export function PlaceDetailView({ initial, mapboxToken }: PlaceDetailViewProps) 
           }
         />
       ) : null}
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        onOpenChange={(open) => {
+          if (!open && !deleteBusy) setDeleteTarget(null);
+        }}
+        title={
+          deleteTarget?.kind === 'comment'
+            ? t('places:deleteCommentConfirm')
+            : t('places:deleteContributionConfirm')
+        }
+        tone="danger"
+        confirming={deleteBusy}
+        confirmLabel={t('common:delete')}
+        onConfirm={() => void confirmDeleteTarget()}
+      />
     </div>
   );
 }

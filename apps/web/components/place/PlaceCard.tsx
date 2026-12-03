@@ -305,11 +305,9 @@ export function PlaceCard({
         onClick={(e) => {
           e.preventDefault();
           e.stopPropagation();
-          setMenuOpen((v) => {
-            const next = !v;
-            if (next) announcePlaceCardMenuOpen(place.id);
-            return next;
-          });
+          // Announce only via the menuOpen effect — never inside a setState updater
+          // (that would setState on sibling PlaceCards during render).
+          setMenuOpen((v) => !v);
         }}
       >
         <MoreHorizontal className="h-4 w-4" />
@@ -370,18 +368,12 @@ export function PlaceCard({
   const body = (
     <div
       className={cn(
-        'flex flex-1 flex-col',
+        'flex flex-col',
         isCompact ? 'gap-1 p-3' : isMap ? 'gap-1.5 p-3.5' : 'gap-2.5 p-4',
       )}
     >
       <div className="min-w-0">
-        {/* Fixed title band so 1-line and 2-line names keep location/footer aligned. */}
-        <div
-          className={cn(
-            'flex items-start gap-2',
-            isCompact ? 'min-h-5' : 'h-[2.75rem]',
-          )}
-        >
+        <div className={cn('flex items-start gap-2', isCompact && 'min-h-5')}>
           <h3
             className={cn(
               'min-w-0 flex-1 font-semibold tracking-tight text-[var(--color-ink)]',
@@ -426,7 +418,7 @@ export function PlaceCard({
       </div>
 
       {!isCompact ? (
-        <div className="mt-auto flex min-h-[3.25rem] items-center justify-between gap-2 border-t border-[var(--color-border)]/60 pt-3">
+        <div className="flex items-center justify-between gap-2 border-t border-[var(--color-border)]/60 pt-3">
           {showAttribution && place.createdBy ? (
             place.createdBy.username ? (
               <UserIdentity

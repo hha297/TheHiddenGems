@@ -25,10 +25,13 @@ export type AuthProfile = {
   username: string;
   displayName: string | null;
   avatarUrl: string | null;
+  /** App role from profiles.role — UI hint only; APIs re-check server-side. */
+  role: 'user' | 'tester' | 'admin';
 };
 
 export type SignUpProfileInput = {
   fullName: string;
+  username: string;
   phone?: string;
   addressLine?: string;
   city?: string;
@@ -128,7 +131,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const supabase = createClient();
       const { data } = await supabase
         .from('profiles')
-        .select('id, username, display_name, avatar_url')
+        .select('id, username, display_name, avatar_url, role')
         .eq('id', userId)
         .maybeSingle();
 
@@ -137,11 +140,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         return;
       }
 
+      const role =
+        data.role === 'admin' || data.role === 'tester' ? data.role : 'user';
+
       setProfile({
         id: data.id,
         username: data.username,
         displayName: data.display_name,
         avatarUrl: data.avatar_url,
+        role,
       });
     } catch {
       setProfile(null);
@@ -288,6 +295,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
               password,
               profile: {
                 fullName: profileInput.fullName.trim(),
+                username: profileInput.username.trim(),
                 phone: profileInput.phone?.trim() || undefined,
                 addressLine: profileInput.addressLine?.trim() || undefined,
                 city: profileInput.city?.trim() || undefined,

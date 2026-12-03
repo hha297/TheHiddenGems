@@ -13,6 +13,7 @@
   "more": "Mer",
   "themeLight": "Ljust tema",
   "themeDark": "Mörkt tema",
+  "appearance": "Utseende",
   "language": "Språk",
   "signIn": "Logga in",
   "signOut": "Logga ut",
@@ -27,5 +28,7 @@
   "retry": "Försök igen",
   "showLess": "Visa mindre",
   "previous": "Föregående",
-  "next": "Nästa"
+  "next": "Nästa",
+  "themeSystem": "System",
+  "saved": "Saved"
 }

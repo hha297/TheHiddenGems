@@ -1,5 +1,6 @@
 {
   "searchPlaceholder": "Tìm địa điểm, thành phố, quốc gia…",
+  "searchPlaceholderShort": "Tìm địa điểm…",
   "addPlace": "Thêm địa điểm",
   "contribute": "Đóng góp",
   "contributeAddPlace": "Thêm địa điểm mới",
@@ -21,6 +22,9 @@
   "filters": "Bộ lọc",
   "applyFilters": "Áp dụng",
   "allPlaces": "Tất cả địa điểm",
+  "exploreCategories": "Khám phá danh mục",
+  "exploreCategoriesBody": "Chọn những gì bạn muốn tìm trên bản đồ.",
+  "categoriesSelected": "{{count}} danh mục",
   "filterHasLocality": "Có thành phố / địa phương",
   "filterCountry": "Quốc gia trong vùng xem",
   "filterNoCountries": "Chưa có dữ liệu quốc gia trong vùng bản đồ hiện tại.",

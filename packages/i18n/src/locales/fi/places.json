@@ -74,6 +74,11 @@
   "placeDeleted": "Paikka poistettu",
   "reportPlace": "Ilmoita paikasta",
   "reportComment": "Ilmoita",
+  "deleteComment": "Poista",
+  "deleteCommentConfirm": "Poistetaanko tämä kommentti?",
+  "deleteContribution": "Poista merkintä",
+  "deleteContributionConfirm": "Poistetaanko tämä kontribuutio pysyvästi?",
+  "contributionDeleted": "Kontribuutio poistettu",
   "reportTitle": "Ilmoita sisällöstä",
   "reportDescription": "Kerro, mikä on vialla. Ilmoitukset käsitellään, eikä sisältöä poisteta automaattisesti.",
   "reportReason": "Syy",
@@ -198,5 +203,6 @@
   "browseEmptyHint": "Kokeile laajempaa hakua tai tyhjennä suodattimia.",
   "browseLoadFailed": "Paikkoja ei voitu ladata",
   "browseShowResults": "Näytä {{count}} paikkaa",
-  "browsePagination": "Tulossivut"
+  "browsePagination": "Tulossivut",
+  "reportNotAllowed": "This content can’t be reported right now."
 }

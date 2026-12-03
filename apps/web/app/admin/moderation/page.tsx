@@ -1,49 +1,56 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { ModerationReportCard } from '@/components/admin/ModerationReportCard';
 import { SiteHeader } from '@/components/layout/SiteHeader';
-import { Button } from '@/components/ui/button';
 import { useAuth } from '@/components/providers/AuthProvider';
+import { useToast } from '@/components/ui/toast';
+import type { EnrichedReport } from '@/lib/admin/enrich-reports';
+import {
+  canHideContent,
+  canRestoreContent,
+} from '@/lib/admin/moderation-lifecycle';
 
-type ReportRow = {
-  id: string;
-  target_type: string;
-  target_id: string;
-  reason: string;
-  details: string | null;
-  status: string;
-  created_at: string;
-};
+type StatusFilter = 'all' | 'open' | 'reviewing';
+type TypeFilter = 'all' | 'place' | 'post' | 'comment' | 'user';
 
 export default function ModerationPage() {
   const { t } = useTranslation(['social', 'common']);
   const { user, ready } = useAuth();
-  const [reports, setReports] = useState<ReportRow[]>([]);
+  const { pushToast } = useToast();
+  const [reports, setReports] = useState<EnrichedReport[]>([]);
   const [loading, setLoading] = useState(true);
   const [forbidden, setForbidden] = useState(false);
-  const [notes, setNotes] = useState<Record<string, string>>({});
   const [savingId, setSavingId] = useState<string | null>(null);
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
+  const [typeFilter, setTypeFilter] = useState<TypeFilter>('all');
 
   const load = useCallback(async () => {
     setLoading(true);
     setForbidden(false);
     try {
-      const res = await fetch('/api/admin/reports');
+      const params = new URLSearchParams();
+      if (typeFilter !== 'all') params.set('targetType', typeFilter);
+      const res = await fetch(`/api/admin/reports?${params.toString()}`);
       if (res.status === 403 || res.status === 401) {
         setForbidden(true);
         setReports([]);
         return;
       }
       if (!res.ok) throw new Error('load_failed');
-      const json = (await res.json()) as { reports?: ReportRow[] };
+      const json = (await res.json()) as { reports?: EnrichedReport[] };
       setReports(json.reports ?? []);
     } catch {
       setReports([]);
+      pushToast({
+        tone: 'error',
+        title: t('social:moderationLoadError'),
+      });
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [pushToast, t, typeFilter]);
 
   useEffect(() => {
     if (!ready || !user) {
@@ -53,94 +60,151 @@ export default function ModerationPage() {
     void load();
   }, [ready, user, load]);
 
-  async function updateReport(id: string, status: string) {
-    setSavingId(id);
-    try {
-      const res = await fetch('/api/admin/reports', {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id, status, notes: notes[id] }),
-      });
-      if (!res.ok) throw new Error('save_failed');
-      await load();
-    } finally {
-      setSavingId(null);
-    }
-  }
+  const filtered = useMemo(() => {
+    if (statusFilter === 'all') return reports;
+    return reports.filter((report) => report.status === statusFilter);
+  }, [statusFilter, reports]);
+
+  const counts = useMemo(
+    () => ({
+      all: reports.length,
+      open: reports.filter((r) => r.status === 'open').length,
+      reviewing: reports.filter((r) => r.status === 'reviewing').length,
+    }),
+    [reports],
+  );
+
+  const statusFilters: { id: StatusFilter; label: string; count: number }[] = [
+    { id: 'all', label: t('social:moderationFilterAll'), count: counts.all },
+    { id: 'open', label: t('social:moderationFilterOpen'), count: counts.open },
+    {
+      id: 'reviewing',
+      label: t('social:moderationFilterReviewing'),
+      count: counts.reviewing,
+    },
+  ];
+
+  const typeFilters: { id: TypeFilter; label: string }[] = [
+    { id: 'all', label: t('social:moderationFilterAll') },
+    { id: 'place', label: t('social:moderationTarget_place') },
+    { id: 'post', label: t('social:moderationTarget_post') },
+    { id: 'comment', label: t('social:moderationTarget_comment') },
+    { id: 'user', label: t('social:moderationTarget_user') },
+  ];
 
   return (
     <>
       <SiteHeader contextLabel={t('social:moderationTitle')} />
-      <main className="mx-auto max-w-3xl px-4 py-8 sm:px-6">
-        <h1 className="text-2xl font-semibold text-[var(--color-ink)]">{t('social:moderationTitle')}</h1>
+      <main className="mx-auto max-w-4xl px-4 py-8 sm:px-6">
+        <div>
+          <h1 className="text-2xl font-semibold text-[var(--color-ink)]">
+            {t('social:moderationTitle')}
+          </h1>
+          <p className="mt-1 text-sm text-[var(--color-muted)]">
+            {t('social:moderationSubtitle')}
+          </p>
+        </div>
 
         {!ready ? (
           <p className="mt-6 text-sm text-[var(--color-muted)]">{t('common:loading')}</p>
         ) : !user ? (
-          <p className="mt-6 text-sm text-[var(--color-muted)]">{t('social:moderationUnauthorized')}</p>
+          <p className="mt-6 text-sm text-[var(--color-muted)]">
+            {t('social:moderationUnauthorized')}
+          </p>
         ) : forbidden ? (
-          <p className="mt-6 text-sm text-[var(--color-danger)]">{t('social:moderationUnauthorized')}</p>
+          <p className="mt-6 text-sm text-[var(--color-danger)]">
+            {t('social:moderationUnauthorized')}
+          </p>
         ) : loading ? (
           <p className="mt-6 text-sm text-[var(--color-muted)]">{t('common:loading')}</p>
-        ) : reports.length === 0 ? (
-          <p className="mt-6 text-sm text-[var(--color-muted)]">{t('social:moderationEmpty')}</p>
         ) : (
-          <ul className="mt-8 space-y-4">
-            {reports.map((report) => (
-              <li
-                key={report.id}
-                className="rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface)] p-4"
-              >
-                <div className="flex flex-wrap items-start justify-between gap-2">
-                  <p className="text-sm font-semibold text-[var(--color-ink)]">
-                    {report.target_type} · {report.reason}
-                  </p>
-                  <span className="text-xs text-[var(--color-muted)]">{report.status}</span>
-                </div>
-                <p className="mt-1 font-mono text-xs text-[var(--color-muted)]">{report.target_id}</p>
-                {report.details ? (
-                  <p className="mt-2 text-sm text-[var(--color-body)]">{report.details}</p>
-                ) : null}
-                <label className="mt-3 block text-xs font-semibold text-[var(--color-muted)]">
-                  {t('social:moderationNotes')}
-                  <textarea
-                    value={notes[report.id] ?? ''}
-                    onChange={(e) => setNotes((prev) => ({ ...prev, [report.id]: e.target.value }))}
-                    rows={2}
-                    className="mt-1 w-full rounded-[var(--radius-sm)] border border-[var(--color-border)] bg-[var(--color-surface-soft)] px-3 py-2 text-sm text-[var(--color-ink)]"
+          <>
+            <div className="mt-6 flex flex-wrap gap-2">
+              {statusFilters.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setStatusFilter(item.id)}
+                  className={
+                    statusFilter === item.id
+                      ? 'rounded-[var(--radius-sm)] bg-[var(--color-primary)] px-3 py-1.5 text-xs font-semibold text-[var(--color-on-primary)]'
+                      : 'rounded-[var(--radius-sm)] bg-[var(--color-surface-soft)] px-3 py-1.5 text-xs font-semibold text-[var(--color-body)] hover:bg-[var(--color-surface-muted)]'
+                  }
+                >
+                  {item.label} ({item.count})
+                </button>
+              ))}
+            </div>
+
+            <div className="mt-3 flex flex-wrap gap-2">
+              {typeFilters.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setTypeFilter(item.id)}
+                  className={
+                    typeFilter === item.id
+                      ? 'rounded-[var(--radius-sm)] border border-[var(--color-primary)] bg-[var(--color-primary-soft)] px-3 py-1.5 text-xs font-semibold text-[var(--color-primary)]'
+                      : 'rounded-[var(--radius-sm)] border border-transparent bg-[var(--color-surface-soft)] px-3 py-1.5 text-xs font-semibold text-[var(--color-body)] hover:bg-[var(--color-surface-muted)]'
+                  }
+                >
+                  {item.label}
+                </button>
+              ))}
+            </div>
+
+            {filtered.length === 0 ? (
+              <p className="mt-8 text-sm text-[var(--color-muted)]">
+                {t('social:moderationEmpty')}
+              </p>
+            ) : (
+              <ul className="mt-6 space-y-4">
+                {filtered.map((report) => (
+                  <ModerationReportCard
+                    key={report.id}
+                    report={report}
+                    saving={savingId === report.id}
+                    onContentModerated={(reportId, next) => {
+                      setReports((prev) =>
+                        prev.map((row) => {
+                          if (row.id !== reportId) return row;
+                          const moderationStatus = next.moderationStatus;
+                          return {
+                            ...row,
+                            target: {
+                              ...row.target,
+                              moderationStatus,
+                              contentStatus: next.contentStatus,
+                              canHide: canHideContent(moderationStatus),
+                              canRestore: canRestoreContent(moderationStatus),
+                            },
+                          };
+                        }),
+                      );
+                    }}
+                    onReportFinalized={(reportId, status) => {
+                      setSavingId(null);
+                      if (status === 'resolved' || status === 'dismissed') {
+                        setReports((prev) => prev.filter((row) => row.id !== reportId));
+                        return;
+                      }
+                      setReports((prev) =>
+                        prev.map((row) =>
+                          row.id === reportId ? { ...row, status } : row,
+                        ),
+                      );
+                    }}
+                    onError={(message) =>
+                      pushToast({ tone: 'error', title: message })
+                    }
+                    onSuccess={(message) =>
+                      pushToast({ tone: 'success', title: message })
+                    }
                   />
-                </label>
-                <div className="mt-3 flex flex-wrap gap-2">
-                  <Button
-                    type="button"
-                    size="sm"
-                    disabled={savingId === report.id}
-                    onClick={() => void updateReport(report.id, 'reviewing')}
-                  >
-                    {t('social:moderationPending')}
-                  </Button>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    disabled={savingId === report.id}
-                    onClick={() => void updateReport(report.id, 'resolved')}
-                  >
-                    {t('social:moderationResolved')}
-                  </Button>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="ghost"
-                    disabled={savingId === report.id}
-                    onClick={() => void updateReport(report.id, 'dismissed')}
-                  >
-                    {t('social:moderationDismissed')}
-                  </Button>
-                </div>
-              </li>
-            ))}
-          </ul>
+                ))}
+              </ul>
+            )}
+          </>
         )}
       </main>
     </>

@@ -1,6 +1,5 @@
 'use client';
 
-import Link from 'next/link';
 import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { BrandMark } from '@/components/brand/BrandMark';
@@ -86,19 +85,13 @@ export function AuthShell({ children, title, description, className }: AuthShell
           </p>
         </aside>
 
-        <main className="flex min-h-0 flex-col overflow-y-auto overscroll-contain px-4 py-6 sm:px-8 sm:py-10 lg:px-10">
-          <div className="mb-8 flex shrink-0 items-center justify-between gap-3 lg:mb-10">
-            <BrandMark priority className="cursor-pointer lg:hidden" />
-            <Link
-              href="/"
-              className="ml-auto cursor-pointer text-sm font-semibold text-[var(--color-primary)] hover:underline"
-            >
-              {t('auth:backToMap')}
-            </Link>
+        <main className="flex min-h-0 flex-col overflow-y-auto overscroll-contain px-4 py-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:px-8 sm:py-10 lg:px-10">
+          <div className="mb-8 flex shrink-0 items-center lg:mb-10 lg:hidden">
+            <BrandMark priority className="cursor-pointer" />
           </div>
 
           <div className={cn('mx-auto w-full max-w-md pb-8', className)}>
-            <h2 className="text-2xl font-semibold text-[var(--color-ink)]">{title}</h2>
+            <h2 className="text-xl font-semibold break-words text-[var(--color-ink)] sm:text-2xl">{title}</h2>
             {description ? (
               <p className="mt-2 text-sm leading-relaxed text-[var(--color-body)]">{description}</p>
             ) : null}

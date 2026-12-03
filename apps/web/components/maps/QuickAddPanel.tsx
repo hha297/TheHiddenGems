@@ -145,7 +145,7 @@ export function QuickAddPanel({
   }
 
   return (
-    <div className="absolute inset-0 z-[55] flex items-end justify-center p-3 sm:items-center sm:p-6">
+    <div className="absolute inset-0 z-[55] flex items-end justify-center p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:items-center sm:p-6">
       <button
         type="button"
         aria-label={t('common:close')}
