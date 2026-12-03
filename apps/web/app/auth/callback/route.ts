@@ -35,7 +35,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.redirect(signIn);
   }
 
-  let redirect = NextResponse.redirect(new URL(next, origin));
+  const redirect = NextResponse.redirect(new URL(next, origin));
   const prefix = supabaseAuthCookiePrefix(supabaseUrl);
 
   // Drop auth cookies from other Supabase projects on this origin (prevents HTTP 431).

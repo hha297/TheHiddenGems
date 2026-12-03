@@ -15,6 +15,7 @@ import {
   Sun,
   type LucideIcon,
 } from 'lucide-react';
+import type mapboxgl from 'mapbox-gl';
 import type {
   GeoJSONSource,
   LngLatBoundsLike,
@@ -172,13 +173,11 @@ function syncRouteLayers(
     });
 
     if (map.getLayer(ROUTE_LINE)) {
-      if (mode === 'walking') {
-        map.setPaintProperty(ROUTE_LINE, 'line-dasharray', [1.4, 1.8]);
-      } else if (typeof map.removePaintProperty === 'function') {
-        map.removePaintProperty(ROUTE_LINE, 'line-dasharray');
-      } else {
-        map.setPaintProperty(ROUTE_LINE, 'line-dasharray', [1, 0]);
-      }
+      map.setPaintProperty(
+        ROUTE_LINE,
+        'line-dasharray',
+        mode === 'walking' ? [1.4, 1.8] : [1, 0],
+      );
     }
 
     const source = map.getSource(ROUTE_SOURCE) as GeoJSONSource | undefined;
@@ -208,7 +207,7 @@ export function PlaceDetailMap({
   const mapRef = useRef<MapboxMap | null>(null);
   const markerRef = useRef<MapboxMarker | null>(null);
   const userMarkerRef = useRef<MapboxMarker | null>(null);
-  const mapboxglRef = useRef<typeof import('mapbox-gl').default | null>(null);
+  const mapboxglRef = useRef<typeof mapboxgl | null>(null);
   const styleIdRef = useRef<MapStyleId>('outdoors');
   const coordsRef = useRef(coordinates);
   const routeRef = useRef(routeCoordinates);

@@ -40,6 +40,7 @@ function contributorFromPosts(posts: PlacePostPreview[]): {
       id: latest.authorId,
       username: null,
       displayName: latest.authorName,
+      avatarUrl: latest.authorAvatarUrl,
     },
     at: latest.createdAt,
   };
