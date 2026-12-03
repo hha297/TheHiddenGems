@@ -1,7 +1,7 @@
 @import '@hiddengems/design-tokens/css';
 @import 'tailwindcss';
 
-/* Faces from apps/web/lib/fonts.ts — JetBrains Mono + Tiny5 logo */
+/* Faces from apps/web/lib/fonts.ts (local OFL woff2) — JetBrains Mono + Tiny5 logo */
 @theme inline {
   --font-sans:
     var(--font-sans-face), ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;

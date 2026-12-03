@@ -3,6 +3,7 @@
 import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { BrandMark } from '@/components/brand/BrandMark';
+import { PublicFooter } from '@/components/marketing/PublicFooter';
 import { cn } from '@/lib/utils';
 
 type AuthShellProps = {
@@ -85,17 +86,25 @@ export function AuthShell({ children, title, description, className }: AuthShell
           </p>
         </aside>
 
-        <main className="flex min-h-0 flex-col overflow-y-auto overscroll-contain px-4 py-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:px-8 sm:py-10 lg:px-10">
-          <div className="mb-8 flex shrink-0 items-center lg:mb-10 lg:hidden">
-            <BrandMark priority className="cursor-pointer" />
+        <main className="flex min-h-0 flex-col overflow-y-auto overscroll-contain">
+          <div className="flex flex-1 flex-col px-4 py-6 sm:px-8 sm:py-10 lg:px-10">
+            <div className="mb-8 flex shrink-0 items-center lg:mb-10 lg:hidden">
+              <BrandMark priority className="cursor-pointer" />
+            </div>
+
+            <div className={cn('mx-auto w-full max-w-md pb-10', className)}>
+              <h2 className="text-xl font-semibold break-words text-[var(--color-ink)] sm:text-2xl">
+                {title}
+              </h2>
+              {description ? (
+                <p className="mt-2 text-sm leading-relaxed text-[var(--color-body)]">{description}</p>
+              ) : null}
+              <div className="mt-8">{children}</div>
+            </div>
           </div>
 
-          <div className={cn('mx-auto w-full max-w-md pb-8', className)}>
-            <h2 className="text-xl font-semibold break-words text-[var(--color-ink)] sm:text-2xl">{title}</h2>
-            {description ? (
-              <p className="mt-2 text-sm leading-relaxed text-[var(--color-body)]">{description}</p>
-            ) : null}
-            <div className="mt-8">{children}</div>
+          <div className="mt-auto shrink-0 border-t border-[var(--color-border)] bg-[var(--color-surface)]">
+            <PublicFooter />
           </div>
         </main>
       </div>

@@ -62,10 +62,16 @@ pnpm exec turbo run build --filter="./packages/*"
 
 ## Supabase
 
+Production project ref: `dwcemmcjvqfrewjxkzsf` (`https://dwcemmcjvqfrewjxkzsf.supabase.co`).
+
 ```bash
-# From repo root, with Supabase CLI installed
+# Local
 supabase start
 supabase db reset   # applies migrations + seed
+
+# Link + push schema to production (account must own the project)
+pnpm db:link
+npx supabase db push
 ```
 
 Generate database types (after linking a project):
