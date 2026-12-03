@@ -239,6 +239,8 @@ export function filterPlaces(
     countryCodes?: string[];
     region?: string | null;
     locality?: string | null;
+    /** When set, only places in this set are shown (Collections map filter). */
+    collectionPlaceIds?: ReadonlySet<string> | null;
   },
 ): PlaceSummary[] {
   const q = options.query.trim().toLowerCase();
@@ -248,8 +250,10 @@ export function filterPlaces(
     null;
   const region = options.region?.trim().toLowerCase() || null;
   const locality = options.locality?.trim().toLowerCase() || null;
+  const collectionIds = options.collectionPlaceIds;
 
   return places.filter((place) => {
+    if (collectionIds && !collectionIds.has(place.id)) return false;
     if (options.categories.length > 0) {
       const slug = place.primaryCategorySlug;
       if (!slug || !options.categories.includes(slug as PlaceCategorySlug)) return false;
@@ -628,6 +632,7 @@ export type PlacePreviewDetails = {
   updatedBy: PlacePerson | null;
   likeCount: number;
   likedByMe: boolean;
+  savedByMe: boolean;
   isOwner: boolean;
 };
 
@@ -688,13 +693,18 @@ async function fetchProfilesByIds(
 async function fetchPlaceLikeState(
   supabase: ReturnType<typeof createClient>,
   placeId: string,
-): Promise<{ likeCount: number; likedByMe: boolean; viewerId: string | null }> {
+): Promise<{
+  likeCount: number;
+  likedByMe: boolean;
+  savedByMe: boolean;
+  viewerId: string | null;
+}> {
   const {
     data: { user },
   } = await supabase.auth.getUser();
   const viewerId = user?.id ?? null;
 
-  const [countResult, myLikeResult] = await Promise.all([
+  const [countResult, myLikeResult, mySaveResult] = await Promise.all([
     supabase
       .from('likes')
       .select('*', { count: 'exact', head: true })
@@ -709,11 +719,20 @@ async function fetchPlaceLikeState(
           .eq('user_id', viewerId)
           .maybeSingle()
       : Promise.resolve({ data: null }),
+    viewerId
+      ? supabase
+          .from('saved_places')
+          .select('place_id')
+          .eq('place_id', placeId)
+          .eq('user_id', viewerId)
+          .maybeSingle()
+      : Promise.resolve({ data: null }),
   ]);
 
   return {
     likeCount: countResult.count ?? 0,
     likedByMe: Boolean(myLikeResult.data),
+    savedByMe: Boolean(mySaveResult.data),
     viewerId,
   };
 }
@@ -729,6 +748,7 @@ export async function fetchPlacePreviewDetails(
     updatedBy: null,
     likeCount: 0,
     likedByMe: false,
+    savedByMe: false,
     isOwner: false,
   };
 
@@ -784,6 +804,7 @@ export async function fetchPlacePreviewDetails(
         updatedBy: null,
         likeCount: likeState.likeCount,
         likedByMe: likeState.likedByMe,
+        savedByMe: likeState.savedByMe,
         isOwner: Boolean(likeState.viewerId && createdById === likeState.viewerId),
       };
     }
@@ -817,6 +838,7 @@ export async function fetchPlacePreviewDetails(
     updatedBy: updatedById ? people.get(updatedById) ?? null : null,
     likeCount: likeState.likeCount,
     likedByMe: likeState.likedByMe,
+    savedByMe: likeState.savedByMe,
     isOwner: Boolean(likeState.viewerId && createdById === likeState.viewerId),
   };
 }

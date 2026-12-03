@@ -77,7 +77,13 @@ export function AccountMenu() {
   }
 
   return (
-    <DropdownMenu.Root>
+    <DropdownMenu.Root
+      onOpenChange={(open) => {
+        if (open && isAuthenticated) {
+          router.prefetch('/profile?tab=collections');
+        }
+      }}
+    >
       <DropdownMenu.Trigger asChild>
         <Button
           variant="outline"
@@ -134,6 +140,7 @@ export function AccountMenu() {
                 <MenuLink
                   href="/profile?tab=collections"
                   icon={<FolderHeart className="h-4 w-4" />}
+                  onIntent={() => router.prefetch('/profile?tab=collections')}
                 >
                   {t('auth:myCollections')}
                 </MenuLink>
@@ -256,14 +263,20 @@ function MenuLink({
   href,
   icon,
   children,
+  onIntent,
 }: {
   href: string;
   icon: React.ReactNode;
   children: React.ReactNode;
+  onIntent?: () => void;
 }) {
   return (
     <DropdownMenu.Item asChild className={menuItemClass}>
-      <Link href={href}>
+      <Link
+        href={href}
+        onPointerEnter={onIntent}
+        onFocus={onIntent}
+      >
         <span className="text-[var(--color-muted)]">{icon}</span>
         {children}
       </Link>

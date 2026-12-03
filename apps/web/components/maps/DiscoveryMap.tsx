@@ -8,10 +8,15 @@ import type {
   MapMouseEvent,
 } from 'mapbox-gl';
 import 'mapbox-gl/dist/mapbox-gl.css';
-import { createMapProviderConfig, WORLD_CAMERA } from '@hiddengems/api/mapbox';
+import {
+  createMapProviderConfig,
+  WORLD_CAMERA,
+  type CollectionRouteSegment,
+} from '@hiddengems/api/mapbox';
 import type { Coordinates, MapMarker, MapStyleId, MapViewport } from '@hiddengems/types';
 import {
   clearHoverFeature,
+  configureStandardBasemapPois,
   ensureHoverLayers,
   ensureInteractionHitLayers,
   featureIdentity,
@@ -19,7 +24,9 @@ import {
   isAlreadyNearLocation,
   isMapStyleReady,
   LocateUserError,
-  pickClickFeatureName,
+  MAP_MAX_ZOOM,
+  mapLabelsMatch,
+  pickClickFeature,
   pickHoverFeature,
   queryGeolocationPermission,
   readLastUserLocation,
@@ -27,6 +34,7 @@ import {
   safeGetSource,
   safeQueryRenderedFeatures,
   setHoverFeature,
+  styleNeedsHitOverlay,
   syncUserLocation,
   writeLastUserLocation,
   writeLocationOptIn,
@@ -43,6 +51,10 @@ const PLACES_LAYER = 'community-places-circles';
 const PLACES_SELECTED_LAYER = 'community-places-selected';
 const TEMP_SOURCE = 'temp-pin';
 const TEMP_LAYER = 'temp-pin-layer';
+const ROUTE_SOURCE = 'collection-routes';
+const ROUTE_CASING_LAYER = 'collection-routes-casing';
+const ROUTE_DRIVING_LAYER = 'collection-routes-driving';
+const ROUTE_WALKING_LAYER = 'collection-routes-walking';
 
 export type MapFlyToOptions = {
   zoom?: number;
@@ -63,6 +75,11 @@ export type DiscoveryMapHandle = {
   /** True when the places GeoJSON source currently includes this place id. */
   hasMarker: (placeId: string) => boolean;
   fitWorld: () => void;
+  /** Fit camera to one or more coordinates (collection filter / multi-pin). */
+  fitBounds: (
+    points: Coordinates[],
+    options?: { padding?: MapFlyToOptions['padding']; maxZoom?: number; duration?: number },
+  ) => void;
   zoomIn: () => void;
   zoomOut: () => void;
   resetNorth: () => void;
@@ -86,6 +103,8 @@ type DiscoveryMapProps = {
   markers?: MapMarker[];
   selectedMarkerId?: string | null;
   temporaryPin?: Coordinates | null;
+  /** Ordered collection path segments (driving solid / walking dashed). */
+  routeSegments?: CollectionRouteSegment[];
   className?: string;
   onViewportChange?: (viewport: MapViewport) => void;
   onBackgroundClick?: (payload: {
@@ -132,6 +151,7 @@ export const DiscoveryMap = forwardRef<DiscoveryMapHandle, DiscoveryMapProps>(fu
     markers = [],
     selectedMarkerId = null,
     temporaryPin = null,
+    routeSegments = [],
     className,
     onViewportChange,
     onBackgroundClick,
@@ -160,6 +180,7 @@ export const DiscoveryMap = forwardRef<DiscoveryMapHandle, DiscoveryMapProps>(fu
   const markersRef = useRef(markers);
   const selectedMarkerIdRef = useRef(selectedMarkerId);
   const temporaryPinRef = useRef(temporaryPin);
+  const routeSegmentsRef = useRef(routeSegments);
   const styleIdRef = useRef(styleId);
   const projectionRef = useRef(projection);
   const [ready, setReady] = useState(false);
@@ -209,9 +230,10 @@ export const DiscoveryMap = forwardRef<DiscoveryMapHandle, DiscoveryMapProps>(fu
     markersRef.current = markers;
     selectedMarkerIdRef.current = selectedMarkerId;
     temporaryPinRef.current = temporaryPin;
+    routeSegmentsRef.current = routeSegments;
     styleIdRef.current = styleId;
     projectionRef.current = projection;
-  }, [markers, selectedMarkerId, temporaryPin, styleId, projection]);
+  }, [markers, selectedMarkerId, temporaryPin, routeSegments, styleId, projection]);
 
   useImperativeHandle(ref, () => ({
     flyTo: (center, zoomOrOptions = 12) => {
@@ -257,6 +279,43 @@ export const DiscoveryMap = forwardRef<DiscoveryMapHandle, DiscoveryMapProps>(fu
         zoom: WORLD_CAMERA.zoom,
         essential: true,
       });
+    },
+    fitBounds: (points, options) => {
+      const map = mapRef.current;
+      const first = points[0];
+      if (!map || !first) return;
+      if (points.length === 1) {
+        map.flyTo({
+          center: [first.longitude, first.latitude],
+          zoom: Math.min(options?.maxZoom ?? 14, 15),
+          duration: options?.duration ?? 1000,
+          padding: options?.padding,
+          essential: true,
+        });
+        return;
+      }
+      let minLng = first.longitude;
+      let maxLng = first.longitude;
+      let minLat = first.latitude;
+      let maxLat = first.latitude;
+      for (const point of points) {
+        minLng = Math.min(minLng, point.longitude);
+        maxLng = Math.max(maxLng, point.longitude);
+        minLat = Math.min(minLat, point.latitude);
+        maxLat = Math.max(maxLat, point.latitude);
+      }
+      map.fitBounds(
+        [
+          [minLng, minLat],
+          [maxLng, maxLat],
+        ],
+        {
+          padding: options?.padding ?? { top: 80, bottom: 80, left: 48, right: 48 },
+          maxZoom: options?.maxZoom ?? 14,
+          duration: options?.duration ?? 1100,
+          essential: true,
+        },
+      );
     },
     zoomIn: () => mapRef.current?.zoomIn(),
     zoomOut: () => mapRef.current?.zoomOut(),
@@ -364,6 +423,7 @@ export const DiscoveryMap = forwardRef<DiscoveryMapHandle, DiscoveryMapProps>(fu
           style: config.styles[styleId].styleUri,
           center: [initialCenter.longitude, initialCenter.latitude],
           zoom: initialZoom,
+          maxZoom: MAP_MAX_ZOOM,
           attributionControl: true,
           projection: projectionRef.current,
         });
@@ -386,12 +446,14 @@ export const DiscoveryMap = forwardRef<DiscoveryMapHandle, DiscoveryMapProps>(fu
 
         const reinstallOverlayLayers = () => {
           // Hit overlays (Standard/Satellite) → hover → markers → user location.
+          configureStandardBasemapPois(map, styleIdRef.current);
           ensureInteractionHitLayers(map, styleIdRef.current);
           ensureHoverLayers(map, styleIdRef.current);
           clearHoverFeature(map);
           hoverIdRef.current = null;
           void syncPlaces(map, markersRef.current, selectedMarkerIdRef.current);
           syncTempPin(map, temporaryPinRef.current);
+          syncRouteSegments(map, routeSegmentsRef.current, styleIdRef.current);
           syncUserLocation(map, userLocationRef.current, styleIdRef.current);
           if (styleIdRef.current === 'outdoors' && config.styles.outdoors.terrainExaggeration) {
             if (!safeGetSource(map, 'mapbox-dem')) {
@@ -482,19 +544,67 @@ export const DiscoveryMap = forwardRef<DiscoveryMapHandle, DiscoveryMapProps>(fu
 
             const placeHits = safeQueryRenderedFeatures(map, event.point, {
               layers: [PLACES_LAYER, PLACES_SELECTED_LAYER, 'community-places-clusters'],
-            });
+            }) as Array<{
+              properties?: Record<string, unknown>;
+              layer?: { id?: string };
+              geometry?: { type?: string; coordinates?: [number, number] };
+            }>;
             if (placeHits.length > 0) {
-              clearSpotHoverTimer();
-              onSpotHoverRef.current?.(null);
-              if (hoverIdRef.current) {
-                clearHoverFeature(map);
-                hoverIdRef.current = null;
+              const hit = placeHits[0];
+              const isCluster =
+                hit?.layer?.id === 'community-places-clusters' ||
+                hit?.properties?.point_count != null;
+              const placeId = !isCluster ? (hit?.properties?.id as string | undefined) : undefined;
+              const placeLabel =
+                typeof hit?.properties?.label === 'string' ? hit.properties.label : '';
+
+              let onPlaceIcon = isCluster;
+              if (!isCluster && hit?.geometry?.type === 'Point' && hit.geometry.coordinates) {
+                try {
+                  const projected = map.project(hit.geometry.coordinates);
+                  const dx = projected.x - event.point.x;
+                  const dy = projected.y - event.point.y;
+                  onPlaceIcon = dx * dx + dy * dy <= 22 * 22;
+                } catch {
+                  onPlaceIcon = false;
+                }
               }
-              map.getCanvas().style.cursor = 'pointer';
-              const hit = placeHits[0] as { properties?: Record<string, unknown>; layer?: { id?: string } };
-              const isCluster = hit.layer?.id === 'community-places-clusters' || hit.properties?.point_count != null;
-              const placeId = !isCluster ? (hit.properties?.id as string | undefined) : undefined;
-              emitPlaceHover(placeId ?? null);
+
+              const hoverPoi = !isCluster
+                ? pickClickFeature(map, event.point, styleIdRef.current)
+                : null;
+              const poiConflicts =
+                Boolean(hoverPoi?.name) && !mapLabelsMatch(hoverPoi?.name, placeLabel);
+
+              if (placeId && onPlaceIcon && !poiConflicts) {
+                clearSpotHoverTimer();
+                onSpotHoverRef.current?.(null);
+                if (hoverIdRef.current) {
+                  clearHoverFeature(map);
+                  hoverIdRef.current = null;
+                }
+                map.getCanvas().style.cursor = 'pointer';
+                emitPlaceHover(placeId);
+                return;
+              }
+
+              if (isCluster) {
+                clearSpotHoverTimer();
+                onSpotHoverRef.current?.(null);
+                if (hoverIdRef.current) {
+                  clearHoverFeature(map);
+                  hoverIdRef.current = null;
+                }
+                map.getCanvas().style.cursor = 'pointer';
+                emitPlaceHover(null);
+                return;
+              }
+              // Distinct basemap POI under the pointer — fall through to POI hover.
+            }
+
+            // Touch / coarse pointers: never emit hover-clear (would dismiss pinned previews).
+            if (window.matchMedia('(hover: none)').matches) {
+              map.getCanvas().style.cursor = '';
               return;
             }
 
@@ -511,12 +621,6 @@ export const DiscoveryMap = forwardRef<DiscoveryMapHandle, DiscoveryMapProps>(fu
                 hoverIdRef.current = null;
               }
               map.getCanvas().style.cursor = 'pointer';
-              return;
-            }
-
-            // Touch / coarse pointers: skip continuous hover simulation + spot prefetch.
-            if (window.matchMedia('(hover: none)').matches) {
-              map.getCanvas().style.cursor = '';
               return;
             }
 
@@ -553,7 +657,9 @@ export const DiscoveryMap = forwardRef<DiscoveryMapHandle, DiscoveryMapProps>(fu
             clearHoverFeature(map);
             hoverIdRef.current = null;
           }
-          emitPlaceHover(null);
+          if (!window.matchMedia('(hover: none)').matches) {
+            emitPlaceHover(null);
+          }
           map.getCanvas().style.cursor = '';
         });
 
@@ -563,24 +669,55 @@ export const DiscoveryMap = forwardRef<DiscoveryMapHandle, DiscoveryMapProps>(fu
             return;
           }
 
-          const features = safeQueryRenderedFeatures(map, event.point, {
+          const placeHits = safeQueryRenderedFeatures(map, event.point, {
             layers: [PLACES_LAYER, PLACES_SELECTED_LAYER],
-          }) as Array<{ properties?: Record<string, unknown> }>;
-          const placeId = features[0]?.properties?.id as string | undefined;
-          if (placeId) {
+          }) as Array<{
+            properties?: Record<string, unknown>;
+            geometry?: { type?: string; coordinates?: [number, number] };
+          }>;
+          const placeHit = placeHits[0];
+          const placeId = placeHit?.properties?.id as string | undefined;
+          const placeLabel =
+            typeof placeHit?.properties?.label === 'string' ? placeHit.properties.label : '';
+
+          // Basemap POI under the pointer (K-Citymarket next to an added Fazer, etc.).
+          const clickFeature = pickClickFeature(map, event.point, styleIdRef.current);
+
+          let placeScreenDist = Number.POSITIVE_INFINITY;
+          if (
+            placeHit?.geometry?.type === 'Point' &&
+            placeHit.geometry.coordinates
+          ) {
+            try {
+              const projected = map.project(placeHit.geometry.coordinates);
+              const dx = projected.x - event.point.x;
+              const dy = projected.y - event.point.y;
+              placeScreenDist = dx * dx + dy * dy;
+            } catch {
+              placeScreenDist = Number.POSITIVE_INFINITY;
+            }
+          }
+
+          const PLACE_ICON_HIT_PX = 22;
+          const onPlaceIcon = placeScreenDist <= PLACE_ICON_HIT_PX * PLACE_ICON_HIT_PX;
+          const poiMatchesPlace =
+            Boolean(clickFeature?.name) && mapLabelsMatch(clickFeature?.name, placeLabel);
+
+          // Community marker wins only when the click is on the icon, and there isn't a
+          // different named basemap POI under the same pointer (mall shop density).
+          if (placeId && onPlaceIcon && (!clickFeature?.name || poiMatchesPlace)) {
             onMarkerClickRef.current?.(placeId);
             return;
           }
 
-          // Prefer labeled POIs (school/shop names on the basemap) over unnamed buildings.
-          const featureName = pickClickFeatureName(map, event.point, styleIdRef.current);
+          const coords = clickFeature?.coordinates ?? {
+            latitude: event.lngLat.lat,
+            longitude: event.lngLat.lng,
+          };
 
           onBackgroundClickRef.current?.({
-            coordinates: {
-              latitude: event.lngLat.lat,
-              longitude: event.lngLat.lng,
-            },
-            featureName,
+            coordinates: coords,
+            featureName: clickFeature?.name ?? null,
           });
         });
 
@@ -684,6 +821,7 @@ export const DiscoveryMap = forwardRef<DiscoveryMapHandle, DiscoveryMapProps>(fu
       hoverIdRef.current = null;
       void syncPlaces(map, markersRef.current, selectedMarkerIdRef.current);
       syncTempPin(map, temporaryPinRef.current);
+      syncRouteSegments(map, routeSegmentsRef.current, styleId);
       syncUserLocation(map, userLocationRef.current, styleId);
 
       if (styleId === 'outdoors' && config.styles.outdoors.terrainExaggeration) {
@@ -722,6 +860,14 @@ export const DiscoveryMap = forwardRef<DiscoveryMapHandle, DiscoveryMapProps>(fu
     if (isMapStyleReady(map)) apply();
     else map.once('style.load', apply);
   }, [temporaryPin, ready]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !ready) return;
+    const apply = () => syncRouteSegments(map, routeSegments, styleId);
+    if (isMapStyleReady(map)) apply();
+    else map.once('style.load', apply);
+  }, [routeSegments, styleId, ready]);
 
   return (
     <div className={className ?? 'relative h-full w-full'}>
@@ -884,6 +1030,109 @@ async function syncPlaces(map: MapboxMap, markers: MapMarker[], selectedMarkerId
       ['==', ['get', 'id'], selectedMarkerId ?? ''],
     ]);
   }
+}
+
+function routesToGeoJSON(segments: CollectionRouteSegment[]) {
+  return {
+    type: 'FeatureCollection' as const,
+    features: segments.map((segment, index) => ({
+      type: 'Feature' as const,
+      id: index,
+      properties: { mode: segment.mode },
+      geometry: {
+        type: 'LineString' as const,
+        coordinates: segment.coordinates,
+      },
+    })),
+  };
+}
+
+function ensureRouteLayers(map: MapboxMap, styleId: MapStyleId) {
+  if (!isMapStyleReady(map)) return;
+  try {
+    if (!safeGetSource(map, ROUTE_SOURCE)) {
+      map.addSource(ROUTE_SOURCE, {
+        type: 'geojson',
+        data: routesToGeoJSON([]),
+      });
+    }
+
+    // Mapbox Standard requires a slot; beforeId breaks addLayer there.
+    const slot = styleNeedsHitOverlay(styleId) ? 'middle' : undefined;
+    const beforeId =
+      !slot && map.getLayer(PLACES_LAYER) ? PLACES_LAYER : undefined;
+
+    const addRouteLayer = (definition: Record<string, unknown> & { id: string }) => {
+      if (map.getLayer(definition.id)) return;
+      const withSlot = slot ? { ...definition, slot } : definition;
+      if (beforeId) {
+        map.addLayer(withSlot as Parameters<MapboxMap['addLayer']>[0], beforeId);
+      } else {
+        map.addLayer(withSlot as Parameters<MapboxMap['addLayer']>[0]);
+      }
+    };
+
+    addRouteLayer({
+      id: ROUTE_CASING_LAYER,
+      type: 'line',
+      source: ROUTE_SOURCE,
+      layout: {
+        'line-cap': 'round',
+        'line-join': 'round',
+      },
+      paint: {
+        'line-color': '#0f2f26',
+        'line-width': 7,
+        'line-opacity': 0.55,
+      },
+    });
+
+    addRouteLayer({
+      id: ROUTE_DRIVING_LAYER,
+      type: 'line',
+      source: ROUTE_SOURCE,
+      filter: ['==', ['get', 'mode'], 'driving'],
+      layout: {
+        'line-cap': 'round',
+        'line-join': 'round',
+      },
+      paint: {
+        'line-color': '#A8D96C',
+        'line-width': 4.5,
+        'line-opacity': 0.95,
+      },
+    });
+
+    addRouteLayer({
+      id: ROUTE_WALKING_LAYER,
+      type: 'line',
+      source: ROUTE_SOURCE,
+      filter: ['==', ['get', 'mode'], 'walking'],
+      layout: {
+        'line-cap': 'round',
+        'line-join': 'round',
+      },
+      paint: {
+        'line-color': '#A8D96C',
+        'line-width': 4.5,
+        'line-opacity': 0.95,
+        'line-dasharray': [1.4, 1.8],
+      },
+    });
+  } catch {
+    /* style mid-swap */
+  }
+}
+
+function syncRouteSegments(
+  map: MapboxMap,
+  segments: CollectionRouteSegment[],
+  styleId: MapStyleId,
+) {
+  if (!isMapStyleReady(map)) return;
+  ensureRouteLayers(map, styleId);
+  const source = safeGetSource(map, ROUTE_SOURCE) as GeoJSONSource | undefined;
+  source?.setData(routesToGeoJSON(segments));
 }
 
 function syncTempPin(map: MapboxMap, temporaryPin: Coordinates | null) {

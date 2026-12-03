@@ -104,9 +104,11 @@ export async function fetchPublicCollectionsForUser(
   const supabase = createClient();
   const { data: cols, error } = await supabase
     .from('collections')
-    .select('id, name, description, is_default, is_public, icon_key, color_key')
+    .select(
+      'id, name, description, is_default, is_public, visibility, icon_key, color_key, cover_image_url',
+    )
     .eq('owner_id', userId)
-    .eq('is_public', true)
+    .eq('visibility', 'public')
     .order('created_at', { ascending: true });
 
   if (error) throw new Error(error.message || 'Failed to load collections');
@@ -127,14 +129,20 @@ export async function fetchPublicCollectionsForUser(
   return cols.map((col) => {
     const iconRaw = (col.icon_key as string | null) ?? 'bookmark';
     const colorRaw = (col.color_key as string | null) ?? 'forest';
+    const visibility =
+      col.visibility === 'public' || col.visibility === 'unlisted' || col.visibility === 'private'
+        ? col.visibility
+        : 'public';
     return {
       id: col.id as string,
       name: col.name as string,
       description: (col.description as string | null) ?? null,
       isDefault: Boolean(col.is_default),
-      isPublic: Boolean(col.is_public),
+      isPublic: visibility === 'public',
+      visibility,
       iconKey: isCollectionIconKey(iconRaw) ? iconRaw : 'bookmark',
       colorKey: isCollectionColorKey(colorRaw) ? colorRaw : 'forest',
+      coverImageUrl: (col.cover_image_url as string | null) ?? null,
       placeCount: counts.get(col.id as string) ?? 0,
     };
   });
@@ -146,6 +154,6 @@ export async function countPublicCollectionsForUser(userId: string): Promise<num
     .from('collections')
     .select('*', { count: 'exact', head: true })
     .eq('owner_id', userId)
-    .eq('is_public', true);
+    .eq('visibility', 'public');
   return count ?? 0;
 }

@@ -20,6 +20,9 @@
     "format:check": "prettier --check \"**/*.{ts,tsx,js,jsx,json,md,css}\"",
     "db:link": "supabase link --project-ref dwcemmcjvqfrewjxkzsf",
     "db:push": "supabase db push --remote",
+    "db:start": "supabase start",
+    "db:stop": "supabase stop",
+    "db:status": "supabase status",
     "db:login": "supabase login",
     "clean": "turbo run clean && rimraf node_modules"
   },

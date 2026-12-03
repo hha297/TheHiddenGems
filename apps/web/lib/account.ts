@@ -1,11 +1,7 @@
 import type { PlaceCardData } from '@/components/place/PlaceCard';
-import {
-  isCollectionColorKey,
-  isCollectionIconKey,
-  type CollectionColorKey,
-  type CollectionIconKey,
-} from '@/lib/collection-style';
-import { setPlaceInCollection } from '@/lib/place-detail';
+import type { CollectionColorKey, CollectionIconKey } from '@/lib/collection-style';
+import type { CollectionRecord, CollectionVisibility } from '@/lib/collections';
+import { invalidateUserCollections, setPlaceInCollection } from '@/lib/place-detail';
 import { createClient } from '@/lib/supabase/client';
 
 type SupabaseClient = ReturnType<typeof createClient>;
@@ -19,6 +15,7 @@ async function enrichPlaceCards(
     locality: string | null;
     country_code: string | null;
     region?: string | null;
+    address_line?: string | null;
     status?: string;
     moderation_status?: string;
   }>,
@@ -83,6 +80,7 @@ async function enrichPlaceCards(
     locality: row.locality,
     countryCode: row.country_code,
     region: row.region ?? null,
+    addressLine: row.address_line ?? null,
     primaryCategorySlug: catByPlace.get(row.id) ?? null,
     coverMediaUrl: coverByPlace.get(row.id) ?? null,
     savedByMe: options?.savedByMe,
@@ -108,7 +106,7 @@ export async function listSavedPlacesForUser(): Promise<PlaceCardData[]> {
   const ids = saved.map((row) => row.place_id as string);
   const { data: places } = await supabase
     .from('places')
-    .select('id, slug, name, locality, country_code, region')
+    .select('id, slug, name, locality, country_code, region, address_line')
     .in('id', ids);
   if (!places?.length) return [];
 
@@ -122,6 +120,7 @@ export async function listSavedPlacesForUser(): Promise<PlaceCardData[]> {
     locality: string | null;
     country_code: string | null;
     region: string | null;
+    address_line: string | null;
   }>;
 
   return enrichPlaceCards(supabase, ordered, { savedByMe: true, userId: user.id });
@@ -133,129 +132,49 @@ export type AccountCollection = {
   description: string | null;
   isDefault: boolean;
   isPublic: boolean;
+  visibility: CollectionVisibility;
   iconKey: CollectionIconKey;
   colorKey: CollectionColorKey;
+  coverImageUrl: string | null;
   placeCount: number;
 };
 
-function mapAccountCollection(
-  col: Record<string, unknown>,
-  placeCount: number,
-): AccountCollection {
-  const iconRaw = (col.icon_key as string | null) ?? 'bookmark';
-  const colorRaw = (col.color_key as string | null) ?? 'forest';
+function toAccountCollection(col: CollectionRecord): AccountCollection {
   return {
-    id: col.id as string,
-    name: col.name as string,
-    description: (col.description as string | null) ?? null,
-    isDefault: Boolean(col.is_default),
-    isPublic: Boolean(col.is_public),
-    iconKey: isCollectionIconKey(iconRaw) ? iconRaw : 'bookmark',
-    colorKey: isCollectionColorKey(colorRaw) ? colorRaw : 'forest',
-    placeCount,
+    id: col.id,
+    name: col.name,
+    description: col.description,
+    isDefault: col.isDefault,
+    isPublic: col.isPublic,
+    visibility: col.visibility,
+    iconKey: col.iconKey,
+    colorKey: col.colorKey,
+    coverImageUrl: col.coverImageUrl,
+    placeCount: col.placeCount,
   };
 }
 
 export async function listCollectionsForUser(): Promise<AccountCollection[]> {
-  const supabase = createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) return [];
-
-  const { data: cols } = await supabase
-    .from('collections')
-    .select('id, name, description, is_default, is_public, icon_key, color_key')
-    .eq('owner_id', user.id)
-    .order('created_at', { ascending: true });
-  if (!cols?.length) return [];
-
-  const ids = cols.map((col) => col.id as string);
-  const { data: links } = await supabase
-    .from('collection_places')
-    .select('collection_id')
-    .in('collection_id', ids);
-
-  const counts = new Map<string, number>();
-  for (const link of links ?? []) {
-    const id = link.collection_id as string;
-    counts.set(id, (counts.get(id) ?? 0) + 1);
-  }
-
-  return cols.map((col) =>
-    mapAccountCollection(col as Record<string, unknown>, counts.get(col.id as string) ?? 0),
-  );
+  const { listOwnedCollections } = await import('@/lib/collections');
+  const cols = await listOwnedCollections();
+  return cols.map(toAccountCollection);
 }
 
 export async function listPlacesInCollection(collectionId: string): Promise<PlaceCardData[]> {
-  const supabase = createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) return [];
-
-  const { data: col } = await supabase
-    .from('collections')
-    .select('id')
-    .eq('id', collectionId)
-    .eq('owner_id', user.id)
-    .maybeSingle();
-  if (!col) return [];
-
-  const { data: links } = await supabase
-    .from('collection_places')
-    .select('place_id, sort_order')
-    .eq('collection_id', collectionId)
-    .order('sort_order', { ascending: true });
-  if (!links?.length) return [];
-
-  const ids = links.map((link) => link.place_id as string);
-  const { data: places } = await supabase
-    .from('places')
-    .select('id, slug, name, locality, country_code, region')
-    .in('id', ids);
-  if (!places?.length) return [];
-
-  const byId = new Map(places.map((place) => [place.id as string, place]));
-  const ordered = ids
-    .map((id) => byId.get(id))
-    .filter(Boolean) as Array<{
-    id: string;
-    slug: string;
-    name: string;
-    locality: string | null;
-    country_code: string | null;
-    region: string | null;
-  }>;
-
-  return enrichPlaceCards(supabase, ordered, { savedByMe: true, userId: user.id });
+  const { listPlacesInCollection: listPlaces } = await import('@/lib/collections');
+  return listPlaces(collectionId);
 }
 
 export async function getCollectionForUser(
   collectionId: string,
-): Promise<(AccountCollection & { isOwner: boolean }) | null> {
-  const supabase = createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) return null;
-
-  const { data: col } = await supabase
-    .from('collections')
-    .select('id, name, description, is_default, is_public, icon_key, color_key, owner_id')
-    .eq('id', collectionId)
-    .or(`owner_id.eq.${user.id},is_public.eq.true`)
-    .maybeSingle();
+): Promise<(AccountCollection & { isOwner: boolean; savedByMe?: boolean }) | null> {
+  const { getCollectionById } = await import('@/lib/collections');
+  const col = await getCollectionById(collectionId);
   if (!col) return null;
-
-  const { count } = await supabase
-    .from('collection_places')
-    .select('place_id', { count: 'exact', head: true })
-    .eq('collection_id', collectionId);
-
   return {
-    ...mapAccountCollection(col as Record<string, unknown>, count ?? 0),
-    isOwner: (col.owner_id as string) === user.id,
+    ...toAccountCollection(col),
+    isOwner: col.isOwner,
+    savedByMe: col.savedByMe,
   };
 }
 
@@ -272,37 +191,14 @@ export async function updateCollectionMeta(
     name?: string;
     description?: string | null;
     isPublic?: boolean;
+    visibility?: CollectionVisibility;
     iconKey?: CollectionIconKey;
     colorKey?: CollectionColorKey;
+    coverImageUrl?: string | null;
   },
 ): Promise<void> {
-  const supabase = createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) throw new Error('unauthenticated');
-
-  const patch: Record<string, unknown> = {};
-  if (typeof input.name === 'string') {
-    const trimmed = input.name.trim();
-    if (!trimmed) throw new Error('empty_name');
-    patch.name = trimmed;
-  }
-  if (input.description !== undefined) {
-    patch.description = input.description?.trim() || null;
-  }
-  if (typeof input.isPublic === 'boolean') {
-    patch.is_public = input.isPublic;
-  }
-  if (input.iconKey) patch.icon_key = input.iconKey;
-  if (input.colorKey) patch.color_key = input.colorKey;
-
-  const { error } = await supabase
-    .from('collections')
-    .update(patch)
-    .eq('id', collectionId)
-    .eq('owner_id', user.id);
-  if (error) throw error;
+  const { updateCollectionMeta: updateMeta } = await import('@/lib/collections');
+  await updateMeta(collectionId, input);
 }
 
 export async function deleteCollection(collectionId: string): Promise<void> {
@@ -323,6 +219,7 @@ export async function deleteCollection(collectionId: string): Promise<void> {
 
   const { error } = await supabase.from('collections').delete().eq('id', collectionId);
   if (error) throw error;
+  invalidateUserCollections('all');
 }
 
 export type AccountContribution = {

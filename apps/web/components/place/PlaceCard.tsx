@@ -4,23 +4,35 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Bookmark, Flag, Heart, MapPin, MoreHorizontal, Pencil, Share2, Trash2, Users } from 'lucide-react';
-import { getCategoryBySlug } from '@hiddengems/categories';
+import {
+  Bookmark,
+  Flag,
+  Heart,
+  MapPin,
+  MoreHorizontal,
+  Pencil,
+  Share2,
+  Trash2,
+  Users,
+  X,
+} from 'lucide-react';
+import { getCategoryBySlug, getCategoryColor } from '@hiddengems/categories';
 import { AuthRequiredDialog } from '@/components/auth/AuthRequiredDialog';
 import { CategoryVisual } from '@/components/place/CategoryVisual';
 import { PlaceQuickEditDialog, type PlaceQuickEditPatch } from '@/components/place/PlaceQuickEditDialog';
 import { ReportDialog } from '@/components/place/ReportDialog';
 import { SaveCollectionDialog } from '@/components/place/SaveCollectionDialog';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
-import { iconLabelClass, iconLabelStartClass } from '@/components/ui/icon-label';
+import { iconLabelStartClass } from '@/components/ui/icon-label';
 import { UserIdentity } from '@/components/social/UserIdentity';
 import { UserAvatar } from '@/components/ui/user-avatar';
 import { persistAuthReturn, useAuth } from '@/components/providers/AuthProvider';
 import { useToast } from '@/components/ui/toast';
 import { buildAuthHref } from '@/lib/auth/redirect';
 import { getCategoryIcon } from '@/lib/category-icons';
+import { formatPlaceLocationLine } from '@/lib/format-place-location';
 import { formatRelativeTime } from '@/lib/format-relative-time';
-import { togglePlaceLike } from '@/lib/place-detail';
+import { prefetchUserCollections, togglePlaceLike } from '@/lib/place-detail';
 import {
   announcePlaceCardMenuOpen,
   subscribePlaceCardMenuOpen,
@@ -35,6 +47,7 @@ export type PlaceCardData = {
   locality: string | null;
   countryCode: string | null;
   region?: string | null;
+  addressLine?: string | null;
   primaryCategorySlug: string | null;
   coverMediaUrl: string | null;
   createdBy?: PlacePerson | null;
@@ -57,6 +70,8 @@ type PlaceCardProps = {
   onSaveChange?: (saved: boolean) => void;
   onUpdated?: (patch: PlaceQuickEditPatch) => void;
   onDeleted?: () => void;
+  /** Map preview close control — rendered beside like/save so it does not cover bookmark. */
+  onClose?: () => void;
   footer?: ReactNode;
 };
 
@@ -71,6 +86,7 @@ export function PlaceCard({
   onSaveChange,
   onUpdated,
   onDeleted,
+  onClose,
   footer,
 }: PlaceCardProps) {
   const { t, i18n } = useTranslation(['places', 'categories', 'common', 'auth']);
@@ -126,7 +142,8 @@ export function PlaceCard({
     ? getCategoryBySlug(place.primaryCategorySlug)
     : undefined;
   const CategoryIcon = category ? getCategoryIcon(category.icon) : null;
-  const location = [place.locality, place.region, place.countryCode].filter(Boolean).join(', ');
+  const categoryColor = getCategoryColor(place.primaryCategorySlug);
+  const location = formatPlaceLocationLine(place, i18n.language);
   const detailHref = href ?? `/places/${place.slug}`;
   const isCompact = variant === 'compact';
   const isMap = variant === 'map';
@@ -173,10 +190,16 @@ export function PlaceCard({
     }
   }
 
+  function warmSaveCollections() {
+    if (!ready || !isAuthenticated) return;
+    prefetchUserCollections(place.id);
+  }
+
   function handleSave(e: MouseEvent) {
     e.preventDefault();
     e.stopPropagation();
     if (!requireAuth()) return;
+    prefetchUserCollections(place.id);
     setSaveOpen(true);
   }
 
@@ -240,7 +263,7 @@ export function PlaceCard({
     <div
       className={cn(
         'relative overflow-hidden bg-[var(--color-surface-soft)]',
-        isCompact ? 'aspect-[3/2]' : isMap ? 'aspect-[16/10]' : 'aspect-[4/3]',
+        isCompact ? 'aspect-[3/2]' : isMap ? 'aspect-[16/9]' : 'aspect-[4/3]',
       )}
     >
       {place.coverMediaUrl ? (
@@ -264,32 +287,50 @@ export function PlaceCard({
         {category ? (
           <span
             className={cn(
-              iconLabelClass,
-              'pointer-events-none max-w-[70%] gap-1 truncate rounded-[var(--radius-sm)] bg-[var(--color-surface)]/94 px-2 py-2 text-xs font-semibold tracking-wide text-[var(--color-ink)] shadow-[var(--shadow-low)] backdrop-blur-sm',
+              'pointer-events-none inline-flex h-7 max-w-[70%] items-center gap-1 truncate rounded-[var(--radius-sm)] px-2 text-xs font-semibold leading-none tracking-wide text-white shadow-[var(--shadow-low)] ring-1 ring-white/20 backdrop-blur-sm',
+              '[&_svg]:block [&_svg]:size-3.5 [&_svg]:shrink-0 [&_svg]:-translate-y-0.5',
+              '[&>span]:-translate-y-0.5',
+              isMap && 'max-w-[min(9.5rem,42%)]',
             )}
+            style={{ backgroundColor: categoryColor }}
+            title={t(`categories:${category.labelKey}`)}
           >
             {CategoryIcon ? <CategoryIcon strokeWidth={2.2} aria-hidden /> : null}
-            <span className="truncate">{t(`categories:${category.labelKey}`)}</span>
+            <span className="truncate leading-none">{t(`categories:${category.labelKey}`)}</span>
           </span>
         ) : (
           <span />
         )}
-        <div className="flex items-center gap-1">
+        <div className="flex shrink-0 items-center gap-1.5">
           <ActionIcon
             label={t('places:like')}
             active={liked}
             pulse={likePulse}
             onClick={handleLike}
           >
-            <Heart className={cn('h-3.5 w-3.5', liked && 'fill-current')} />
+            <Heart className={cn('size-4', liked && 'fill-current')} />
           </ActionIcon>
           <ActionIcon
             label={saved ? t('places:saved') : t('places:save')}
             active={saved}
             onClick={handleSave}
+            onPointerEnter={warmSaveCollections}
+            onFocus={warmSaveCollections}
           >
-            <Bookmark className={cn('h-3.5 w-3.5', saved && 'fill-current')} />
+            <Bookmark className={cn('size-4', saved && 'fill-current')} />
           </ActionIcon>
+          {onClose ? (
+            <ActionIcon
+              label={t('common:close')}
+              onClick={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                onClose();
+              }}
+            >
+              <X className="size-4" />
+            </ActionIcon>
+          ) : null}
         </div>
       </div>
     </div>
@@ -546,20 +587,27 @@ function ActionIcon({
   active,
   pulse,
   onClick,
+  onPointerEnter,
+  onFocus,
 }: {
   children: ReactNode;
   label: string;
   active?: boolean;
   pulse?: boolean;
   onClick: (e: MouseEvent) => void;
+  onPointerEnter?: () => void;
+  onFocus?: () => void;
 }) {
   return (
     <button
       type="button"
       aria-label={label}
       onClick={onClick}
+      onPointerEnter={onPointerEnter}
+      onFocus={onFocus}
       className={cn(
-        'inline-flex h-8 w-8 items-center justify-center rounded-full bg-[var(--color-surface)]/94 text-[var(--color-ink)] shadow-[var(--shadow-low)] backdrop-blur-sm transition',
+        'inline-flex size-9 shrink-0 aspect-square items-center justify-center rounded-full p-0',
+        'bg-[var(--color-surface)]/94 text-[var(--color-ink)] shadow-[var(--shadow-low)] backdrop-blur-sm transition',
         'hover:scale-105 hover:bg-[var(--color-surface)]',
         active && 'text-[var(--color-primary)]',
         pulse && 'animate-[place-like_0.32s_ease-out]',

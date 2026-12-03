@@ -111,7 +111,7 @@ export function NotificationBell() {
         <Popover.Content
           align="end"
           sideOffset={8}
-          className="z-[70] w-[min(100vw-1.5rem,22rem)] overflow-hidden rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface)] shadow-[var(--shadow-medium)]"
+          className="z-[70] w-[min(100vw-1.5rem,28rem)] overflow-hidden rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface)] shadow-[var(--shadow-medium)]"
         >
           <div className="flex items-center justify-between gap-2 border-b border-[var(--color-border)] px-4 py-3">
             <p className="text-sm font-semibold text-[var(--color-ink)]">{t('social:notifications')}</p>

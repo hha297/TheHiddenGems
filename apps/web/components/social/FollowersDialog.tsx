@@ -4,10 +4,11 @@ import { useCallback, useEffect, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import { useTranslation } from 'react-i18next';
 import { Search, X } from 'lucide-react';
+import { useAuth } from '@/components/providers/AuthProvider';
 import { UserListItem } from '@/components/social/UserListItem';
 import { Button } from '@/components/ui/button';
-import { listFollowUsers } from '@/lib/social/follows';
-import type { FollowListKind } from '@/lib/social/types';
+import { listFollowUsers, listViewerFollowingAmong } from '@/lib/social/follows';
+import type { FollowListKind, PublicUserSummary } from '@/lib/social/types';
 import { cn } from '@/lib/utils';
 
 const PAGE_SIZE = 24;
@@ -21,16 +22,45 @@ type FollowersDialogProps = {
 
 export function FollowersDialog({ open, onOpenChange, userId, kind }: FollowersDialogProps) {
   const { t } = useTranslation(['social', 'common', 'auth']);
+  const { user: viewer } = useAuth();
   const [query, setQuery] = useState('');
   const [offset, setOffset] = useState(0);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [users, setUsers] = useState<
-    Awaited<ReturnType<typeof listFollowUsers>>['users']
-  >([]);
+  const [users, setUsers] = useState<PublicUserSummary[]>([]);
+  const [followingIds, setFollowingIds] = useState<Set<string>>(() => new Set());
 
   const title = kind === 'followers' ? t('social:followers') : t('social:followingCount');
+
+  const syncFollowingState = useCallback(
+    async (list: PublicUserSummary[], replace: boolean) => {
+      if (!viewer?.id) {
+        if (replace) setFollowingIds(new Set());
+        return;
+      }
+      // Own Following list: every row is someone the viewer follows.
+      if (kind === 'following' && userId === viewer.id) {
+        setFollowingIds((prev) => {
+          const next = replace ? new Set<string>() : new Set(prev);
+          for (const row of list) next.add(row.id);
+          return next;
+        });
+        return;
+      }
+      try {
+        const ids = await listViewerFollowingAmong(list.map((row) => row.id));
+        setFollowingIds((prev) => {
+          const next = replace ? new Set<string>() : new Set(prev);
+          for (const id of ids) next.add(id);
+          return next;
+        });
+      } catch {
+        /* keep prior follow badges */
+      }
+    },
+    [kind, userId, viewer?.id],
+  );
 
   const load = useCallback(
     async (append: boolean) => {
@@ -48,13 +78,14 @@ export function FollowersDialog({ open, onOpenChange, userId, kind }: FollowersD
         setTotal(result.total);
         setOffset(nextOffset + result.users.length);
         setUsers((prev) => (append ? [...prev, ...result.users] : result.users));
+        await syncFollowingState(result.users, !append);
       } catch {
         setError(t('auth:loadFailed'));
       } finally {
         setLoading(false);
       }
     },
-    [userId, kind, query, offset, t],
+    [userId, kind, query, offset, t, syncFollowingState],
   );
 
   useEffect(() => {
@@ -128,7 +159,18 @@ export function FollowersDialog({ open, onOpenChange, userId, kind }: FollowersD
               <ul>
                 {users.map((user) => (
                   <li key={user.id} className="border-b border-[var(--color-border)]/60 last:border-0">
-                    <UserListItem user={user} />
+                    <UserListItem
+                      user={user}
+                      initialFollowing={followingIds.has(user.id)}
+                      onFollowChange={(following) => {
+                        setFollowingIds((prev) => {
+                          const next = new Set(prev);
+                          if (following) next.add(user.id);
+                          else next.delete(user.id);
+                          return next;
+                        });
+                      }}
+                    />
                   </li>
                 ))}
               </ul>

@@ -1,12 +1,15 @@
 'use client';
 
 import dynamic from 'next/dynamic';
+import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   Bookmark,
+  Car,
   Flag,
+  Footprints,
   Heart,
   ImagePlus,
   MapPin,
@@ -15,14 +18,22 @@ import {
   Navigation,
   Share2,
   Trash2,
+  X,
 } from 'lucide-react';
+import { SiGooglemaps } from 'react-icons/si';
+import {
+  fetchMapboxRoute,
+  type MapboxRouteResult,
+  type RouteTravelMode,
+} from '@hiddengems/api/mapbox';
 import { getCategoryBySlug, getCategoryColor } from '@hiddengems/categories';
+import type { Coordinates } from '@hiddengems/types';
 import { AuthRequiredDialog } from '@/components/auth/AuthRequiredDialog';
 import { SiteHeader } from '@/components/layout/SiteHeader';
 import { PlaceAttribution } from '@/components/maps/PlaceAttribution';
-import { PlaceCard } from '@/components/place/PlaceCard';
 import { PlaceEditPanel } from '@/components/place/PlaceEditPanel';
 import { PlaceGallery } from '@/components/place/PlaceGallery';
+import { RelatedPlacesCarousel } from '@/components/place/RelatedPlacesCarousel';
 import { ReportDialog } from '@/components/place/ReportDialog';
 import { SaveCollectionDialog } from '@/components/place/SaveCollectionDialog';
 import { Button } from '@/components/ui/button';
@@ -52,8 +63,51 @@ import {
   type PlaceContribution,
   type PlaceDetailData,
 } from '@/lib/place-detail';
+import { LocateUserError, resolveUserLocation } from '@/lib/map-interactions';
 import { cachePlaceSummaryForMap } from '@/lib/places';
 import { cn } from '@/lib/utils';
+
+function formatRouteDistance(meters: number, locale: string) {
+  if (meters >= 1000) {
+    return new Intl.NumberFormat(locale, {
+      style: 'unit',
+      unit: 'kilometer',
+      unitDisplay: 'short',
+      maximumFractionDigits: 1,
+    }).format(meters / 1000);
+  }
+  return new Intl.NumberFormat(locale, {
+    style: 'unit',
+    unit: 'meter',
+    unitDisplay: 'short',
+    maximumFractionDigits: 0,
+  }).format(Math.round(meters));
+}
+
+function formatRouteDuration(seconds: number, locale: string) {
+  const minutes = Math.max(1, Math.round(seconds / 60));
+  if (minutes < 60) {
+    return new Intl.NumberFormat(locale, {
+      style: 'unit',
+      unit: 'minute',
+      unitDisplay: 'short',
+    }).format(minutes);
+  }
+  const hours = Math.floor(minutes / 60);
+  const rem = minutes % 60;
+  const hourPart = new Intl.NumberFormat(locale, {
+    style: 'unit',
+    unit: 'hour',
+    unitDisplay: 'short',
+  }).format(hours);
+  if (!rem) return hourPart;
+  const minPart = new Intl.NumberFormat(locale, {
+    style: 'unit',
+    unit: 'minute',
+    unitDisplay: 'short',
+  }).format(rem);
+  return `${hourPart} ${minPart}`;
+}
 
 const PlaceDetailMap = dynamic(
   () => import('@/components/maps/PlaceDetailMap').then((mod) => mod.PlaceDetailMap),
@@ -96,12 +150,136 @@ export function PlaceDetailView({ initial, mapboxToken }: PlaceDetailViewProps) 
   const [deleteBusy, setDeleteBusy] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [creatorFollowing, setCreatorFollowing] = useState(false);
+  const [directionsOpen, setDirectionsOpen] = useState(false);
+  const [directionsMode, setDirectionsMode] = useState<RouteTravelMode>('walking');
+  const [directionsLoading, setDirectionsLoading] = useState(false);
+  const [directionsRoute, setDirectionsRoute] = useState<MapboxRouteResult | null>(null);
+  const [userLocation, setUserLocation] = useState<Coordinates | null>(null);
+  const [navigating, setNavigating] = useState(false);
+  const watchIdRef = useRef<number | null>(null);
+  const directionsAbortRef = useRef<AbortController | null>(null);
+  const mapSectionRef = useRef<HTMLElement | null>(null);
+  const userLocationRef = useRef<Coordinates | null>(null);
+  userLocationRef.current = userLocation;
 
   useEffect(() => {
     if (searchParams.get('edit') === '1' && data.isOwner) {
       setEditing(true);
     }
   }, [searchParams, data.isOwner]);
+
+  useEffect(() => {
+    return () => {
+      directionsAbortRef.current?.abort();
+      if (watchIdRef.current != null && navigator.geolocation) {
+        navigator.geolocation.clearWatch(watchIdRef.current);
+      }
+    };
+  }, []);
+
+  async function loadDirections(mode: RouteTravelMode, origin: Coordinates) {
+    if (!mapboxToken || !data.coordinates) return;
+    directionsAbortRef.current?.abort();
+    const abort = new AbortController();
+    directionsAbortRef.current = abort;
+    setDirectionsLoading(true);
+    try {
+      const route = await fetchMapboxRoute({
+        config: { accessToken: mapboxToken },
+        from: origin,
+        to: data.coordinates,
+        mode,
+        language: i18n.language?.slice(0, 2),
+        signal: abort.signal,
+      });
+      if (abort.signal.aborted) return;
+      setDirectionsRoute(route);
+    } catch (error) {
+      if (abort.signal.aborted) return;
+      pushToast({
+        tone: 'error',
+        title:
+          error instanceof Error && /failed|No route/i.test(error.message)
+            ? t('places:directionsFailed')
+            : t('places:directionsFailed'),
+      });
+    } finally {
+      if (!abort.signal.aborted) setDirectionsLoading(false);
+    }
+  }
+
+  function stopWatchingLocation() {
+    if (watchIdRef.current != null && navigator.geolocation) {
+      navigator.geolocation.clearWatch(watchIdRef.current);
+      watchIdRef.current = null;
+    }
+  }
+
+  function startWatchingLocation() {
+    if (!navigator.geolocation) return;
+    stopWatchingLocation();
+    watchIdRef.current = navigator.geolocation.watchPosition(
+      (position) => {
+        setUserLocation({
+          latitude: position.coords.latitude,
+          longitude: position.coords.longitude,
+        });
+      },
+      () => {
+        /* keep last known point */
+      },
+      { enableHighAccuracy: true, maximumAge: 5_000, timeout: 20_000 },
+    );
+  }
+
+  async function handleGetDirections() {
+    if (!data.coordinates || !mapboxToken) return;
+    setDirectionsOpen(true);
+    mapSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    setDirectionsLoading(true);
+    try {
+      const location = await resolveUserLocation();
+      setUserLocation(location.coordinates);
+      startWatchingLocation();
+      await loadDirections(directionsMode, location.coordinates);
+    } catch (error) {
+      setDirectionsLoading(false);
+      const needLocation =
+        error instanceof LocateUserError &&
+        (error.code === 'denied' || error.code === 'unsupported');
+      pushToast({
+        tone: 'error',
+        title: needLocation ? t('places:directionsNeedLocation') : t('places:directionsFailed'),
+      });
+    }
+  }
+
+  function handleCloseDirections() {
+    directionsAbortRef.current?.abort();
+    stopWatchingLocation();
+    setDirectionsOpen(false);
+    setNavigating(false);
+    setDirectionsRoute(null);
+    setUserLocation(null);
+    setDirectionsLoading(false);
+  }
+
+  async function handleDirectionsModeChange(mode: RouteTravelMode) {
+    setDirectionsMode(mode);
+    if (!userLocation) return;
+    await loadDirections(mode, userLocation);
+  }
+
+  // While navigating, refresh the route periodically from the live position.
+  useEffect(() => {
+    if (!navigating || !directionsOpen) return;
+    const handle = window.setInterval(() => {
+      const origin = userLocationRef.current;
+      if (origin) void loadDirections(directionsMode, origin);
+    }, 45_000);
+    return () => window.clearInterval(handle);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- stable nav loop
+  }, [navigating, directionsOpen, directionsMode]);
 
   // Warm map focus cache + marker bitmaps while the user is still on details.
   useEffect(() => {
@@ -303,10 +481,10 @@ export function PlaceDetailView({ initial, mapboxToken }: PlaceDetailViewProps) 
       contributions: d.contributions.map((c) =>
         c.id === post.id
           ? {
-              ...c,
-              likedByMe: !prev,
-              likeCount: Math.max(0, c.likeCount + (prev ? -1 : 1)),
-            }
+            ...c,
+            likedByMe: !prev,
+            likeCount: Math.max(0, c.likeCount + (prev ? -1 : 1)),
+          }
           : c,
       ),
     }));
@@ -318,10 +496,10 @@ export function PlaceDetailView({ initial, mapboxToken }: PlaceDetailViewProps) 
         contributions: d.contributions.map((c) =>
           c.id === post.id
             ? {
-                ...c,
-                likedByMe: prev,
-                likeCount: Math.max(0, c.likeCount + (prev ? 1 : -1)),
-              }
+              ...c,
+              likedByMe: prev,
+              likeCount: Math.max(0, c.likeCount + (prev ? 1 : -1)),
+            }
             : c,
         ),
       }));
@@ -517,57 +695,55 @@ export function PlaceDetailView({ initial, mapboxToken }: PlaceDetailViewProps) 
           </div>
 
           <div className="mt-6 flex flex-col gap-5 border-y border-[var(--color-border)]/80 py-5 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex min-w-0 flex-wrap items-center gap-x-5 gap-y-3">
+            <div className="flex min-w-0 flex-wrap items-center gap-x-8 gap-y-3">
               {data.createdBy ? (
-                <div className="flex min-w-0 flex-wrap items-center gap-3">
-                  {data.createdBy.username ? (
-                    <UserIdentity
-                      username={data.createdBy.username}
-                      displayName={data.createdBy.displayName}
-                      avatarUrl={data.createdBy.avatarUrl}
-                      subtitle={`${t('places:createdThisPlace')}${
-                        formatRelativeTime(data.createdAt, i18n.language)
-                          ? ` · ${formatRelativeTime(data.createdAt, i18n.language)}`
-                          : ''
+                data.createdBy.username ? (
+                  <UserIdentity
+                    className="min-w-0"
+                    username={data.createdBy.username}
+                    displayName={data.createdBy.displayName}
+                    avatarUrl={data.createdBy.avatarUrl}
+                    subtitle={`${t('places:createdThisPlace')}${formatRelativeTime(data.createdAt, i18n.language)
+                      ? ` · ${formatRelativeTime(data.createdAt, i18n.language)}`
+                      : ''
                       }`}
+                    size="md"
+                    nameAction={
+                      <FollowButton
+                        userId={data.createdBy.id}
+                        initialFollowing={creatorFollowing}
+                        variant="text"
+                        onChange={setCreatorFollowing}
+                      />
+                    }
+                  />
+                ) : (
+                  <div className="flex min-w-0 items-center gap-3">
+                    <UserAvatar
+                      name={data.createdBy.displayName}
+                      imageUrl={data.createdBy.avatarUrl}
                       size="md"
                     />
-                  ) : (
-                    <div className="flex min-w-0 items-center gap-3">
-                      <UserAvatar
-                        name={data.createdBy.displayName}
-                        imageUrl={data.createdBy.avatarUrl}
-                        size="md"
-                      />
-                      <div className="min-w-0">
-                        <p className="truncate text-sm font-semibold text-[var(--color-ink)]">
-                          {data.createdBy.displayName}
-                        </p>
-                        <p className="text-xs text-[var(--color-muted)]">
-                          {t('places:createdThisPlace')}
-                          {formatRelativeTime(data.createdAt, i18n.language)
-                            ? ` · ${formatRelativeTime(data.createdAt, i18n.language)}`
-                            : ''}
-                        </p>
-                      </div>
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-semibold text-[var(--color-ink)]">
+                        {data.createdBy.displayName}
+                      </p>
+                      <p className="mt-1.5 text-xs text-[var(--color-muted)]">
+                        {t('places:createdThisPlace')}
+                        {formatRelativeTime(data.createdAt, i18n.language)
+                          ? ` · ${formatRelativeTime(data.createdAt, i18n.language)}`
+                          : ''}
+                      </p>
                     </div>
-                  )}
-                  {data.createdBy.username ? (
-                    <FollowButton
-                      userId={data.createdBy.id}
-                      initialFollowing={creatorFollowing}
-                      compact
-                      onChange={setCreatorFollowing}
-                    />
-                  ) : null}
-                </div>
+                  </div>
+                )
               ) : null}
 
               {data.contributions.length > 0 ? (
                 <div
                   className={cn(
                     'flex min-w-0 items-center gap-3',
-                    data.createdBy && 'border-l border-[var(--color-border)] pl-5',
+                    data.createdBy && 'border-l border-[var(--color-border)] pl-8 sm:pl-10',
                   )}
                 >
                   <div className="flex shrink-0 -space-x-2">
@@ -593,10 +769,10 @@ export function PlaceDetailView({ initial, mapboxToken }: PlaceDetailViewProps) 
                     <p className="truncate text-sm font-semibold text-[var(--color-ink)]">
                       {t('places:contributionCount', { count: data.contributions.length })}
                     </p>
-                    <p className="truncate text-xs text-[var(--color-muted)]">
+                    <p className="mt-1.5 truncate text-xs text-[var(--color-muted)]">
                       {t('places:latestActivity')}
                       {lastContributed.at &&
-                      formatRelativeTime(lastContributed.at, i18n.language)
+                        formatRelativeTime(lastContributed.at, i18n.language)
                         ? ` · ${formatRelativeTime(lastContributed.at, i18n.language)}`
                         : ''}
                     </p>
@@ -647,7 +823,7 @@ export function PlaceDetailView({ initial, mapboxToken }: PlaceDetailViewProps) 
                 <p className="mt-3 text-sm text-[var(--color-muted)]">{t('places:noDescription')}</p>
               )}
               {(data.updatedBy && data.updatedBy.id !== data.createdBy?.id) ||
-              (lastContributed.person && lastContributed.person.id !== data.createdBy?.id) ? (
+                (lastContributed.person && lastContributed.person.id !== data.createdBy?.id) ? (
                 <PlaceAttribution
                   className="mt-5"
                   createdBy={null}
@@ -660,8 +836,8 @@ export function PlaceDetailView({ initial, mapboxToken }: PlaceDetailViewProps) 
                   updatedAt={data.updatedAt}
                   lastContributedBy={
                     lastContributed.person &&
-                    lastContributed.person.id !== data.createdBy?.id &&
-                    lastContributed.person.id !== data.updatedBy?.id
+                      lastContributed.person.id !== data.createdBy?.id &&
+                      lastContributed.person.id !== data.updatedBy?.id
                       ? lastContributed.person
                       : null
                   }
@@ -1028,7 +1204,10 @@ export function PlaceDetailView({ initial, mapboxToken }: PlaceDetailViewProps) 
         </div>
 
         {data.coordinates ? (
-          <section className="mt-14 border-t border-[var(--color-border)]/80 pt-10">
+          <section
+            ref={mapSectionRef}
+            className="mt-14 border-t border-[var(--color-border)]/80 pt-10"
+          >
             <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
               <div>
                 <h2 className="text-xs font-semibold tracking-[0.14em] text-[var(--color-muted)] uppercase">
@@ -1040,24 +1219,142 @@ export function PlaceDetailView({ initial, mapboxToken }: PlaceDetailViewProps) 
                   </p>
                 )}
               </div>
-              <a
-                href={buildExternalMapsUrl(data.coordinates)}
-                target="_blank"
-                rel="noreferrer"
-                className={cn(
-                  iconLabelClass,
-                  'text-sm font-semibold text-[var(--color-ink)] transition hover:opacity-80',
-                )}
-              >
-                <Navigation aria-hidden />
-                <span>{t('places:getDirections')}</span>
-              </a>
+              {directionsOpen ? (
+                <button
+                  type="button"
+                  onClick={handleCloseDirections}
+                  className={cn(
+                    iconLabelClass,
+                    'cursor-pointer text-sm font-semibold text-[var(--color-muted)] transition hover:text-[var(--color-ink)]',
+                  )}
+                >
+                  <X aria-hidden />
+                  <span>{t('places:directionsStop')}</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => void handleGetDirections()}
+                  disabled={!mapboxToken || directionsLoading}
+                  className={cn(
+                    iconLabelClass,
+                    'cursor-pointer text-sm font-semibold text-[var(--color-ink)] transition hover:opacity-80 disabled:cursor-not-allowed disabled:opacity-50',
+                  )}
+                >
+                  <Navigation aria-hidden />
+                  <span>{t('places:getDirections')}</span>
+                </button>
+              )}
             </div>
+
+            {directionsOpen ? (
+              <div className="mb-4 space-y-3 rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-surface)] p-4 shadow-[var(--shadow-low)]">
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={directionsMode === 'walking' ? 'primary' : 'outline'}
+                    className={iconLabelClass}
+                    onClick={() => void handleDirectionsModeChange('walking')}
+                  >
+                    <Footprints className="h-4 w-4" aria-hidden />
+                    {t('places:directionsWalking')}
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={directionsMode === 'driving' ? 'primary' : 'outline'}
+                    className={iconLabelClass}
+                    onClick={() => void handleDirectionsModeChange('driving')}
+                  >
+                    <Car className="h-4 w-4" aria-hidden />
+                    {t('places:directionsDriving')}
+                  </Button>
+                  {directionsRoute ? (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant={navigating ? 'secondary' : 'primary'}
+                      className={iconLabelClass}
+                      onClick={() => setNavigating((prev) => !prev)}
+                    >
+                      <Navigation className="h-4 w-4" aria-hidden />
+                      {navigating ? t('places:directionsFollowing') : t('places:directionsStart')}
+                    </Button>
+                  ) : null}
+                </div>
+
+                {directionsLoading ? (
+                  <p className="text-sm text-[var(--color-muted)]">{t('places:directionsLocating')}</p>
+                ) : directionsRoute ? (
+                  <>
+                    <p className="text-sm font-semibold text-[var(--color-ink)]">
+                      {t('places:directionsSummary', {
+                        distance: formatRouteDistance(
+                          directionsRoute.distanceMeters,
+                          i18n.language,
+                        ),
+                        duration: formatRouteDuration(
+                          directionsRoute.durationSeconds,
+                          i18n.language,
+                        ),
+                      })}
+                    </p>
+                    {directionsRoute.steps.length > 0 ? (
+                      <div>
+                        <p className="mb-2 text-xs font-semibold tracking-wide text-[var(--color-muted)] uppercase">
+                          {t('places:directionsSteps')}
+                        </p>
+                        <ol className="max-h-40 space-y-2 overflow-y-auto text-sm text-[var(--color-body)]">
+                          {directionsRoute.steps.map((step, index) => (
+                            <li key={`${index}-${step.instruction}`} className="flex gap-2">
+                              <span className="w-5 shrink-0 font-semibold text-[var(--color-muted)]">
+                                {index + 1}.
+                              </span>
+                              <span className="min-w-0">
+                                {step.instruction}
+                                {step.distanceMeters > 0 ? (
+                                  <span className="text-[var(--color-muted)]">
+                                    {' '}
+                                    (
+                                    {formatRouteDistance(step.distanceMeters, i18n.language)})
+                                  </span>
+                                ) : null}
+                              </span>
+                            </li>
+                          ))}
+                        </ol>
+                      </div>
+                    ) : null}
+                  </>
+                ) : null}
+
+                <a
+                  href={buildExternalMapsUrl(data.coordinates)}
+                  target="_blank"
+                  rel="noreferrer"
+                  className={cn(
+                    iconLabelClass,
+                    'inline-flex h-10 items-center rounded-[var(--radius-sm)] border border-[#34A853]/40 bg-[#34A853]/12 px-3 text-sm font-semibold text-[var(--color-ink)] transition',
+                    'hover:border-[#34A853]/70 hover:bg-[#34A853]/20 focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]',
+                  )}
+                >
+                  <SiGooglemaps className="h-4 w-4 shrink-0 text-[#EA4335]" aria-hidden />
+                  <span>{t('places:openInGoogleMaps')}</span>
+                </a>
+              </div>
+            ) : null}
+
             {mapboxToken ? (
               <PlaceDetailMap
                 accessToken={mapboxToken}
                 coordinates={data.coordinates}
                 placeName={data.name}
+                routeCoordinates={directionsRoute?.coordinates ?? null}
+                routeMode={directionsRoute?.mode ?? directionsMode}
+                userLocation={userLocation}
+                followUser={navigating}
+                navigating={directionsOpen}
               />
             ) : (
               <div className="flex aspect-[21/9] min-h-[220px] items-center justify-center rounded-[var(--radius-xl)] bg-[var(--color-surface-soft)] text-sm text-[var(--color-muted)] sm:min-h-[280px]">
@@ -1070,27 +1367,31 @@ export function PlaceDetailView({ initial, mapboxToken }: PlaceDetailViewProps) 
 
         {data.related.length > 0 ? (
           <section className="mt-16 border-t border-[var(--color-border)]/80 pt-12">
-            <h2 className="text-2xl font-semibold tracking-tight text-[var(--color-ink)]">
-              {t('places:discoverMore')}
-            </h2>
-            <ul className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-              {data.related.map((place) => (
-                <li key={place.id}>
-                  <PlaceCard
-                    variant="compact"
-                    place={{
-                      id: place.id,
-                      slug: place.slug,
-                      name: place.name,
-                      locality: place.locality,
-                      countryCode: place.countryCode,
-                      primaryCategorySlug: place.primaryCategorySlug,
-                      coverMediaUrl: place.coverMediaUrl,
-                    }}
-                  />
-                </li>
-              ))}
-            </ul>
+            <div className="flex flex-wrap items-end justify-between gap-3">
+              <h2 className="text-2xl font-semibold tracking-tight text-[var(--color-ink)]">
+                {t('places:discoverMore')}
+              </h2>
+              <Link
+                href={`/places/${data.slug}/related`}
+                className="inline-flex h-10 items-center rounded-[var(--radius-sm)] bg-[var(--color-primary)] px-3.5 text-sm font-semibold text-[var(--color-on-primary)] transition hover:bg-[var(--color-primary-hover)] focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]"
+              >
+                {t('places:seeAll')}
+              </Link>
+            </div>
+            <RelatedPlacesCarousel
+              className="mt-6"
+              places={data.related.map((place) => ({
+                id: place.id,
+                slug: place.slug,
+                name: place.name,
+                addressLine: place.addressLine,
+                locality: place.locality,
+                region: place.region,
+                countryCode: place.countryCode,
+                primaryCategorySlug: place.primaryCategorySlug,
+                coverMediaUrl: place.coverMediaUrl,
+              }))}
+            />
           </section>
         ) : null}
       </main>

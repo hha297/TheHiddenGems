@@ -65,8 +65,8 @@ export function MapAnchorPopover({
 
     const node = ref.current;
     const parent = node?.offsetParent as HTMLElement | null;
-    const cardWidth = node?.offsetWidth || 340;
-    const cardHeight = node?.offsetHeight || 280;
+    const cardWidth = node?.offsetWidth || 400;
+    const cardHeight = node?.offsetHeight || 320;
     const parentWidth = parent?.clientWidth ?? window.innerWidth;
     const parentHeight = parent?.clientHeight ?? window.innerHeight;
     const rightPad = Math.max(EDGE_PAD, CONTROLS_GUTTER);

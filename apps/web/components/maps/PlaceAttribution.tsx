@@ -18,7 +18,7 @@ function AttributionLine({ person, labelKey, at }: AttributionLineProps) {
 
   return (
     <div className="flex min-w-0 items-center gap-2">
-      <UserAvatar name={person.displayName} imageUrl={person.avatarUrl} />
+      <UserAvatar name={person.displayName} imageUrl={person.avatarUrl} size="xs" />
       <p className="min-w-0 truncate text-sm leading-snug text-[var(--color-muted)]">
         <span>{t(labelKey, { name: person.displayName })}</span>
         {relative ? (

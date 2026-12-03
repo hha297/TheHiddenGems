@@ -16,3 +16,17 @@ export {
   type MapboxSearchSuggestion,
   type ReverseGeocodeResult,
 } from './search.js';
+
+export {
+  buildStraightCollectionRouteSegments,
+  fetchCollectionRouteSegments,
+  fetchMapboxRoute,
+  haversineMeters,
+  travelModeForDistance,
+  WALKING_DISTANCE_M,
+  type CollectionRouteSegment,
+  type MapboxDirectionsClientConfig,
+  type MapboxRouteResult,
+  type MapboxRouteStep,
+  type RouteTravelMode,
+} from './directions.js';

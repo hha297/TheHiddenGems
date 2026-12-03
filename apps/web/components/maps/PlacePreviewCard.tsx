@@ -1,15 +1,21 @@
 'use client';
 
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { useTranslation } from 'react-i18next';
-import { MessageCircle, X } from 'lucide-react';
+import { Bookmark, MessageCircle } from 'lucide-react';
 import { getCategoryBySlug } from '@hiddengems/categories';
 import type { PlaceSummary } from '@hiddengems/types';
-import { Button } from '@/components/ui/button';
-import { iconLabelStartClass } from '@/components/ui/icon-label';
+import { AuthRequiredDialog } from '@/components/auth/AuthRequiredDialog';
 import { MapAnchorPopover, type ScreenPoint } from '@/components/maps/MapAnchorPopover';
 import { PlaceAttribution } from '@/components/maps/PlaceAttribution';
 import { PlaceCard } from '@/components/place/PlaceCard';
+import { SaveCollectionDialog } from '@/components/place/SaveCollectionDialog';
+import { persistAuthReturn, useAuth } from '@/components/providers/AuthProvider';
+import { iconLabelStartClass } from '@/components/ui/icon-label';
+import { buildAuthHref } from '@/lib/auth/redirect';
+import { prefetchUserCollections } from '@/lib/place-detail';
 import type { PlacePerson, PlacePostPreview, PlacePreviewDetails } from '@/lib/places';
 import { cn } from '@/lib/utils';
 
@@ -24,6 +30,7 @@ type PlacePreviewCardProps = {
   onPointerEnter?: () => void;
   onPointerLeave?: () => void;
   onLikeChange?: (liked: boolean, count: number) => void;
+  onSaveChange?: (saved: boolean) => void;
   onDeleted?: () => void;
 };
 
@@ -57,35 +64,65 @@ export function PlacePreviewCard({
   onPointerEnter,
   onPointerLeave,
   onLikeChange,
+  onSaveChange,
   onDeleted,
 }: PlacePreviewCardProps) {
-  const { t } = useTranslation(['places', 'categories', 'common']);
+  const { t } = useTranslation(['places', 'categories', 'common', 'auth']);
+  const router = useRouter();
+  const { isAuthenticated, ready } = useAuth();
   const category = place.primaryCategorySlug
     ? getCategoryBySlug(place.primaryCategorySlug)
     : undefined;
 
   const coverUrl = details?.coverMediaUrl ?? place.coverMediaUrl;
   const { person: lastContributedBy, at: lastContributedAt } = contributorFromPosts(posts);
+  const detailHref = `/places/${place.slug}`;
+
+  const [saved, setSaved] = useState(Boolean(details?.savedByMe));
+  const [saveOpen, setSaveOpen] = useState(false);
+  const [authOpen, setAuthOpen] = useState(false);
+
+  useEffect(() => {
+    setSaved(Boolean(details?.savedByMe));
+  }, [details?.savedByMe, place.id]);
+
+  useEffect(() => {
+    if (!ready || !isAuthenticated) return;
+    prefetchUserCollections(place.id);
+  }, [ready, isAuthenticated, place.id]);
+
+  function requireAuth(): boolean {
+    if (!ready) return false;
+    if (isAuthenticated) return true;
+    setAuthOpen(true);
+    return false;
+  }
+
+  function goAuth(mode: 'sign-in' | 'sign-up') {
+    persistAuthReturn({ path: detailHref, intent: 'save' });
+    router.push(buildAuthHref(mode === 'sign-in' ? '/sign-in' : '/sign-up', { next: detailHref }));
+  }
+
+  function openSaveDialog() {
+    if (!requireAuth()) return;
+    prefetchUserCollections(place.id);
+    setSaveOpen(true);
+  }
+
+  function handleSavedChange(nextSaved: boolean) {
+    setSaved(nextSaved);
+    onSaveChange?.(nextSaved);
+  }
 
   return (
     <MapAnchorPopover
       anchor={anchor}
       aria-label={t('places:preview')}
-      className="w-[min(calc(100%-4.5rem),360px)] overflow-visible border-0 bg-transparent p-0 shadow-none"
+      className="w-[min(calc(100%-1.25rem),26rem)] overflow-visible border-0 bg-transparent p-0 shadow-none sm:w-[min(calc(100%-3rem),28rem)]"
       onPointerEnter={onPointerEnter}
       onPointerLeave={onPointerLeave}
     >
-      <div className="relative max-h-[min(70dvh,32rem)] overflow-y-auto overflow-x-hidden rounded-[var(--radius-xl)] border border-[var(--color-border)]/80 bg-[var(--color-surface)] shadow-[var(--shadow-high)]">
-        <Button
-          variant="ghost"
-          size="icon"
-          aria-label={t('common:close')}
-          onClick={onClose}
-          className="absolute top-2.5 right-2.5 z-10 h-8 w-8 min-h-8 rounded-full bg-[var(--color-surface)]/90 shadow-[var(--shadow-low)] backdrop-blur-sm"
-        >
-          <X className="h-3.5 w-3.5" />
-        </Button>
-
+      <div className="relative max-h-[min(78dvh,36rem)] overflow-y-auto overflow-x-hidden rounded-[var(--radius-xl)] border border-[var(--color-border)]/80 bg-[var(--color-surface)] shadow-[var(--shadow-high)]">
         <PlaceCard
           variant="map"
           linkToDetail={false}
@@ -101,8 +138,11 @@ export function PlacePreviewCard({
             coverMediaUrl: coverUrl,
             likeCount: details?.likeCount ?? 0,
             likedByMe: details?.likedByMe ?? false,
+            savedByMe: saved,
           }}
           onLikeChange={onLikeChange}
+          onSaveChange={handleSavedChange}
+          onClose={onClose}
           onDeleted={onDeleted}
           footer={
             <div className="space-y-3 border-t border-[var(--color-border)]/70 pt-3">
@@ -165,13 +205,32 @@ export function PlacePreviewCard({
 
               <div className="flex flex-col gap-2">
                 <Link
-                  href={`/places/${place.slug}`}
+                  href={detailHref}
                   className="inline-flex h-11 w-full items-center justify-center rounded-[var(--radius-sm)] bg-[var(--color-primary)] text-sm font-semibold text-[var(--color-on-primary)] transition hover:bg-[var(--color-primary-hover)]"
                 >
                   {t('places:openPlace')}
                 </Link>
+                <button
+                  type="button"
+                  onClick={openSaveDialog}
+                  onPointerEnter={() => {
+                    if (ready && isAuthenticated) prefetchUserCollections(place.id);
+                  }}
+                  onFocus={() => {
+                    if (ready && isAuthenticated) prefetchUserCollections(place.id);
+                  }}
+                  className={cn(
+                    'inline-flex h-11 w-full items-center justify-center gap-2 rounded-[var(--radius-sm)] border text-sm font-semibold transition',
+                    saved
+                      ? 'border-[var(--color-primary)]/40 bg-[var(--color-primary-soft)] text-[var(--color-primary)] hover:border-[var(--color-primary)]'
+                      : 'border-[var(--color-border)] text-[var(--color-ink)] hover:border-[var(--color-border-strong)]',
+                  )}
+                >
+                  <Bookmark className={cn('h-4 w-4', saved && 'fill-current')} aria-hidden />
+                  {saved ? t('places:saved') : t('places:saveToCollection')}
+                </button>
                 <Link
-                  href={`/places/${place.slug}#contribute`}
+                  href={`${detailHref}#contribute`}
                   className="inline-flex h-11 w-full items-center justify-center rounded-[var(--radius-sm)] border border-[var(--color-border)] text-sm font-semibold text-[var(--color-ink)] transition hover:border-[var(--color-border-strong)]"
                 >
                   {t('places:addNote')}
@@ -185,6 +244,21 @@ export function PlacePreviewCard({
           }
         />
       </div>
+
+      <AuthRequiredDialog
+        open={authOpen}
+        onOpenChange={setAuthOpen}
+        title={t('auth:signInToContinueTitle')}
+        description={t('auth:signInToContinueBody')}
+        onSignIn={() => goAuth('sign-in')}
+        onCreateAccount={() => goAuth('sign-up')}
+      />
+      <SaveCollectionDialog
+        open={saveOpen}
+        onOpenChange={setSaveOpen}
+        placeId={place.id}
+        onChanged={handleSavedChange}
+      />
     </MapAnchorPopover>
   );
 }

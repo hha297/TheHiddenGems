@@ -15,15 +15,28 @@ import {
   Sun,
   type LucideIcon,
 } from 'lucide-react';
-import type { Map as MapboxMap, Marker as MapboxMarker } from 'mapbox-gl';
+import type {
+  GeoJSONSource,
+  LngLatBoundsLike,
+  Map as MapboxMap,
+  Marker as MapboxMarker,
+} from 'mapbox-gl';
 import 'mapbox-gl/dist/mapbox-gl.css';
-import { createMapProviderConfig, DEFAULT_MAPBOX_STYLES } from '@hiddengems/api/mapbox';
+import {
+  createMapProviderConfig,
+  DEFAULT_MAPBOX_STYLES,
+  type RouteTravelMode,
+} from '@hiddengems/api/mapbox';
 import type { Coordinates, MapStyleId } from '@hiddengems/types';
 import { Button } from '@/components/ui/button';
+import { styleNeedsHitOverlay } from '@/lib/map-interactions';
 import { cn } from '@/lib/utils';
 
 /** Matches the old static Mapbox pin (`pin-s+174C3C`). */
 const PIN_COLOR = '#174C3C';
+const ROUTE_SOURCE = 'place-detail-route';
+const ROUTE_CASING = 'place-detail-route-casing';
+const ROUTE_LINE = 'place-detail-route-line';
 
 const STYLE_PREVIEWS: Record<
   MapStyleId,
@@ -61,6 +74,13 @@ type PlaceDetailMapProps = {
   coordinates: Coordinates;
   placeName: string;
   className?: string;
+  /** Route polyline while directions are active. */
+  routeCoordinates?: Array<[number, number]> | null;
+  routeMode?: RouteTravelMode;
+  userLocation?: Coordinates | null;
+  /** Keep camera locked on the live user position. */
+  followUser?: boolean;
+  navigating?: boolean;
 };
 
 function createClassicPinElement(placeName: string): HTMLDivElement {
@@ -77,23 +97,122 @@ function createClassicPinElement(placeName: string): HTMLDivElement {
   return root;
 }
 
+function createUserDotElement(): HTMLDivElement {
+  const root = document.createElement('div');
+  root.setAttribute('aria-hidden', 'true');
+  root.style.cssText =
+    'width:18px;height:18px;border-radius:999px;background:#2B6CB0;border:3px solid #fff;box-shadow:0 0 0 6px rgba(43,108,176,.25),0 2px 6px rgba(0,0,0,.35);';
+  return root;
+}
+
+function routeGeoJSON(coordinates: Array<[number, number]> | null | undefined) {
+  return {
+    type: 'FeatureCollection' as const,
+    features:
+      coordinates && coordinates.length >= 2
+        ? [
+            {
+              type: 'Feature' as const,
+              properties: {},
+              geometry: {
+                type: 'LineString' as const,
+                coordinates,
+              },
+            },
+          ]
+        : [],
+  };
+}
+
+function syncRouteLayers(
+  map: MapboxMap,
+  styleId: MapStyleId,
+  coordinates: Array<[number, number]> | null | undefined,
+  mode: RouteTravelMode,
+) {
+  try {
+    if (!map.getSource(ROUTE_SOURCE)) {
+      map.addSource(ROUTE_SOURCE, {
+        type: 'geojson',
+        data: routeGeoJSON(null),
+      });
+    }
+
+    const slot = styleNeedsHitOverlay(styleId) ? 'middle' : undefined;
+    const add = (definition: Record<string, unknown> & { id: string }) => {
+      if (map.getLayer(definition.id)) return;
+      map.addLayer((slot ? { ...definition, slot } : definition) as Parameters<
+        MapboxMap['addLayer']
+      >[0]);
+    };
+
+    add({
+      id: ROUTE_CASING,
+      type: 'line',
+      source: ROUTE_SOURCE,
+      layout: { 'line-cap': 'round', 'line-join': 'round' },
+      paint: {
+        'line-color': '#0f2f26',
+        'line-width': 8,
+        'line-opacity': 0.5,
+      },
+    });
+
+    add({
+      id: ROUTE_LINE,
+      type: 'line',
+      source: ROUTE_SOURCE,
+      layout: { 'line-cap': 'round', 'line-join': 'round' },
+      paint: {
+        'line-color': '#A8D96C',
+        'line-width': 5,
+        'line-opacity': 0.95,
+        ...(mode === 'walking' ? { 'line-dasharray': [1.4, 1.8] } : {}),
+      },
+    });
+
+    if (map.getLayer(ROUTE_LINE)) {
+      if (mode === 'walking') {
+        map.setPaintProperty(ROUTE_LINE, 'line-dasharray', [1.4, 1.8]);
+      } else if (typeof map.removePaintProperty === 'function') {
+        map.removePaintProperty(ROUTE_LINE, 'line-dasharray');
+      } else {
+        map.setPaintProperty(ROUTE_LINE, 'line-dasharray', [1, 0]);
+      }
+    }
+
+    const source = map.getSource(ROUTE_SOURCE) as GeoJSONSource | undefined;
+    source?.setData(routeGeoJSON(coordinates));
+  } catch {
+    /* style mid-swap */
+  }
+}
+
 /**
- * Interactive place-detail map: pan, zoom, and switch Mapbox styles.
- * Uses a DOM Mapbox Marker (classic pin) so it survives style/layer swaps.
+ * Interactive place-detail map: pan, zoom, style switch, and in-app directions overlay.
  */
 export function PlaceDetailMap({
   accessToken,
   coordinates,
   placeName,
   className,
+  routeCoordinates = null,
+  routeMode = 'driving',
+  userLocation = null,
+  followUser = false,
+  navigating = false,
 }: PlaceDetailMapProps) {
   const { t } = useTranslation('map');
   const { t: tPlaces } = useTranslation('places');
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<MapboxMap | null>(null);
   const markerRef = useRef<MapboxMarker | null>(null);
+  const userMarkerRef = useRef<MapboxMarker | null>(null);
+  const mapboxglRef = useRef<typeof import('mapbox-gl').default | null>(null);
   const styleIdRef = useRef<MapStyleId>('outdoors');
   const coordsRef = useRef(coordinates);
+  const routeRef = useRef(routeCoordinates);
+  const routeModeRef = useRef(routeMode);
 
   const [ready, setReady] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -102,6 +221,8 @@ export function PlaceDetailMap({
 
   coordsRef.current = coordinates;
   styleIdRef.current = styleId;
+  routeRef.current = routeCoordinates;
+  routeModeRef.current = routeMode;
 
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return;
@@ -113,6 +234,7 @@ export function PlaceDetailMap({
       try {
         const mapboxgl = (await import('mapbox-gl')).default;
         if (cancelled || !containerRef.current) return;
+        mapboxglRef.current = mapboxgl;
 
         mapboxgl.workerUrl = '/mapbox-gl-csp-worker.js';
         const config = createMapProviderConfig(accessToken);
@@ -154,6 +276,7 @@ export function PlaceDetailMap({
         const markReady = () => {
           if (cancelled) return;
           resize();
+          syncRouteLayers(map, styleIdRef.current, routeRef.current, routeModeRef.current);
           setReady(true);
         };
 
@@ -183,6 +306,8 @@ export function PlaceDetailMap({
       resizeObserver?.disconnect();
       markerRef.current?.remove();
       markerRef.current = null;
+      userMarkerRef.current?.remove();
+      userMarkerRef.current = null;
       mapRef.current?.remove();
       mapRef.current = null;
     };
@@ -193,6 +318,66 @@ export function PlaceDetailMap({
   useEffect(() => {
     markerRef.current?.setLngLat([coordinates.longitude, coordinates.latitude]);
   }, [coordinates.latitude, coordinates.longitude]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !ready) return;
+    syncRouteLayers(map, styleId, routeCoordinates, routeMode);
+
+    if (routeCoordinates && routeCoordinates.length >= 2 && !followUser) {
+      const bounds = routeCoordinates.reduce(
+        (acc, [lng, lat]) => {
+          acc[0] = Math.min(acc[0], lng);
+          acc[1] = Math.min(acc[1], lat);
+          acc[2] = Math.max(acc[2], lng);
+          acc[3] = Math.max(acc[3], lat);
+          return acc;
+        },
+        [Infinity, Infinity, -Infinity, -Infinity] as [number, number, number, number],
+      );
+      try {
+        map.fitBounds(bounds as LngLatBoundsLike, {
+          padding: { top: 56, bottom: 56, left: 48, right: 72 },
+          maxZoom: 16,
+          duration: 900,
+        });
+      } catch {
+        /* empty */
+      }
+    }
+  }, [routeCoordinates, routeMode, styleId, ready, followUser]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    const mapboxgl = mapboxglRef.current;
+    if (!map || !ready || !mapboxgl) return;
+
+    if (!userLocation) {
+      userMarkerRef.current?.remove();
+      userMarkerRef.current = null;
+      return;
+    }
+
+    if (!userMarkerRef.current) {
+      userMarkerRef.current = new mapboxgl.Marker({
+        element: createUserDotElement(),
+        anchor: 'center',
+      })
+        .setLngLat([userLocation.longitude, userLocation.latitude])
+        .addTo(map);
+    } else {
+      userMarkerRef.current.setLngLat([userLocation.longitude, userLocation.latitude]);
+    }
+
+    if (followUser) {
+      map.easeTo({
+        center: [userLocation.longitude, userLocation.latitude],
+        zoom: Math.max(map.getZoom(), 16),
+        duration: 600,
+        essential: true,
+      });
+    }
+  }, [userLocation, followUser, ready]);
 
   const styleBootstrappedRef = useRef(false);
   useEffect(() => {
@@ -213,6 +398,7 @@ export function PlaceDetailMap({
         coordsRef.current.longitude,
         coordsRef.current.latitude,
       ]);
+      syncRouteLayers(map, styleId, routeRef.current, routeModeRef.current);
 
       if (styleId === 'outdoors' && config.styles.outdoors.terrainExaggeration) {
         try {
@@ -240,6 +426,15 @@ export function PlaceDetailMap({
   function recenter() {
     const map = mapRef.current;
     if (!map) return;
+    if (followUser && userLocation) {
+      map.flyTo({
+        center: [userLocation.longitude, userLocation.latitude],
+        zoom: Math.max(map.getZoom(), 16),
+        duration: 700,
+        essential: true,
+      });
+      return;
+    }
     map.flyTo({
       center: [coordinates.longitude, coordinates.latitude],
       zoom: Math.max(map.getZoom(), 14.5),
@@ -257,7 +452,12 @@ export function PlaceDetailMap({
     >
       <div
         ref={containerRef}
-        className="aspect-[21/9] min-h-[220px] w-full sm:min-h-[280px]"
+        className={cn(
+          'w-full',
+          navigating
+            ? 'aspect-[16/11] min-h-[280px] sm:min-h-[360px]'
+            : 'aspect-[21/9] min-h-[220px] sm:min-h-[280px]',
+        )}
         role="application"
         aria-label={placeName}
       />
