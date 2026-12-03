@@ -80,14 +80,18 @@ import {
   getCachedPlacePreview,
   loadPlacePreview,
   patchCachedPlacePreview,
+  peekPlacesInViewport,
   persistQuickAddDraft,
   prefetchPlacePreviews,
+  readLatestViewportPlaces,
   readQuickAddDraft,
   searchCommunityPlaces,
+  toViewportCacheScope,
   type PlacePostPreview,
   type PlacePreviewDetails,
   type QuickAddSessionDraft,
 } from '@/lib/places';
+import { prefetchCategoryMarkerImages } from '@/lib/map-category-markers';
 import {
   getCachedReverseGeocode,
   loadReverseGeocode,
@@ -157,13 +161,16 @@ export function DiscoveryShell({ mapboxToken }: DiscoveryShellProps) {
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const { locale } = useAppChrome();
-  const { isAuthenticated, ready: authReady } = useAuth();
+  const { isAuthenticated, ready: authReady, user } = useAuth();
   const { pushToast } = useToast();
   const { t } = useTranslation(['places', 'common', 'map', 'auth', 'forms']);
   const mapRef = useRef<DiscoveryMapHandle>(null);
   const locatePendingRef = useRef(false);
   const placeCardHoverRef = useRef(false);
   const placeHoverClearTimerRef = useRef<number | null>(null);
+  const viewportGenRef = useRef(0);
+  const viewportDebounceRef = useRef<number | null>(null);
+  const viewportScopeRef = useRef(toViewportCacheScope(user?.id));
 
   const [authPrompt, setAuthPrompt] = useState<null | {
     path: string;
@@ -218,7 +225,11 @@ export function DiscoveryShell({ mapboxToken }: DiscoveryShellProps) {
   const [activeCategories, setActiveCategories] = useState<PlaceCategorySlug[]>([]);
   const [advancedFilters, setAdvancedFilters] =
     useState<AdvancedDiscoveryFilters>(emptyAdvanced);
-  const [places, setPlaces] = useState<PlaceSummary[]>([]);
+  const viewportScope = toViewportCacheScope(user?.id);
+  viewportScopeRef.current = viewportScope;
+  const [places, setPlaces] = useState<PlaceSummary[]>(() =>
+    readLatestViewportPlaces(toViewportCacheScope(undefined)),
+  );
   const [selectedPlaceId, setSelectedPlaceId] = useState<string | null>(null);
   const [selectedPlacePosts, setSelectedPlacePosts] = useState<PlacePostPreview[]>([]);
   const [selectedPlacePostsLoading, setSelectedPlacePostsLoading] = useState(false);
@@ -623,6 +634,7 @@ export function DiscoveryShell({ mapboxToken }: DiscoveryShellProps) {
           coordinates: place.coordinates,
           label: place.name,
           categorySlug: place.primaryCategorySlug,
+          status: place.status,
           selected: place.id === highlightedId,
         } satisfies MapMarker,
       ]),
@@ -635,6 +647,7 @@ export function DiscoveryShell({ mapboxToken }: DiscoveryShellProps) {
         coordinates: inject.coordinates,
         label: inject.name,
         categorySlug: inject.primaryCategorySlug,
+        status: inject.status,
         selected: inject.id === highlightedId,
       });
     } else if (inject && highlightedId && byId.has(inject.id)) {
@@ -646,26 +659,102 @@ export function DiscoveryShell({ mapboxToken }: DiscoveryShellProps) {
     return Array.from(byId.values());
   }, [visiblePlaces, selectedPlaceId, selectedPlace, focusInjectPlace]);
 
-  const loadViewport = useCallback(async (viewport: MapViewport) => {
-    const next = await fetchPlacesInViewport(viewport.bounds);
-    // Keep optimistic / just-published pins that the viewport RPC may omit
-    // (e.g. moderation still pending) while they remain inside the current bounds.
+  const applyViewportPlaces = useCallback(
+    (
+      next: PlaceSummary[],
+      bounds: MapViewport['bounds'],
+      mode: 'cache' | 'network',
+    ) => {
+      setPlaces((prev) => {
+        const inBounds = (place: PlaceSummary) => {
+          const { latitude, longitude } = place.coordinates;
+          return (
+            latitude >= bounds.southWest.latitude &&
+            latitude <= bounds.northEast.latitude &&
+            longitude >= bounds.southWest.longitude &&
+            longitude <= bounds.northEast.longitude
+          );
+        };
+
+        if (mode === 'cache') {
+          // Union only — never drop markers while waiting for the network.
+          const byId = new Map(prev.map((place) => [place.id, place]));
+          for (const place of next) byId.set(place.id, place);
+          return Array.from(byId.values());
+        }
+
+        // Network is authoritative inside the viewport; keep out-of-view pins
+        // and optimistic deep-link / just-created pins the RPC may still omit.
+        const byId = new Map<string, PlaceSummary>();
+        for (const place of prev) {
+          if (!inBounds(place)) byId.set(place.id, place);
+        }
+        for (const place of next) byId.set(place.id, place);
+        for (const place of prev) {
+          if (byId.has(place.id) || !inBounds(place)) continue;
+          if (getCachedPlaceSummaryForMap(place.id)) byId.set(place.id, place);
+        }
+        return Array.from(byId.values());
+      });
+    },
+    [],
+  );
+
+  const loadViewport = useCallback(
+    (viewport: MapViewport) => {
+      const scope = viewportScopeRef.current;
+      const cached = peekPlacesInViewport(viewport.bounds, {
+        zoom: viewport.zoom,
+        scope,
+      });
+      // Instant paint from memory / restored localStorage — never clear markers first.
+      if (cached.length > 0) {
+        applyViewportPlaces(cached, viewport.bounds, 'cache');
+      }
+
+      if (viewportDebounceRef.current != null) {
+        window.clearTimeout(viewportDebounceRef.current);
+      }
+
+      viewportDebounceRef.current = window.setTimeout(() => {
+        viewportDebounceRef.current = null;
+        const gen = ++viewportGenRef.current;
+        void (async () => {
+          const next = await fetchPlacesInViewport(viewport.bounds, {
+            zoom: viewport.zoom,
+            scope,
+          });
+          if (gen !== viewportGenRef.current) return;
+          applyViewportPlaces(next, viewport.bounds, 'network');
+        })();
+      }, 120);
+    },
+    [applyViewportPlaces],
+  );
+
+  useEffect(() => {
+    prefetchCategoryMarkerImages();
+    return () => {
+      if (viewportDebounceRef.current != null) {
+        window.clearTimeout(viewportDebounceRef.current);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    // After auth resolves, prefer user-scoped snapshot when available.
+    if (!authReady) return;
+    const scoped = readLatestViewportPlaces(viewportScope);
+    if (scoped.length === 0) return;
     setPlaces((prev) => {
-      const byId = new Map(next.map((place) => [place.id, place]));
-      const { southWest, northEast } = viewport.bounds;
-      for (const place of prev) {
-        if (byId.has(place.id)) continue;
-        const { latitude, longitude } = place.coordinates;
-        const inBounds =
-          latitude >= southWest.latitude &&
-          latitude <= northEast.latitude &&
-          longitude >= southWest.longitude &&
-          longitude <= northEast.longitude;
-        if (inBounds) byId.set(place.id, place);
+      if (prev.length === 0) return scoped;
+      const byId = new Map(prev.map((place) => [place.id, place]));
+      for (const place of scoped) {
+        if (!byId.has(place.id)) byId.set(place.id, place);
       }
       return Array.from(byId.values());
     });
-  }, []);
+  }, [authReady, viewportScope]);
 
   useEffect(() => {
     if (!searchQuery.trim()) {
@@ -677,7 +766,11 @@ export function DiscoveryShell({ mapboxToken }: DiscoveryShellProps) {
       void (async () => {
         try {
           const [community, suggestions] = await Promise.all([
-            searchCommunityPlaces(searchQuery, { limit: 5, signal: controller.signal }),
+            searchCommunityPlaces(searchQuery, {
+              limit: 5,
+              signal: controller.signal,
+              locale,
+            }),
             suggestPlaces({
               config: { accessToken: mapboxToken },
               query: searchQuery,
@@ -969,13 +1062,16 @@ export function DiscoveryShell({ mapboxToken }: DiscoveryShellProps) {
         if (cancelled) return;
         setSelectedPlacePosts(bundle.posts);
         setSelectedPlaceDetails(bundle.details);
-        if (bundle.details.coverMediaUrl) {
+        if (bundle.details.coverMediaUrl || bundle.details.addressLine) {
           setPlaces((prev) =>
-            prev.map((place) =>
-              place.id === selectedPlaceId && !place.coverMediaUrl
-                ? { ...place, coverMediaUrl: bundle.details.coverMediaUrl }
-                : place,
-            ),
+            prev.map((place) => {
+              if (place.id !== selectedPlaceId) return place;
+              return {
+                ...place,
+                coverMediaUrl: place.coverMediaUrl ?? bundle.details.coverMediaUrl,
+                addressLine: place.addressLine ?? bundle.details.addressLine,
+              };
+            }),
           );
         }
       })
@@ -1167,6 +1263,7 @@ export function DiscoveryShell({ mapboxToken }: DiscoveryShellProps) {
       pushToast({
         tone: 'success',
         title: status === 'draft' ? t('places:draftSaved') : t('places:published'),
+        ...(status === 'draft' ? { description: t('places:draftSavedHint') } : {}),
       });
 
       const created: PlaceSummary = {

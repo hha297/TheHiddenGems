@@ -47,6 +47,7 @@ import { persistAuthReturn, useAuth } from '@/components/providers/AuthProvider'
 import { useToast } from '@/components/ui/toast';
 import { buildAuthHref } from '@/lib/auth/redirect';
 import { getCategoryIcon } from '@/lib/category-icons';
+import { formatPlaceLocationLine } from '@/lib/format-place-location';
 import { formatRelativeTime } from '@/lib/format-relative-time';
 import { prefetchCategoryMarkerImages } from '@/lib/map-category-markers';
 import { buildMapFocusHref, placeDetailToMapSummary } from '@/lib/map-focus';
@@ -348,7 +349,15 @@ export function PlaceDetailView({ initial, mapboxToken }: PlaceDetailViewProps) 
     : undefined;
   const CategoryIcon = category ? getCategoryIcon(category.icon) : null;
   const categoryColor = getCategoryColor(data.primaryCategorySlug);
-  const locationLine = [data.locality, data.region, data.countryCode].filter(Boolean).join(', ');
+  const locationLine = formatPlaceLocationLine(
+    {
+      addressLine: data.addressLine,
+      locality: data.locality,
+      region: data.region,
+      countryCode: data.countryCode,
+    },
+    i18n.language,
+  );
 
   const lastContributed = useMemo(() => {
     const latest = data.contributions.find((c) => c.author);

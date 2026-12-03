@@ -1,3 +1,5 @@
+import { SUPPORTED_LOCALES } from '@hiddengems/i18n';
+
 function normalizeLocale(locale: string): string {
   const trimmed = locale.trim();
   return trimmed || 'en';
@@ -22,6 +24,21 @@ export function formatCountryName(
   }
 }
 
+/** All known display names for a country across app locales + ISO code. */
+function countryNameAliases(countryCode: string | null | undefined): string[] {
+  const code = countryCode?.trim().toUpperCase();
+  if (!code || !/^[A-Z]{2}$/.test(code)) return [];
+
+  const aliases = new Set<string>([code]);
+  for (const locale of SUPPORTED_LOCALES) {
+    const name = formatCountryName(code, locale);
+    if (name) aliases.add(name);
+  }
+  // Common English short forms that geocoders sometimes emit.
+  if (code === 'FI') aliases.add('Suomi');
+  return Array.from(aliases).filter(Boolean);
+}
+
 type PlaceLocationFields = {
   addressLine?: string | null;
   locality?: string | null;
@@ -31,48 +48,37 @@ type PlaceLocationFields = {
 
 /**
  * Prefer street/address line when present; otherwise locality + region.
- * Country is shown in the active UI locale — never append a second country
- * when the address already contains the English (or ISO) form.
+ * Normalizes any stored country label (any UI locale / ISO) to the active locale once.
  */
 export function formatPlaceLocationLine(
   place: PlaceLocationFields,
   locale = 'en',
 ): string {
   const countryLocal = formatCountryName(place.countryCode, locale);
-  const countryEn = formatCountryName(place.countryCode, 'en');
   const address = place.addressLine?.trim() || null;
 
   if (address) {
     if (!countryLocal) return address;
 
     let result = address;
-    const code = place.countryCode?.trim().toUpperCase();
+    const aliases = countryNameAliases(place.countryCode)
+      .sort((a, b) => b.length - a.length);
 
-    if (code) {
+    for (const alias of aliases) {
       result = result.replace(
-        new RegExp(`(^|[\\s,])(${escapeRegExp(code)})(?=$|[\\s,])`, 'gi'),
-        (_match, prefix: string) => `${prefix}${countryLocal}`,
+        new RegExp(`(^|[\\s,])(${escapeRegExp(alias)})(?=$|[\\s,])`, 'gi'),
+        '$1',
       );
     }
 
-    if (
-      countryEn &&
-      countryEn.toLowerCase() !== countryLocal.toLowerCase()
-    ) {
-      result = result.replace(
-        new RegExp(`\\b${escapeRegExp(countryEn)}\\b`, 'gi'),
-        countryLocal,
-      );
-    }
+    result = result
+      .replace(/,\s*,+/g, ',')
+      .replace(/^[\s,]+|[\s,]+$/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
 
-    const lower = result.toLowerCase();
-    const hasLocal = lower.includes(countryLocal.toLowerCase());
-    const hasEn = Boolean(countryEn && lower.includes(countryEn.toLowerCase()));
-    if (!hasLocal && !hasEn) {
-      result = `${result}, ${countryLocal}`;
-    }
-
-    return result.replace(/,\s*,+/g, ',').replace(/\s+/g, ' ').trim();
+    if (!result) return countryLocal;
+    return `${result}, ${countryLocal}`;
   }
 
   const parts: string[] = [];

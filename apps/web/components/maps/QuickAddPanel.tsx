@@ -145,7 +145,7 @@ export function QuickAddPanel({
   }
 
   return (
-    <div className="absolute inset-0 z-[55] flex items-end justify-center p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:items-center sm:p-6">
+    <div className="absolute inset-0 z-[55] flex min-h-0 flex-col items-center p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-[max(4.75rem,calc(env(safe-area-inset-top)+3.75rem))] sm:p-6 sm:pt-[max(5.25rem,calc(env(safe-area-inset-top)+4.25rem))]">
       <button
         type="button"
         aria-label={t('common:close')}
@@ -161,13 +161,14 @@ export function QuickAddPanel({
         aria-modal="true"
         aria-labelledby={titleId}
         className={cn(
-          'relative z-[1] flex w-full max-w-lg max-h-[min(92dvh,720px)] flex-col overflow-hidden',
+          // Fills the padded overlay so top/bottom gaps stay; columns scroll inside.
+          'relative z-[1] flex min-h-0 w-full max-w-[min(96vw,72rem)] flex-1 flex-col overflow-hidden',
           'rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-surface)] shadow-[var(--shadow-medium)]',
         )}
       >
-        <div className="flex items-start justify-between gap-3 border-b border-[var(--color-border)] px-4 py-3.5">
+        <div className="relative z-10 flex shrink-0 items-start justify-between gap-3 border-b border-[var(--color-border)] bg-[var(--color-surface)] px-4 py-3.5 sm:px-5">
           <div className="min-w-0">
-            <h2 id={titleId} className="text-lg font-semibold text-[var(--color-ink)]">
+            <h2 id={titleId} className="text-lg font-semibold text-[var(--color-ink)] sm:text-xl">
               {t('places:quickAddTitle')}
             </h2>
             <p className="mt-0.5 text-sm text-[var(--color-muted)]">{t('places:quickAddSubtitle')}</p>
@@ -183,217 +184,251 @@ export function QuickAddPanel({
           </Button>
         </div>
 
-        <div className="min-h-0 flex-1 space-y-4 overflow-auto px-4 py-4">
-          <div>
-            <div className="mb-2 flex items-center justify-between gap-2">
-              <span className="text-sm font-semibold text-[var(--color-ink)]">
-                {t('places:photos')}
-              </span>
-              <span className="text-xs text-[var(--color-muted)]">
-                {photos.length}/{MAX_PHOTOS}
-              </span>
-            </div>
-            <div className="grid grid-cols-3 gap-2">
-              {photos.map((photo) => (
-                <div
-                  key={photo.id}
-                  className="relative aspect-[4/3] overflow-hidden rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface)]"
-                >
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={photo.previewUrl}
-                    alt=""
-                    className="h-full w-full object-cover"
-                  />
-                  <button
-                    type="button"
-                    aria-label={t('places:removePhoto')}
-                    disabled={saving}
-                    onClick={() => removePhoto(photo.id)}
-                    className="absolute top-1.5 right-1.5 inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full bg-[var(--color-surface-dark)]/70 text-white transition hover:bg-[var(--color-surface-dark)]"
-                  >
-                    <X className="h-3.5 w-3.5" />
-                  </button>
+        <div className="grid min-h-0 flex-1 overflow-hidden lg:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)]">
+          {/* Left — photos, location, category */}
+          <section className="flex min-h-0 flex-col overflow-hidden border-b border-[var(--color-border)] lg:border-r lg:border-b-0">
+            <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-4 py-4 sm:px-5">
+              <div>
+                <div className="mb-2 flex items-center justify-between gap-2">
+                  <span className="text-sm font-semibold text-[var(--color-ink)]">
+                    {t('places:photos')}
+                  </span>
+                  <span className="text-xs text-[var(--color-muted)]">
+                    {photos.length}/{MAX_PHOTOS}
+                  </span>
                 </div>
-              ))}
-              {photos.length < MAX_PHOTOS ? (
-                <button
-                  type="button"
-                  disabled={saving}
-                  onClick={() => fileInputRef.current?.click()}
-                  className="flex aspect-[4/3] cursor-pointer flex-col items-center justify-center gap-1.5 rounded-[var(--radius-md)] border border-dashed border-[var(--color-border-strong)] bg-[var(--color-surface)] text-[var(--color-body)] transition hover:border-[var(--color-primary)] hover:text-[var(--color-primary)] disabled:opacity-60"
-                >
-                  <ImagePlus className="h-5 w-5" aria-hidden />
-                  <span className="text-xs font-semibold">{t('places:addPhotos')}</span>
-                </button>
-              ) : null}
-            </div>
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept="image/jpeg,image/png,image/webp,image/gif"
-              multiple
-              className="hidden"
-              onChange={(event) => {
-                addFiles(event.target.files);
-                event.target.value = '';
-              }}
-            />
-            {photoError ? (
-              <p className="mt-1.5 text-xs text-[var(--color-danger)]">{photoError}</p>
-            ) : (
-              <p className="mt-1.5 text-xs text-[var(--color-muted)]">{t('places:photosHint')}</p>
-            )}
-          </div>
 
-          <div className="flex gap-3 rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface)] p-3">
-            <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-primary)]">
-              <MapPin className="h-4 w-4" aria-hidden />
-            </div>
-            <div className="min-w-0">
-              <p className="text-xs font-semibold tracking-wide text-[var(--color-muted)]">
-                {t('places:selectedLocation')}
-              </p>
-              <p
-                className={cn(
-                  'mt-1 text-sm leading-snug',
-                  resolvedLocation ? 'text-[var(--color-ink)]' : 'text-[var(--color-muted)]',
-                )}
-              >
-                {locationLine}
-              </p>
-              <p className="mt-1.5 text-xs text-[var(--color-muted)]">
-                {pin.coordinates.latitude.toFixed(5)}, {pin.coordinates.longitude.toFixed(5)}
-              </p>
-            </div>
-          </div>
-
-          <label className="block">
-            <span className="mb-1.5 block text-sm font-semibold text-[var(--color-ink)]">
-              {t('places:name')}
-            </span>
-            <input
-              id="quick-add-name"
-              value={draft.name}
-              onChange={(event) => onDraftChange({ ...draft, name: event.target.value })}
-              placeholder={t('places:namePlaceholder')}
-              disabled={saving}
-              aria-invalid={Boolean(nameError)}
-              className="h-11 w-full rounded-[var(--radius-sm)] border border-[var(--color-border)] bg-[var(--color-surface)] px-3 text-sm focus:border-[var(--color-primary)] focus:shadow-[var(--focus-ring)] focus:outline-none disabled:opacity-60 aria-[invalid=true]:border-[var(--color-danger)]"
-            />
-            {nameError ? (
-              <span className="mt-1 block text-xs text-[var(--color-danger)]">{nameError}</span>
-            ) : null}
-          </label>
-
-          <div>
-            <span className="mb-1.5 block text-sm font-semibold text-[var(--color-ink)]">
-              {t('places:category')}
-            </span>
-            <div
-              id="quick-add-category"
-              tabIndex={-1}
-              className="grid grid-cols-2 gap-1.5 rounded-[var(--radius-sm)] outline-none sm:grid-cols-3"
-              data-invalid={categoryError ? 'true' : undefined}
-            >
-              {PLACE_CATEGORIES.map((category) => {
-                const Icon = getCategoryIcon(category.icon);
-                const active = draft.categorySlug === category.slug;
-                return (
+                {photos.length === 0 ? (
                   <button
-                    key={category.slug}
                     type="button"
                     disabled={saving}
-                    onClick={() =>
-                      onDraftChange({
-                        ...draft,
-                        categorySlug: category.slug,
-                      })
-                    }
+                    onClick={() => fileInputRef.current?.click()}
+                    className="flex min-h-[9rem] w-full cursor-pointer flex-col items-center justify-center gap-2 rounded-[var(--radius-md)] border border-dashed border-[var(--color-border-strong)] bg-[var(--color-canvas)] px-4 py-6 text-[var(--color-body)] transition hover:border-[var(--color-primary)] hover:text-[var(--color-primary)] disabled:opacity-60 lg:min-h-[12rem]"
+                  >
+                    <ImagePlus className="h-7 w-7" aria-hidden />
+                    <span className="text-sm font-semibold">{t('places:addPhotos')}</span>
+                    <span className="max-w-[16rem] text-center text-xs text-[var(--color-muted)]">
+                      {t('places:photosHint')}
+                    </span>
+                  </button>
+                ) : (
+                  <div className="grid grid-cols-2 gap-2">
+                    {photos.map((photo, index) => (
+                      <div
+                        key={photo.id}
+                        className={cn(
+                          'relative overflow-hidden rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-canvas)]',
+                          index === 0 ? 'col-span-2 aspect-[16/10]' : 'aspect-[4/3]',
+                        )}
+                      >
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={photo.previewUrl}
+                          alt=""
+                          className="h-full w-full object-cover"
+                        />
+                        <button
+                          type="button"
+                          aria-label={t('places:removePhoto')}
+                          disabled={saving}
+                          onClick={() => removePhoto(photo.id)}
+                          className="absolute top-1.5 right-1.5 inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full bg-[var(--color-surface-dark)]/70 text-white transition hover:bg-[var(--color-surface-dark)]"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    ))}
+                    {photos.length < MAX_PHOTOS ? (
+                      <button
+                        type="button"
+                        disabled={saving}
+                        onClick={() => fileInputRef.current?.click()}
+                        className="flex aspect-[4/3] cursor-pointer flex-col items-center justify-center gap-1.5 rounded-[var(--radius-md)] border border-dashed border-[var(--color-border-strong)] bg-[var(--color-canvas)] text-[var(--color-body)] transition hover:border-[var(--color-primary)] hover:text-[var(--color-primary)] disabled:opacity-60"
+                      >
+                        <ImagePlus className="h-5 w-5" aria-hidden />
+                        <span className="text-xs font-semibold">{t('places:addPhotos')}</span>
+                      </button>
+                    ) : null}
+                  </div>
+                )}
+
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp,image/gif"
+                  multiple
+                  className="hidden"
+                  onChange={(event) => {
+                    addFiles(event.target.files);
+                    event.target.value = '';
+                  }}
+                />
+                {photoError ? (
+                  <p className="mt-2 text-xs text-[var(--color-danger)]">{photoError}</p>
+                ) : photos.length > 0 ? (
+                  <p className="mt-2 text-xs text-[var(--color-muted)]">{t('places:photosHint')}</p>
+                ) : null}
+              </div>
+
+              <div>
+                <span className="mb-1.5 block text-sm font-semibold text-[var(--color-ink)]">
+                  {t('places:category')}
+                </span>
+                <div
+                  id="quick-add-category"
+                  tabIndex={-1}
+                  className="grid grid-cols-2 gap-1.5 rounded-[var(--radius-sm)] outline-none sm:grid-cols-3"
+                  data-invalid={categoryError ? 'true' : undefined}
+                >
+                  {PLACE_CATEGORIES.map((category) => {
+                    const Icon = getCategoryIcon(category.icon);
+                    const active = draft.categorySlug === category.slug;
+                    return (
+                      <button
+                        key={category.slug}
+                        type="button"
+                        disabled={saving}
+                        onClick={() =>
+                          onDraftChange({
+                            ...draft,
+                            categorySlug: category.slug,
+                          })
+                        }
+                        className={cn(
+                          iconLabelStartClass,
+                          'h-10 cursor-pointer gap-2 rounded-[var(--radius-sm)] border px-2.5 text-left text-xs font-semibold transition disabled:opacity-60',
+                          active
+                            ? 'border-[var(--color-primary)] bg-[var(--color-primary-soft)] text-[var(--color-primary)]'
+                            : 'border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-body)] hover:border-[var(--color-border-strong)]',
+                          categoryError && !active && 'border-[var(--color-danger)]/50',
+                        )}
+                      >
+                        {Icon ? <Icon aria-hidden /> : null}
+                        <span className="truncate">{t(`categories:${category.labelKey}`)}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+                {categoryError ? (
+                  <span className="mt-1 block text-xs text-[var(--color-danger)]">
+                    {categoryError}
+                  </span>
+                ) : null}
+              </div>
+            </div>
+          </section>
+
+          {/* Right — location + name + story details */}
+          <section className="flex min-h-0 flex-col overflow-hidden">
+            <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-4 py-4 sm:px-5">
+              <div className="flex gap-3 rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-canvas)] p-3">
+                <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-primary)]">
+                  <MapPin className="h-4 w-4" aria-hidden />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-xs font-semibold tracking-wide text-[var(--color-muted)]">
+                    {t('places:selectedLocation')}
+                  </p>
+                  <p
                     className={cn(
-                      iconLabelStartClass,
-                      'h-10 cursor-pointer gap-2 rounded-[var(--radius-sm)] border px-2.5 text-left text-xs font-semibold transition disabled:opacity-60',
-                      active
-                        ? 'border-[var(--color-primary)] bg-[var(--color-primary-soft)] text-[var(--color-primary)]'
-                        : 'border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-body)] hover:border-[var(--color-border-strong)]',
-                      categoryError && !active && 'border-[var(--color-danger)]/50',
+                      'mt-1 text-sm leading-snug',
+                      resolvedLocation ? 'text-[var(--color-ink)]' : 'text-[var(--color-muted)]',
                     )}
                   >
-                    {Icon ? <Icon aria-hidden /> : null}
-                    <span className="truncate">{t(`categories:${category.labelKey}`)}</span>
-                  </button>
-                );
-              })}
+                    {locationLine}
+                  </p>
+                  <p className="mt-1.5 text-xs text-[var(--color-muted)]">
+                    {pin.coordinates.latitude.toFixed(5)}, {pin.coordinates.longitude.toFixed(5)}
+                  </p>
+                </div>
+              </div>
+
+              <label className="block">
+                <span className="mb-1.5 block text-sm font-semibold text-[var(--color-ink)]">
+                  {t('places:name')}
+                </span>
+                <input
+                  id="quick-add-name"
+                  value={draft.name}
+                  onChange={(event) => onDraftChange({ ...draft, name: event.target.value })}
+                  placeholder={t('places:namePlaceholder')}
+                  disabled={saving}
+                  aria-invalid={Boolean(nameError)}
+                  className="h-11 w-full rounded-[var(--radius-sm)] border border-[var(--color-border)] bg-[var(--color-surface)] px-3 text-sm focus:border-[var(--color-primary)] focus:shadow-[var(--focus-ring)] focus:outline-none disabled:opacity-60 aria-[invalid=true]:border-[var(--color-danger)]"
+                />
+                {nameError ? (
+                  <span className="mt-1 block text-xs text-[var(--color-danger)]">{nameError}</span>
+                ) : null}
+              </label>
+
+              <label className="block">
+                <span className="mb-1.5 block text-sm font-semibold text-[var(--color-ink)]">
+                  {t('places:story')}
+                </span>
+                <textarea
+                  value={draft.story}
+                  onChange={(event) => onDraftChange({ ...draft, story: event.target.value })}
+                  placeholder={t('places:storyPlaceholder')}
+                  rows={6}
+                  disabled={saving}
+                  className="min-h-[9rem] w-full rounded-[var(--radius-sm)] border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-sm leading-relaxed focus:border-[var(--color-primary)] focus:shadow-[var(--focus-ring)] focus:outline-none disabled:opacity-60"
+                />
+              </label>
+
+              <label className="block">
+                <span className="mb-1.5 block text-sm font-semibold text-[var(--color-ink)]">
+                  {t('places:tip')}
+                </span>
+                <input
+                  value={draft.tip}
+                  onChange={(event) => onDraftChange({ ...draft, tip: event.target.value })}
+                  placeholder={t('places:tipPlaceholder')}
+                  disabled={saving}
+                  className="h-11 w-full rounded-[var(--radius-sm)] border border-[var(--color-border)] bg-[var(--color-surface)] px-3 text-sm focus:border-[var(--color-primary)] focus:shadow-[var(--focus-ring)] focus:outline-none disabled:opacity-60"
+                />
+              </label>
+
+              <label className="block">
+                <span className="mb-1.5 block text-sm font-semibold text-[var(--color-ink)]">
+                  {t('places:description')}
+                </span>
+                <textarea
+                  value={draft.description}
+                  onChange={(event) =>
+                    onDraftChange({ ...draft, description: event.target.value })
+                  }
+                  placeholder={t('places:descriptionPlaceholder')}
+                  rows={5}
+                  disabled={saving}
+                  className="min-h-[7.5rem] w-full rounded-[var(--radius-sm)] border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-sm focus:border-[var(--color-primary)] focus:shadow-[var(--focus-ring)] focus:outline-none disabled:opacity-60"
+                />
+              </label>
+
+              {error ? <p className="text-sm text-[var(--color-danger)]">{error}</p> : null}
             </div>
-            {categoryError ? (
-              <span className="mt-1 block text-xs text-[var(--color-danger)]">{categoryError}</span>
-            ) : null}
-          </div>
 
-          <label className="block">
-            <span className="mb-1.5 block text-sm font-semibold text-[var(--color-ink)]">
-              {t('places:story')}
-            </span>
-            <textarea
-              value={draft.story}
-              onChange={(event) => onDraftChange({ ...draft, story: event.target.value })}
-              placeholder={t('places:storyPlaceholder')}
-              rows={4}
-              disabled={saving}
-              className="w-full rounded-[var(--radius-sm)] border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-sm leading-relaxed focus:border-[var(--color-primary)] focus:shadow-[var(--focus-ring)] focus:outline-none disabled:opacity-60"
-            />
-          </label>
-
-          <label className="block">
-            <span className="mb-1.5 block text-sm font-semibold text-[var(--color-ink)]">
-              {t('places:tip')}
-            </span>
-            <input
-              value={draft.tip}
-              onChange={(event) => onDraftChange({ ...draft, tip: event.target.value })}
-              placeholder={t('places:tipPlaceholder')}
-              disabled={saving}
-              className="h-11 w-full rounded-[var(--radius-sm)] border border-[var(--color-border)] bg-[var(--color-surface)] px-3 text-sm focus:border-[var(--color-primary)] focus:shadow-[var(--focus-ring)] focus:outline-none disabled:opacity-60"
-            />
-          </label>
-
-          <label className="block">
-            <span className="mb-1.5 block text-sm font-semibold text-[var(--color-ink)]">
-              {t('places:description')}
-            </span>
-            <textarea
-              value={draft.description}
-              onChange={(event) => onDraftChange({ ...draft, description: event.target.value })}
-              placeholder={t('places:descriptionPlaceholder')}
-              rows={2}
-              disabled={saving}
-              className="w-full rounded-[var(--radius-sm)] border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-sm focus:border-[var(--color-primary)] focus:shadow-[var(--focus-ring)] focus:outline-none disabled:opacity-60"
-            />
-          </label>
-
-          {error ? <p className="text-sm text-[var(--color-danger)]">{error}</p> : null}
-        </div>
-
-        <div className="flex flex-col gap-2 border-t border-[var(--color-border)] bg-[var(--color-surface)] px-4 py-3 sm:flex-row">
-          <Button
-            className="flex-1"
-            disabled={saving}
-            onClick={() => {
-              if (validate()) onPublish();
-            }}
-          >
-            {saving ? t('common:loading') : t('places:publish')}
-          </Button>
-          <Button
-            variant="outline"
-            className="flex-1"
-            disabled={saving}
-            onClick={() => {
-              if (validate()) onSaveDraft();
-            }}
-          >
-            {t('places:saveDraft')}
-          </Button>
+            <div className="relative z-10 flex shrink-0 flex-col-reverse gap-2 border-t border-[var(--color-border)] bg-[var(--color-surface)] px-4 py-3 sm:flex-row sm:px-5">
+              <Button
+                variant="outline"
+                className="flex-1"
+                disabled={saving}
+                onClick={() => {
+                  if (validate()) onSaveDraft();
+                }}
+              >
+                {t('places:saveDraft')}
+              </Button>
+              <Button
+                className="flex-1"
+                disabled={saving}
+                onClick={() => {
+                  if (validate()) onPublish();
+                }}
+              >
+                {saving ? t('common:loading') : t('places:publish')}
+              </Button>
+            </div>
+          </section>
         </div>
       </div>
     </div>

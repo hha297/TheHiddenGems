@@ -154,21 +154,18 @@ export function AccountMenu() {
                 ) : null}
               </div>
 
-              <DropdownMenu.Separator className="my-1.5 h-px bg-[var(--color-border)]" />
-
-              <div className="hidden py-0.5 md:block">
-                {SUPPORT_LINKS.map((link) => {
-                  const Icon = link.icon;
-                  return (
-                    <MenuLink key={link.href} href={link.href} icon={<Icon className="h-4 w-4" />}>
-                      {t(`marketing:${link.key}`)}
-                    </MenuLink>
-                  );
-                })}
-              </div>
-
               <div className="hidden md:block">
                 <DropdownMenu.Separator className="my-1.5 h-px bg-[var(--color-border)]" />
+                <div className="py-0.5">
+                  {SUPPORT_LINKS.map((link) => {
+                    const Icon = link.icon;
+                    return (
+                      <MenuLink key={link.href} href={link.href} icon={<Icon className="h-4 w-4" />}>
+                        {t(`marketing:${link.key}`)}
+                      </MenuLink>
+                    );
+                  })}
+                </div>
               </div>
 
               <MobileChromeSection locale={locale} setLocale={setLocale} theme={theme} setTheme={setTheme} showNotifications />

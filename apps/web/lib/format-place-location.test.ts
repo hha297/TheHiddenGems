@@ -14,16 +14,28 @@ describe('formatPlaceLocationLine', () => {
     ).toBe('Raappavuorentie 4, 01600 Vantaa, Phần Lan');
   });
 
-  it('does not append a second country when address already has English name', () => {
+  it('rewrites a Vietnamese-stored country when UI locale is English', () => {
+    expect(
+      formatPlaceLocationLine(
+        {
+          addressLine: 'Raikukuja 8, 01620 Vantaa, Phần Lan',
+          countryCode: 'FI',
+        },
+        'en',
+      ),
+    ).toBe('Raikukuja 8, 01620 Vantaa, Finland');
+  });
+
+  it('does not double-append country when address mixes locales', () => {
     const line = formatPlaceLocationLine(
       {
-        addressLine: 'Leiritie 1, 01600 Vantaa, Finland',
+        addressLine: 'Raikukuja 8, 01620 Vantaa, Phần Lan, Finland',
         countryCode: 'FI',
       },
-      'vi',
+      'en',
     );
-    expect(line).not.toMatch(/Finland/i);
-    expect(line.toLowerCase().split('phần lan').length - 1).toBe(1);
+    expect(line).toBe('Raikukuja 8, 01620 Vantaa, Finland');
+    expect(line.toLowerCase()).not.toContain('phần lan');
   });
 
   it('keeps English when UI locale is en', () => {

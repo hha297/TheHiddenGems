@@ -25,8 +25,17 @@ export type Place = {
 
 export type PlaceSummary = Pick<
   Place,
-  'id' | 'slug' | 'name' | 'coordinates' | 'locality' | 'region' | 'countryCode' | 'status'
+  | 'id'
+  | 'slug'
+  | 'name'
+  | 'coordinates'
+  | 'locality'
+  | 'region'
+  | 'countryCode'
+  | 'status'
 > & {
+  /** Street / formatted address when known — preferred over locality-only lines. */
+  addressLine?: string | null;
   primaryCategorySlug: string | null;
   coverMediaUrl: string | null;
 };

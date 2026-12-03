@@ -134,6 +134,7 @@ function markersToGeoJSON(markers: MapMarker[]) {
         selected: Boolean(marker.selected),
         label: marker.label ?? '',
         categorySlug: marker.categorySlug ?? '',
+        draft: marker.status === 'draft' ? 1 : 0,
       },
       geometry: {
         type: 'Point' as const,
@@ -141,6 +142,63 @@ function markersToGeoJSON(markers: MapMarker[]) {
       },
     })),
   };
+}
+
+function emitMapViewport(
+  map: MapboxMap,
+  onViewportChange?: (viewport: MapViewport) => void,
+): void {
+  if (!onViewportChange) return;
+  const bounds = map.getBounds();
+  const center = map.getCenter();
+  if (!bounds) return;
+  onViewportChange({
+    center: { latitude: center.lat, longitude: center.lng },
+    zoom: map.getZoom(),
+    bearing: map.getBearing(),
+    pitch: map.getPitch(),
+    bounds: {
+      southWest: {
+        latitude: bounds.getSouthWest().lat,
+        longitude: bounds.getSouthWest().lng,
+      },
+      northEast: {
+        latitude: bounds.getNorthEast().lat,
+        longitude: bounds.getNorthEast().lng,
+      },
+    },
+  });
+}
+
+function applyPlacesData(
+  map: MapboxMap,
+  markers: MapMarker[],
+  selectedMarkerId: string | null,
+): void {
+  ensurePlacesLayers(map);
+  const source = safeGetSource(map, PLACES_SOURCE) as GeoJSONSource | undefined;
+  source?.setData(
+    markersToGeoJSON(
+      markers.map((marker) => ({
+        ...marker,
+        selected: marker.id === selectedMarkerId,
+      })),
+    ),
+  );
+  if (map.getLayer(PLACES_LAYER)) {
+    map.setFilter(PLACES_LAYER, [
+      'all',
+      ['!', ['has', 'point_count']],
+      ['!=', ['get', 'id'], selectedMarkerId ?? ''],
+    ]);
+  }
+  if (map.getLayer(PLACES_SELECTED_LAYER)) {
+    map.setFilter(PLACES_SELECTED_LAYER, [
+      'all',
+      ['!', ['has', 'point_count']],
+      ['==', ['get', 'id'], selectedMarkerId ?? ''],
+    ]);
+  }
 }
 
 export const DiscoveryMap = forwardRef<DiscoveryMapHandle, DiscoveryMapProps>(function DiscoveryMap(
@@ -165,6 +223,8 @@ export const DiscoveryMap = forwardRef<DiscoveryMapHandle, DiscoveryMapProps>(fu
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<MapboxMap | null>(null);
   const dragMovedRef = useRef(false);
+  /** True after the user pans/zooms — blocks late GPS auto-recenter on reload. */
+  const userMovedCameraRef = useRef(false);
   const onViewportChangeRef = useRef(onViewportChange);
   const onBackgroundClickRef = useRef(onBackgroundClick);
   const onSpotHoverRef = useRef(onSpotHover);
@@ -408,6 +468,8 @@ export const DiscoveryMap = forwardRef<DiscoveryMapHandle, DiscoveryMapProps>(fu
         const config = createMapProviderConfig(accessToken);
         mapboxgl.accessToken = config.accessToken;
 
+        userMovedCameraRef.current = false;
+
         // Prefer last known location so reload opens locally instead of the world globe.
         const cachedLocation = readLastUserLocation();
         if (cachedLocation) {
@@ -483,12 +545,17 @@ export const DiscoveryMap = forwardRef<DiscoveryMapHandle, DiscoveryMapProps>(fu
               syncUserLocation(map, pending, styleIdRef.current);
               userLocationRef.current = pending;
               pendingLocationRef.current = null;
-              map.flyTo({
-                center: [pending.coordinates.longitude, pending.coordinates.latitude],
-                zoom: zoomForAccuracy(pending.accuracyMeters, map.getZoom()),
-                essential: true,
-              });
+              // If the user already dragged away, only update the blue dot — never yank the camera.
+              if (!userMovedCameraRef.current) {
+                map.flyTo({
+                  center: [pending.coordinates.longitude, pending.coordinates.latitude],
+                  zoom: zoomForAccuracy(pending.accuracyMeters, map.getZoom()),
+                  essential: true,
+                });
+              }
             }
+            // Do not wait for moveend — start viewport fetch as soon as style is ready.
+            emitMapViewport(map, onViewportChangeRef.current);
             setReady(true);
           }
         };
@@ -503,37 +570,26 @@ export const DiscoveryMap = forwardRef<DiscoveryMapHandle, DiscoveryMapProps>(fu
           }
         });
 
-        map.on('dragstart', () => {
+        const noteUserCameraMove = (event?: { originalEvent?: Event }) => {
+          if (event?.originalEvent) userMovedCameraRef.current = true;
+        };
+        map.on('dragstart', (event) => {
           dragMovedRef.current = false;
+          noteUserCameraMove(event);
         });
         map.on('drag', () => {
           dragMovedRef.current = true;
         });
+        map.on('zoomstart', noteUserCameraMove);
+        map.on('rotatestart', noteUserCameraMove);
+        map.on('pitchstart', noteUserCameraMove);
 
         map.on('move', () => {
           onCameraMoveRef.current?.();
         });
 
         map.on('moveend', () => {
-          const bounds = map.getBounds();
-          const center = map.getCenter();
-          if (!bounds || !onViewportChangeRef.current) return;
-          onViewportChangeRef.current({
-            center: { latitude: center.lat, longitude: center.lng },
-            zoom: map.getZoom(),
-            bearing: map.getBearing(),
-            pitch: map.getPitch(),
-            bounds: {
-              southWest: {
-                latitude: bounds.getSouthWest().lat,
-                longitude: bounds.getSouthWest().lng,
-              },
-              northEast: {
-                latitude: bounds.getNorthEast().lat,
-                longitude: bounds.getNorthEast().lng,
-              },
-            },
-          });
+          emitMapViewport(map, onViewportChangeRef.current);
         });
 
         map.on('mousemove', (event: MapMouseEvent) => {
@@ -757,10 +813,13 @@ export const DiscoveryMap = forwardRef<DiscoveryMapHandle, DiscoveryMapProps>(fu
               return;
             }
             syncUserLocation(mapRef.current, next, styleIdRef.current);
-            mapRef.current.jumpTo({
-              center: [next.coordinates.longitude, next.coordinates.latitude],
-              zoom: zoomForAccuracy(next.accuracyMeters, mapRef.current.getZoom()),
-            });
+            // Late GPS after reload must not override a camera the user already chose.
+            if (!userMovedCameraRef.current) {
+              mapRef.current.jumpTo({
+                center: [next.coordinates.longitude, next.coordinates.latitude],
+                zoom: zoomForAccuracy(next.accuracyMeters, mapRef.current.getZoom()),
+              });
+            }
           } catch {
             if (userLocationRef.current && mapRef.current?.isStyleLoaded()) {
               syncUserLocation(mapRef.current, userLocationRef.current, styleIdRef.current);
@@ -940,6 +999,8 @@ function ensurePlacesLayers(map: MapboxMap) {
     if (existingPlaces?.type === 'circle') map.removeLayer(PLACES_LAYER);
     if (existingSelected?.type === 'circle') map.removeLayer(PLACES_SELECTED_LAYER);
 
+    const draftOpacity = ['case', ['==', ['get', 'draft'], 1], 0.55, 1] as never;
+
     if (!map.getLayer(PLACES_LAYER)) {
       map.addLayer({
         id: PLACES_LAYER,
@@ -952,7 +1013,16 @@ function ensurePlacesLayers(map: MapboxMap) {
           'icon-allow-overlap': true,
           'icon-ignore-placement': true,
         },
+        paint: {
+          'icon-opacity': draftOpacity,
+        },
       });
+    } else {
+      try {
+        map.setPaintProperty(PLACES_LAYER, 'icon-opacity', draftOpacity);
+      } catch {
+        /* style mid-swap */
+      }
     }
 
     if (!map.getLayer(PLACES_SELECTED_LAYER)) {
@@ -967,7 +1037,16 @@ function ensurePlacesLayers(map: MapboxMap) {
           'icon-allow-overlap': true,
           'icon-ignore-placement': true,
         },
+        paint: {
+          'icon-opacity': draftOpacity,
+        },
       });
+    } else {
+      try {
+        map.setPaintProperty(PLACES_SELECTED_LAYER, 'icon-opacity', draftOpacity);
+      } catch {
+        /* style mid-swap */
+      }
     }
 
     const mapWithFlag = map as MapboxMap & { __hgClusterClickBound?: boolean };
@@ -1000,36 +1079,16 @@ function ensurePlacesLayers(map: MapboxMap) {
 
 async function syncPlaces(map: MapboxMap, markers: MapMarker[], selectedMarkerId: string | null) {
   if (!isMapStyleReady(map)) return;
+  // Paint GeoJSON immediately so cached markers are not blocked on SVG→Image registration.
+  applyPlacesData(map, markers, selectedMarkerId);
   try {
     await ensureCategoryMarkerImages(map);
   } catch {
-    /* icons optional — layers still render with fallbacks once images exist */
+    /* icons optional — symbols appear once images register */
   }
   if (!isMapStyleReady(map)) return;
-  ensurePlacesLayers(map);
-  const source = safeGetSource(map, PLACES_SOURCE) as GeoJSONSource | undefined;
-  source?.setData(
-    markersToGeoJSON(
-      markers.map((marker) => ({
-        ...marker,
-        selected: marker.id === selectedMarkerId,
-      })),
-    ),
-  );
-  if (map.getLayer(PLACES_LAYER)) {
-    map.setFilter(PLACES_LAYER, [
-      'all',
-      ['!', ['has', 'point_count']],
-      ['!=', ['get', 'id'], selectedMarkerId ?? ''],
-    ]);
-  }
-  if (map.getLayer(PLACES_SELECTED_LAYER)) {
-    map.setFilter(PLACES_SELECTED_LAYER, [
-      'all',
-      ['!', ['has', 'point_count']],
-      ['==', ['get', 'id'], selectedMarkerId ?? ''],
-    ]);
-  }
+  // Re-apply in case style swapped while images were loading.
+  applyPlacesData(map, markers, selectedMarkerId);
 }
 
 function routesToGeoJSON(segments: CollectionRouteSegment[]) {

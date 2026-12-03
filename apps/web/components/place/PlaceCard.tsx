@@ -56,6 +56,7 @@ export type PlaceCardData = {
   likeCount?: number;
   likedByMe?: boolean;
   savedByMe?: boolean;
+  status?: 'draft' | 'published' | 'archived' | 'hidden' | null;
 };
 
 type PlaceCardProps = {
@@ -147,6 +148,7 @@ export function PlaceCard({
   const detailHref = href ?? `/places/${place.slug}`;
   const isCompact = variant === 'compact';
   const isMap = variant === 'map';
+  const isDraft = place.status === 'draft';
   const showAttribution = Boolean(place.createdBy) && !isCompact;
   const showContributions =
     typeof place.contributionCount === 'number' && place.contributionCount > 0 && !isMap;
@@ -284,41 +286,51 @@ export function PlaceCard({
       <div className="pointer-events-none absolute inset-x-0 top-0 h-20 bg-gradient-to-b from-black/25 to-transparent" />
 
       <div className="absolute inset-x-0 top-0 flex items-start justify-between gap-2 p-2.5 sm:p-3">
-        {category ? (
-          <span
-            className={cn(
-              'pointer-events-none inline-flex h-7 max-w-[70%] items-center gap-1 truncate rounded-[var(--radius-sm)] px-2 text-xs font-semibold leading-none tracking-wide text-white shadow-[var(--shadow-low)] ring-1 ring-white/20 backdrop-blur-sm',
-              '[&_svg]:block [&_svg]:size-3.5 [&_svg]:shrink-0 [&_svg]:-translate-y-0.5',
-              '[&>span]:-translate-y-0.5',
-              isMap && 'max-w-[min(9.5rem,42%)]',
-            )}
-            style={{ backgroundColor: categoryColor }}
-            title={t(`categories:${category.labelKey}`)}
-          >
-            {CategoryIcon ? <CategoryIcon strokeWidth={2.2} aria-hidden /> : null}
-            <span className="truncate leading-none">{t(`categories:${category.labelKey}`)}</span>
-          </span>
-        ) : (
-          <span />
-        )}
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5 pr-2">
+          {category ? (
+            <span
+              className={cn(
+                'pointer-events-none inline-flex h-7 max-w-full items-center gap-1 rounded-[var(--radius-sm)] px-2 text-xs font-semibold leading-none tracking-wide text-white shadow-[var(--shadow-low)] ring-1 ring-white/20 backdrop-blur-sm',
+                '[&_svg]:block [&_svg]:size-3.5 [&_svg]:shrink-0 [&_svg]:-translate-y-0.5',
+                '[&>span]:-translate-y-0.5',
+              )}
+              style={{ backgroundColor: categoryColor }}
+              title={t(`categories:${category.labelKey}`)}
+            >
+              {CategoryIcon ? <CategoryIcon strokeWidth={2.2} aria-hidden /> : null}
+              <span className="leading-none whitespace-nowrap">
+                {t(`categories:${category.labelKey}`)}
+              </span>
+            </span>
+          ) : null}
+          {isDraft ? (
+            <span className="pointer-events-none inline-flex h-7 items-center rounded-[var(--radius-sm)] border border-dashed border-white/55 bg-black/45 px-2 text-[0.65rem] font-bold uppercase tracking-wider text-white shadow-[var(--shadow-low)] backdrop-blur-sm">
+              {t('places:statusDraft')}
+            </span>
+          ) : null}
+        </div>
         <div className="flex shrink-0 items-center gap-1.5">
-          <ActionIcon
-            label={t('places:like')}
-            active={liked}
-            pulse={likePulse}
-            onClick={handleLike}
-          >
-            <Heart className={cn('size-4', liked && 'fill-current')} />
-          </ActionIcon>
-          <ActionIcon
-            label={saved ? t('places:saved') : t('places:save')}
-            active={saved}
-            onClick={handleSave}
-            onPointerEnter={warmSaveCollections}
-            onFocus={warmSaveCollections}
-          >
-            <Bookmark className={cn('size-4', saved && 'fill-current')} />
-          </ActionIcon>
+          {!isDraft ? (
+            <>
+              <ActionIcon
+                label={t('places:like')}
+                active={liked}
+                pulse={likePulse}
+                onClick={handleLike}
+              >
+                <Heart className={cn('size-4', liked && 'fill-current')} />
+              </ActionIcon>
+              <ActionIcon
+                label={saved ? t('places:saved') : t('places:save')}
+                active={saved}
+                onClick={handleSave}
+                onPointerEnter={warmSaveCollections}
+                onFocus={warmSaveCollections}
+              >
+                <Bookmark className={cn('size-4', saved && 'fill-current')} />
+              </ActionIcon>
+            </>
+          ) : null}
           {onClose ? (
             <ActionIcon
               label={t('common:close')}
@@ -442,7 +454,7 @@ export function PlaceCard({
             ) : (
               <span className="min-w-0 flex-1" aria-hidden />
             )}
-            {!isCompact ? (
+            {!isCompact && !isDraft ? (
               <span
                 className={cn(
                   'inline-flex shrink-0 items-center gap-1 text-sm font-medium',
@@ -458,7 +470,7 @@ export function PlaceCard({
         ) : null}
       </div>
 
-      {!isCompact ? (
+      {!isCompact && (showAttribution || showContributions) ? (
         <div className="flex items-center justify-between gap-2 border-t border-[var(--color-border)]/60 pt-3">
           {showAttribution && place.createdBy ? (
             place.createdBy.username ? (
@@ -470,17 +482,18 @@ export function PlaceCard({
                   formatRelativeTime(place.createdAt, i18n.language) ??
                   t('places:createdThisPlace')
                 }
-                size="sm"
-                asLink={false}
+                size="md"
+                asLink
               />
             ) : (
-              <div className="flex min-w-0 items-center gap-2">
+              <div className="flex min-w-0 items-center gap-2.5">
                 <UserAvatar
                   name={place.createdBy.displayName}
                   imageUrl={place.createdBy.avatarUrl}
+                  size="md"
                 />
                 <div className="min-w-0">
-                  <p className="truncate text-sm font-medium leading-5 text-[var(--color-ink)]">
+                  <p className="truncate text-sm font-semibold leading-5 text-[var(--color-ink)]">
                     {place.createdBy.displayName}
                   </p>
                   <p className="truncate text-xs leading-4 text-[var(--color-muted)]">

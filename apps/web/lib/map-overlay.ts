@@ -8,7 +8,7 @@
 export const MAP_OVERLAY = {
   /** Category / filter chrome */
   toolbar:
-    'pointer-events-none absolute top-3 left-3 z-[20] md:top-4 md:left-4 md:right-16',
+    'pointer-events-none absolute top-1.5 left-3 z-[20] md:top-2 md:left-4 md:right-16',
   /** Contribute pick-location banner */
   banner:
     'pointer-events-none absolute top-3 left-3 right-14 z-[35] md:top-4 md:left-4 md:right-16',

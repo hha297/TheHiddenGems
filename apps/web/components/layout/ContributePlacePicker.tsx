@@ -32,7 +32,7 @@ export function ContributePlacePicker({
   title,
   description,
 }: ContributePlacePickerProps) {
-  const { t } = useTranslation(['navigation', 'common']);
+  const { t, i18n } = useTranslation(['navigation', 'common']);
   const router = useRouter();
   const [query, setQuery] = useState('');
   const [hits, setHits] = useState<PlaceHit[]>([]);
@@ -58,7 +58,11 @@ export function ContributePlacePicker({
     const controller = new AbortController();
     setLoading(true);
     const timer = window.setTimeout(() => {
-      void searchCommunityPlaces(term, { limit: 8, signal: controller.signal })
+      void searchCommunityPlaces(term, {
+        limit: 8,
+        signal: controller.signal,
+        locale: i18n.language,
+      })
         .then((results) => {
           if (controller.signal.aborted) return;
           setHits(
@@ -81,7 +85,7 @@ export function ContributePlacePicker({
       controller.abort();
       window.clearTimeout(timer);
     };
-  }, [open, query]);
+  }, [open, query, i18n.language]);
 
   function goToPlace(hit: PlaceHit) {
     onOpenChange(false);
