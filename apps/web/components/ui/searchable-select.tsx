@@ -191,7 +191,7 @@ export function SearchableSelect({
           sideOffset={6}
           collisionPadding={12}
           className={cn(
-            'z-[90] w-[var(--radix-popover-trigger-width)] min-w-[16rem] overflow-hidden',
+            'z-[90] w-[var(--radix-popover-trigger-width)] min-w-0 max-w-[calc(100vw-2rem)] overflow-hidden sm:min-w-[16rem]',
             'rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface)] shadow-[var(--shadow-medium)]',
           )}
           onKeyDown={onKeyDown}

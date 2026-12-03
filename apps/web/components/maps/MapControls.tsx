@@ -22,6 +22,7 @@ import type { MapStyleId } from '@hiddengems/types';
 import type { MapProjectionMode } from '@/components/maps/DiscoveryMap';
 import { ViewModeToggle } from '@/components/maps/ViewModeToggle';
 import { Button } from '@/components/ui/button';
+import { MAP_OVERLAY } from '@/lib/map-overlay';
 import { cn } from '@/lib/utils';
 
 const STYLE_PREVIEWS: Record<
@@ -85,7 +86,7 @@ export function MapControls({
   const isGlobe = projection === 'globe';
 
   return (
-    <div className="pointer-events-none absolute top-3 right-3 z-[28] flex flex-col items-end gap-2 md:top-4 md:right-4">
+    <div className={MAP_OVERLAY.controls}>
       <ViewModeToggle viewMode={viewMode} onViewModeChange={onViewModeChange} />
 
       <div className="pointer-events-auto flex flex-col overflow-hidden rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface)] shadow-[var(--shadow-medium)]">
@@ -164,7 +165,8 @@ export function MapControls({
             side="left"
             align="start"
             sideOffset={10}
-            className="z-[60] w-[17.5rem] rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface)] p-2 shadow-[var(--shadow-medium)]"
+            collisionPadding={12}
+            className="z-[60] w-[min(17.5rem,calc(100vw-2rem))] rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface)] p-2 shadow-[var(--shadow-medium)]"
           >
             <p className="px-2 pt-1 pb-2 text-xs font-semibold tracking-wide text-[var(--color-muted)] uppercase">
               {t('layers')}

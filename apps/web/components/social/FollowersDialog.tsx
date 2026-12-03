@@ -86,7 +86,7 @@ export function FollowersDialog({ open, onOpenChange, userId, kind }: FollowersD
         <Dialog.Overlay className="fixed inset-0 z-[80] bg-[var(--color-overlay)]" />
         <Dialog.Content
           className={cn(
-            'fixed top-1/2 left-1/2 z-[81] flex max-h-[min(85vh,36rem)] w-[min(100%-2rem,28rem)] -translate-x-1/2 -translate-y-1/2 flex-col',
+            'fixed top-1/2 left-1/2 z-[81] flex max-h-[min(85dvh,36rem)] w-[min(100%-1.5rem,28rem)] -translate-x-1/2 -translate-y-1/2 flex-col',
             'rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-surface)] shadow-[var(--shadow-medium)]',
           )}
         >

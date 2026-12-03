@@ -10,7 +10,10 @@ import { UserAvatar } from '@/components/ui/user-avatar';
 import type { PublicProfile } from '@/lib/social/types';
 import { cn } from '@/lib/utils';
 
-const profileActionBtnClass = cn(iconLabelClass, 'h-10 min-h-10 min-w-[7.5rem] px-3');
+const profileActionBtnClass = cn(
+  iconLabelClass,
+  'h-10 min-h-10 min-w-0 w-full px-3 sm:w-auto sm:min-w-[7.5rem]',
+);
 
 const menuItemClass =
   'flex cursor-pointer items-center gap-2 rounded-[var(--radius-sm)] px-3 py-2.5 text-sm outline-none data-[highlighted]:bg-[var(--color-surface-soft)]';
@@ -70,7 +73,7 @@ export function UserProfileHeader({
             ) : null}
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:flex-wrap sm:items-center">
             {profile.isOwnProfile ? (
               <Button type="button" variant="outline" size="sm" onClick={onEditClick}>
                 {t('social:editProfile')}

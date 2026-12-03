@@ -86,7 +86,8 @@ export function FollowButton({
         aria-label={label}
         className={cn(
           iconLabelClass,
-          'h-10 min-h-10 min-w-[7.5rem] px-3',
+          'h-10 min-h-10 px-3',
+          compact ? 'min-w-0' : 'min-w-0 w-full sm:w-auto sm:min-w-[7.5rem]',
           following && hovering && 'border-[var(--color-danger)] text-[var(--color-danger)]',
           className,
         )}

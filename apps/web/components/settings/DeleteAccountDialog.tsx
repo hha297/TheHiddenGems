@@ -44,7 +44,7 @@ export function DeleteAccountDialog({
         <Dialog.Overlay className="fixed inset-0 z-[90] bg-[var(--color-overlay)]" />
         <Dialog.Content
           className={cn(
-            'fixed top-1/2 left-1/2 z-[91] w-[min(100%-1.5rem,26rem)] -translate-x-1/2 -translate-y-1/2',
+            'fixed top-1/2 left-1/2 z-[91] w-[min(100%-1.5rem,26rem)] max-h-[min(90dvh,40rem)] -translate-x-1/2 -translate-y-1/2 overflow-y-auto',
             'rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-surface)]',
             'p-5 shadow-[var(--shadow-medium)] focus:outline-none sm:p-6',
           )}

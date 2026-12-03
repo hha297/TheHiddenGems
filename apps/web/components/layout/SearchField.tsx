@@ -24,6 +24,8 @@ type SearchFieldProps = {
   onSelectHit: (hit: SearchHit) => void;
   className?: string;
   inputClassName?: string;
+  /** Overrides the default navigation search placeholder. */
+  placeholder?: string;
 };
 
 /**
@@ -37,6 +39,7 @@ export function SearchField({
   onSelectHit,
   className,
   inputClassName,
+  placeholder,
 }: SearchFieldProps) {
   const { t } = useTranslation(['navigation', 'common']);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -72,7 +75,7 @@ export function SearchField({
           // Delay so option click still registers before the menu unmounts.
           window.setTimeout(() => setMenuOpen(false), 120);
         }}
-        placeholder={t('navigation:searchPlaceholder')}
+        placeholder={placeholder ?? t('navigation:searchPlaceholder')}
         className={cn(
           'h-10 w-full rounded-[var(--radius-sm)] border border-[var(--color-border)] bg-[var(--color-surface)] pl-10 text-sm text-[var(--color-ink)] placeholder:text-[var(--color-muted)] focus:border-[var(--color-primary)] focus:shadow-[var(--focus-ring)] focus:outline-none',
           value ? 'pr-10' : 'pr-3',
@@ -121,7 +124,9 @@ export function SearchField({
                   }}
                 >
                   <div className="flex items-start justify-between gap-2">
-                    <div className="text-sm font-semibold text-[var(--color-ink)]">{hit.name}</div>
+                    <div className="min-w-0 flex-1 truncate text-sm font-semibold text-[var(--color-ink)]">
+                      {hit.name}
+                    </div>
                     {hit.source === 'community' ? (
                       <span className="shrink-0 text-[10px] font-semibold uppercase tracking-wide text-[var(--color-primary)]">
                         {t('navigation:communityResult')}
@@ -133,7 +138,7 @@ export function SearchField({
                     ) : null}
                   </div>
                   {hit.subtitle ? (
-                    <div className="text-xs text-[var(--color-muted)]">{hit.subtitle}</div>
+                    <div className="line-clamp-1 text-xs text-[var(--color-muted)]">{hit.subtitle}</div>
                   ) : null}
                 </button>
               </li>

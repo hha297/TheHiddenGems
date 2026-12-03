@@ -1,5 +1,33 @@
+import type { Metadata } from 'next';
 import { Suspense } from 'react';
 import { DiscoveryShell } from '@/components/discovery/DiscoveryShell';
+
+const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? 'https://thehiddengems.net';
+
+export const metadata: Metadata = {
+  title: {
+    absolute: 'The Hidden Gems · Community map of places worth knowing',
+  },
+  description:
+    'Discover nature spots, local favorites, useful places, and overlooked corners through a community-powered map of real recommendations.',
+  alternates: {
+    canonical: siteUrl,
+  },
+  openGraph: {
+    title: 'The Hidden Gems · Community map of places worth knowing',
+    description:
+      'Discover nature spots, local favorites, useful places, and overlooked corners through a community-powered map of real recommendations.',
+    url: siteUrl,
+    siteName: 'The Hidden Gems',
+    type: 'website',
+  },
+  twitter: {
+    card: 'summary_large_image',
+    title: 'The Hidden Gems · Community map of places worth knowing',
+    description:
+      'Discover nature spots, local favorites, useful places, and overlooked corners through a community-powered map of real recommendations.',
+  },
+};
 
 export default function HomePage() {
   const token = process.env.NEXT_PUBLIC_MAPBOX_ACCESS_TOKEN;
@@ -15,7 +43,7 @@ export default function HomePage() {
               NEXT_PUBLIC_MAPBOX_ACCESS_TOKEN
             </code>{' '}
             to <code className="rounded bg-[var(--color-surface)] px-1.5 py-0.5">apps/web/.env.local</code> to
-            open the map-first homepage.
+            open the discovery map.
           </p>
         </div>
       </main>

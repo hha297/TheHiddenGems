@@ -71,12 +71,11 @@ export function PlacePreviewCard({
     <MapAnchorPopover
       anchor={anchor}
       aria-label={t('places:preview')}
-      showCaret={false}
-      className="w-[min(calc(100%-1.5rem),360px)] overflow-visible border-0 bg-transparent p-0 shadow-none"
+      className="w-[min(calc(100%-4.5rem),360px)] overflow-visible border-0 bg-transparent p-0 shadow-none"
       onPointerEnter={onPointerEnter}
       onPointerLeave={onPointerLeave}
     >
-      <div className="relative overflow-hidden rounded-[var(--radius-xl)] border border-[var(--color-border)]/80 bg-[var(--color-surface)] shadow-[var(--shadow-high)]">
+      <div className="relative max-h-[min(70dvh,32rem)] overflow-y-auto overflow-x-hidden rounded-[var(--radius-xl)] border border-[var(--color-border)]/80 bg-[var(--color-surface)] shadow-[var(--shadow-high)]">
         <Button
           variant="ghost"
           size="icon"

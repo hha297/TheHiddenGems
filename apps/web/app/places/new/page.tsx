@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 
 /**
  * Legacy create route — quick-add now happens as a map modal.
- * Keep the URL so old bookmarks / auth return paths still land on the map.
+ * Keep the URL so old bookmarks / auth return paths still land on Explore.
  */
 export default function NewPlacePage() {
   const router = useRouter();

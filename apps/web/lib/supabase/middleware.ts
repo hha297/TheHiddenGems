@@ -60,6 +60,7 @@ export async function updateSession(request: NextRequest) {
   } = await supabase.auth.getUser();
 
   const { pathname, search } = request.nextUrl;
+
   if (!user && isProtectedPath(pathname)) {
     const next = `${pathname}${search}`;
     const url = request.nextUrl.clone();

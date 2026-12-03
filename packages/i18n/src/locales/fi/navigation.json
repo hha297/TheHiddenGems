@@ -1,5 +1,6 @@
 {
   "searchPlaceholder": "Hae paikkoja, kaupunkeja, maita…",
+  "searchPlaceholderShort": "Hae paikkoja…",
   "addPlace": "Lisää paikka",
   "contribute": "Osallistu",
   "contributeAddPlace": "Lisää uusi paikka",
@@ -21,6 +22,9 @@
   "filters": "Suodattimet",
   "applyFilters": "Käytä",
   "allPlaces": "Kaikki paikat",
+  "exploreCategories": "Selaa kategorioita",
+  "exploreCategoriesBody": "Valitse, mitä haluat löytää kartalta.",
+  "categoriesSelected": "{{count}} kategoriaa",
   "filterHasLocality": "Sisältää kaupungin / paikallisuuden",
   "filterCountry": "Maa näkymässä",
   "filterNoCountries": "Nykyisessä karttanäkymässä ei ole vielä maatietoja.",

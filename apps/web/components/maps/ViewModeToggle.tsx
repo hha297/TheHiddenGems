@@ -7,16 +7,25 @@ import { cn } from '@/lib/utils';
 type ViewModeToggleProps = {
   viewMode: 'map' | 'list';
   onViewModeChange: (mode: 'map' | 'list') => void;
+  /** Map chrome uses a vertical stack; list browse header stays horizontal. */
+  orientation?: 'vertical' | 'horizontal';
   className?: string;
 };
 
-export function ViewModeToggle({ viewMode, onViewModeChange, className }: ViewModeToggleProps) {
+export function ViewModeToggle({
+  viewMode,
+  onViewModeChange,
+  orientation = 'vertical',
+  className,
+}: ViewModeToggleProps) {
   const { t } = useTranslation('common');
+  const vertical = orientation === 'vertical';
 
   return (
     <div
       className={cn(
-        'pointer-events-auto inline-flex items-center gap-0.5 rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface)] p-1 shadow-[var(--shadow-medium)]',
+        'pointer-events-auto inline-flex gap-0.5 rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface)] p-1 shadow-[var(--shadow-medium)]',
+        vertical ? 'flex-col items-center' : 'flex-row items-center',
         className,
       )}
       role="group"

@@ -1,7 +1,6 @@
 'use client';
 
 import dynamic from 'next/dynamic';
-import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -416,7 +415,7 @@ export function PlaceDetailView({ initial, mapboxToken }: PlaceDetailViewProps) 
     <div className="min-h-screen bg-[var(--color-canvas)]">
       <SiteHeader contextLabel={data.name} />
 
-      <main className="mx-auto max-w-[1180px] px-4 pb-28 pt-5 sm:px-6 sm:pt-7 lg:px-8 lg:pb-20">
+      <main className="mx-auto max-w-[1180px] px-4 pt-5 pb-[calc(7rem+env(safe-area-inset-bottom))] sm:px-6 sm:pt-7 lg:px-8 lg:pb-20">
         {/* Hero */}
         <section className="animate-[place-fade-up_0.4s_ease-out]">
           <PlaceGallery
@@ -464,7 +463,7 @@ export function PlaceDetailView({ initial, mapboxToken }: PlaceDetailViewProps) 
 
           <div className="mt-3 flex items-start justify-between gap-4">
             <div className="min-w-0">
-              <h1 className="text-3xl leading-[1.12] font-semibold tracking-tight text-[var(--color-ink)] sm:text-4xl">
+              <h1 className="text-2xl leading-[1.15] font-semibold tracking-tight break-words text-[var(--color-ink)] sm:text-3xl sm:leading-[1.12] lg:text-4xl">
                 {data.name}
               </h1>
               {locationLine ? (
@@ -1096,27 +1095,31 @@ export function PlaceDetailView({ initial, mapboxToken }: PlaceDetailViewProps) 
         ) : null}
       </main>
 
-      <div className="fixed inset-x-0 bottom-0 z-40 border-t border-[var(--color-border)]/80 bg-[var(--color-surface)]/95 px-3 py-2.5 backdrop-blur-md lg:hidden">
-        <div className="mx-auto grid max-w-lg grid-cols-3 gap-2">
+      <div className="fixed inset-x-0 bottom-0 z-40 border-t border-[var(--color-border)]/80 bg-[var(--color-surface)]/95 px-3 pt-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] backdrop-blur-md lg:hidden">
+        <div className="mx-auto grid max-w-lg grid-cols-3 gap-1.5 sm:gap-2">
           <Button
             variant={data.likedByMe ? 'primary' : 'outline'}
-            className="h-11"
+            className="h-11 min-w-0 px-2"
             onClick={() => void handleLikePlace()}
           >
             <Heart className={cn(data.likedByMe && 'fill-current')} />
-            <span>{data.likeCount > 0 ? data.likeCount : t('places:like')}</span>
+            <span className="truncate text-xs sm:text-sm">
+              {data.likeCount > 0 ? data.likeCount : t('places:like')}
+            </span>
           </Button>
           <Button
             variant={data.savedByMe ? 'primary' : 'outline'}
-            className="h-11"
+            className="h-11 min-w-0 px-2"
             onClick={() => handleSavePlace()}
           >
             <Bookmark className={cn(data.savedByMe && 'fill-current')} />
-            <span>{data.savedByMe ? t('places:saved') : t('places:save')}</span>
+            <span className="truncate text-xs sm:text-sm">
+              {data.savedByMe ? t('places:saved') : t('places:save')}
+            </span>
           </Button>
-          <Button variant="outline" className="h-11" onClick={() => void handleShare()}>
+          <Button variant="outline" className="h-11 min-w-0 px-2" onClick={() => void handleShare()}>
             <Share2 />
-            <span>{t('places:share')}</span>
+            <span className="truncate text-xs sm:text-sm">{t('places:share')}</span>
           </Button>
         </div>
       </div>

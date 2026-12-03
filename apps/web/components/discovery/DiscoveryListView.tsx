@@ -22,6 +22,7 @@ import {
 import { PLACE_CATEGORIES, type PlaceCategorySlug } from '@hiddengems/categories';
 import { PlaceCard, type PlaceCardData } from '@/components/place/PlaceCard';
 import { ViewModeToggle } from '@/components/maps/ViewModeToggle';
+import { PublicFooter } from '@/components/marketing/PublicFooter';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { Button } from '@/components/ui/button';
 import { CountryFlag } from '@/components/ui/country-flag';
@@ -555,11 +556,11 @@ export function DiscoveryListView({ onSwitchToMap, initialQuery = '' }: Discover
   return (
     <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain bg-[var(--color-canvas)]">
       <div className="border-b border-[var(--color-border)] bg-[var(--color-canvas)]">
-        <div className="mx-auto flex max-w-[1600px] items-end justify-between gap-4 px-4 py-6 md:px-6 lg:px-8">
+        <div className="mx-auto flex max-w-[1600px] flex-col gap-3 px-4 py-5 sm:flex-row sm:items-end sm:justify-between sm:gap-4 sm:py-6 md:px-6 lg:px-8">
           <div className="min-w-0">
             <h1
               ref={resultsHeadingRef}
-              className="text-2xl font-bold tracking-tight text-[var(--color-ink)] md:text-[1.75rem]"
+              className="text-xl font-bold tracking-tight break-words text-[var(--color-ink)] sm:text-2xl md:text-[1.75rem]"
             >
               {t('places:browseTitle')}
             </h1>
@@ -569,6 +570,7 @@ export function DiscoveryListView({ onSwitchToMap, initialQuery = '' }: Discover
           </div>
           <ViewModeToggle
             viewMode="list"
+            orientation="horizontal"
             onViewModeChange={(mode) => {
               if (mode === 'map') onSwitchToMap();
             }}
@@ -610,11 +612,11 @@ export function DiscoveryListView({ onSwitchToMap, initialQuery = '' }: Discover
               ) : null}
             </label>
 
-            <div className="flex items-center gap-2">
+            <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
               <Button
                 type="button"
                 variant="outline"
-                className={cn(iconLabelClass, 'h-11 lg:hidden')}
+                className={cn(iconLabelClass, 'h-11 w-full justify-center sm:w-auto lg:hidden')}
                 onClick={() => setFiltersOpen(true)}
               >
                 <Filter className="h-4 w-4" aria-hidden />
@@ -626,7 +628,7 @@ export function DiscoveryListView({ onSwitchToMap, initialQuery = '' }: Discover
                 ) : null}
               </Button>
 
-              <div className="min-w-[11rem]">
+              <div className="min-w-0 w-full sm:min-w-[11rem] sm:w-auto">
                 <Select
                   value={sort}
                   onValueChange={(value) => writeParams({ sort: value })}
@@ -752,6 +754,8 @@ export function DiscoveryListView({ onSwitchToMap, initialQuery = '' }: Discover
           )}
         </section>
       </div>
+
+      <PublicFooter />
 
       {filtersOpen ? (
         <div className="fixed inset-0 z-[80] lg:hidden">

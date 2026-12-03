@@ -67,9 +67,9 @@ export function ReportDialog({
         <Dialog.Overlay className="fixed inset-0 z-[80] bg-[var(--color-overlay)]" />
         <Dialog.Content
           className={cn(
-            'fixed top-1/2 left-1/2 z-[81] w-[min(100%-2rem,26rem)] -translate-x-1/2 -translate-y-1/2',
+            'fixed top-1/2 left-1/2 z-[81] w-[min(100%-1.5rem,26rem)] max-h-[min(90dvh,40rem)] -translate-x-1/2 -translate-y-1/2 overflow-y-auto',
             'rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-surface)]',
-            'p-6 shadow-[var(--shadow-medium)] focus:outline-none',
+            'p-4 shadow-[var(--shadow-medium)] focus:outline-none sm:p-6',
           )}
         >
           <div className="mb-1 flex items-start justify-between gap-3">
