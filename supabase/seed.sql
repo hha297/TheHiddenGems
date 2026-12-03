@@ -1,6 +1,7 @@
 -- Development seed data.
--- Categories only here. Admin auth user + profiles.role are seeded in migration
--- 20260329000015_app_roles_and_admin_seed.sql (admin@thehiddengems.net).
+-- Categories are also inserted by migration 20260329000019_seed_base_categories.sql
+-- so remote `db push` gets them without running this file.
+-- Admin auth user + profiles.role: 20260329000015_app_roles_and_admin_seed.sql.
 
 insert into public.categories (slug, name, description) values
   ('nature', 'Nature', 'Natural landscapes, trails, viewpoints, and outdoor discoveries'),

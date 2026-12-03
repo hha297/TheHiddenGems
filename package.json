@@ -18,8 +18,8 @@
     "test": "turbo run test",
     "format": "prettier --write \"**/*.{ts,tsx,js,jsx,json,md,css}\"",
     "format:check": "prettier --check \"**/*.{ts,tsx,js,jsx,json,md,css}\"",
-    "db:link": "supabase link --project-ref xmpdomdfpxhjvhzvmebo",
-    "db:push": "supabase db push",
+    "db:link": "supabase link --project-ref dwcemmcjvqfrewjxkzsf",
+    "db:push": "supabase db push --remote",
     "db:login": "supabase login",
     "clean": "turbo run clean && rimraf node_modules"
   },
