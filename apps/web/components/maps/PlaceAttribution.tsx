@@ -18,7 +18,7 @@ function AttributionLine({ person, labelKey, at }: AttributionLineProps) {
 
   return (
     <div className="flex min-w-0 items-center gap-2">
-      <UserAvatar name={person.displayName} imageUrl={person.avatarUrl} />
+      <UserAvatar name={person.displayName} imageUrl={person.avatarUrl} size="xs" />
       <p className="min-w-0 truncate text-sm leading-snug text-[var(--color-muted)]">
         <span>{t(labelKey, { name: person.displayName })}</span>
         {relative ? (
@@ -43,6 +43,11 @@ export type PlaceAttributionProps = {
   /** Latest community note/photo contributor (posts), not passive interactions. */
   lastContributedBy: PlacePerson | null;
   lastContributedAt: string | null;
+  /**
+   * When true, skip the "Created by" row (already shown on the card header)
+   * but still use creator id to dedupe updater/contributor lines.
+   */
+  hideCreatedBy?: boolean;
   className?: string;
 };
 
@@ -57,6 +62,7 @@ export function PlaceAttribution({
   updatedAt,
   lastContributedBy,
   lastContributedAt,
+  hideCreatedBy = false,
   className,
 }: PlaceAttributionProps) {
   const showUpdater =
@@ -67,11 +73,13 @@ export function PlaceAttribution({
     (!createdBy || lastContributedBy!.id !== createdBy.id) &&
     (!showUpdater || lastContributedBy!.id !== updatedBy!.id);
 
-  if (!createdBy && !showUpdater && !showContributor) return null;
+  const showCreated = Boolean(createdBy) && !hideCreatedBy;
+
+  if (!showCreated && !showUpdater && !showContributor) return null;
 
   return (
     <div className={cn('space-y-1.5', className)}>
-      {createdBy ? (
+      {showCreated && createdBy ? (
         <AttributionLine person={createdBy} labelKey="createdBy" at={createdAt} />
       ) : null}
       {showUpdater && updatedBy ? (

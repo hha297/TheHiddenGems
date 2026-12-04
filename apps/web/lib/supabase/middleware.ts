@@ -1,6 +1,10 @@
 import { createServerClient } from '@supabase/ssr';
 import { type NextRequest, NextResponse } from 'next/server';
 import { buildAuthHref } from '@/lib/auth/redirect';
+import {
+  isSupabaseAuthCookie,
+  supabaseAuthCookiePrefix,
+} from '@/lib/supabase/cookie-prefix';
 
 const PROTECTED_PREFIXES = [
   '/profile',
@@ -13,7 +17,11 @@ const PROTECTED_PREFIXES = [
   '/admin',
 ];
 
+/** Public/unlisted collection detail pages are readable without auth (RLS still applies). */
+const PUBLIC_COLLECTION_DETAIL = /^\/collections\/[^/]+$/;
+
 function isProtectedPath(pathname: string): boolean {
+  if (PUBLIC_COLLECTION_DETAIL.test(pathname)) return false;
   return PROTECTED_PREFIXES.some(
     (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`),
   );
@@ -35,6 +43,16 @@ export async function updateSession(request: NextRequest) {
     return supabaseResponse;
   }
 
+  const authPrefix = supabaseAuthCookiePrefix(supabaseUrl);
+
+  // Expire leftover auth cookies from other projects (remote ↔ local) on this origin.
+  // Prevents HTTP 431 (Request Header Fields Too Large) after switching env.
+  for (const cookie of request.cookies.getAll()) {
+    if (!isSupabaseAuthCookie(cookie.name)) continue;
+    if (cookie.name.startsWith(authPrefix)) continue;
+    supabaseResponse.cookies.set(cookie.name, '', { path: '/', maxAge: 0 });
+  }
+
   const supabase = createServerClient(supabaseUrl, supabaseKey, {
     cookies: {
       getAll() {
@@ -47,6 +65,12 @@ export async function updateSession(request: NextRequest) {
         supabaseResponse = NextResponse.next({
           request,
         });
+        // Re-apply stale-cookie expiry after rebuilding the response.
+        for (const cookie of request.cookies.getAll()) {
+          if (!isSupabaseAuthCookie(cookie.name)) continue;
+          if (cookie.name.startsWith(authPrefix)) continue;
+          supabaseResponse.cookies.set(cookie.name, '', { path: '/', maxAge: 0 });
+        }
         cookiesToSet.forEach(({ name, value, options }) => {
           supabaseResponse.cookies.set(name, value, options);
         });

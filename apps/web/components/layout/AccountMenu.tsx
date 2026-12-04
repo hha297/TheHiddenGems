@@ -77,7 +77,13 @@ export function AccountMenu() {
   }
 
   return (
-    <DropdownMenu.Root>
+    <DropdownMenu.Root
+      onOpenChange={(open) => {
+        if (open && isAuthenticated) {
+          router.prefetch('/profile?tab=collections');
+        }
+      }}
+    >
       <DropdownMenu.Trigger asChild>
         <Button
           variant="outline"
@@ -134,6 +140,7 @@ export function AccountMenu() {
                 <MenuLink
                   href="/profile?tab=collections"
                   icon={<FolderHeart className="h-4 w-4" />}
+                  onIntent={() => router.prefetch('/profile?tab=collections')}
                 >
                   {t('auth:myCollections')}
                 </MenuLink>
@@ -147,21 +154,18 @@ export function AccountMenu() {
                 ) : null}
               </div>
 
-              <DropdownMenu.Separator className="my-1.5 h-px bg-[var(--color-border)]" />
-
-              <div className="hidden py-0.5 md:block">
-                {SUPPORT_LINKS.map((link) => {
-                  const Icon = link.icon;
-                  return (
-                    <MenuLink key={link.href} href={link.href} icon={<Icon className="h-4 w-4" />}>
-                      {t(`marketing:${link.key}`)}
-                    </MenuLink>
-                  );
-                })}
-              </div>
-
               <div className="hidden md:block">
                 <DropdownMenu.Separator className="my-1.5 h-px bg-[var(--color-border)]" />
+                <div className="py-0.5">
+                  {SUPPORT_LINKS.map((link) => {
+                    const Icon = link.icon;
+                    return (
+                      <MenuLink key={link.href} href={link.href} icon={<Icon className="h-4 w-4" />}>
+                        {t(`marketing:${link.key}`)}
+                      </MenuLink>
+                    );
+                  })}
+                </div>
               </div>
 
               <MobileChromeSection locale={locale} setLocale={setLocale} theme={theme} setTheme={setTheme} showNotifications />
@@ -256,14 +260,20 @@ function MenuLink({
   href,
   icon,
   children,
+  onIntent,
 }: {
   href: string;
   icon: React.ReactNode;
   children: React.ReactNode;
+  onIntent?: () => void;
 }) {
   return (
     <DropdownMenu.Item asChild className={menuItemClass}>
-      <Link href={href}>
+      <Link
+        href={href}
+        onPointerEnter={onIntent}
+        onFocus={onIntent}
+      >
         <span className="text-[var(--color-muted)]">{icon}</span>
         {children}
       </Link>

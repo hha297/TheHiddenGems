@@ -5,14 +5,15 @@ project_id = "the-hidden-gems"
 
 [api]
 enabled = true
-port = 54321
+# Offset from default 5432x so this stack can run beside another local Supabase (e.g. Trackwise).
+port = 54421
 schemas = ["public", "graphql_public"]
 extra_search_path = ["public", "extensions"]
 max_rows = 1000
 
 [db]
-port = 54322
-shadow_port = 54320
+port = 54422
+shadow_port = 54420
 major_version = 15
 
 [db.pooler]
@@ -30,12 +31,12 @@ enabled = true
 
 [studio]
 enabled = true
-port = 54323
+port = 54423
 api_url = "http://127.0.0.1"
 
 [local_smtp]
 enabled = true
-port = 54324
+port = 54424
 
 [storage]
 enabled = true
@@ -53,6 +54,20 @@ enable_anonymous_sign_ins = false
 enable_signup = true
 double_confirm_changes = true
 enable_confirmations = false
+
+# OAuth — set credentials in repo-root `.env` (loaded by CLI) or export before `supabase start`.
+# Google Cloud / GitHub OAuth app redirect URI must include:
+#   http://127.0.0.1:54421/auth/v1/callback
+[auth.external.google]
+enabled = true
+client_id = "env(SUPABASE_AUTH_EXTERNAL_GOOGLE_CLIENT_ID)"
+secret = "env(SUPABASE_AUTH_EXTERNAL_GOOGLE_SECRET)"
+skip_nonce_check = false
+
+[auth.external.github]
+enabled = true
+client_id = "env(SUPABASE_AUTH_EXTERNAL_GITHUB_CLIENT_ID)"
+secret = "env(SUPABASE_AUTH_EXTERNAL_GITHUB_SECRET)"
 
 [analytics]
 enabled = false

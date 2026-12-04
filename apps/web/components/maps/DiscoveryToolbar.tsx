@@ -163,21 +163,26 @@ export function DiscoveryToolbar({
     };
   }, [draftFilters.countryCode, draftFilters.region, regions.length]);
 
-  const chipBase = cn(
+  const tabBase = cn(
     iconLabelClass,
-    'box-border h-8 shrink-0 cursor-pointer rounded-full border px-2.5 py-0 text-[12px] font-semibold whitespace-nowrap shadow-[var(--shadow-low)] transition',
+    'relative box-border h-8 shrink-0 cursor-pointer gap-1.5 rounded-[var(--radius-sm)] border px-2.5 py-0 text-[12px] font-semibold whitespace-nowrap transition',
   );
-  const chipIdle =
-    'border-[var(--color-border)]/80 bg-[var(--color-surface)]/80 text-[var(--color-body)] backdrop-blur-[2px] hover:border-[var(--color-border-strong)] hover:bg-[var(--color-surface)]';
-  const chipActive =
+  const tabIdle =
+    'border-[var(--color-border)]/80 bg-[var(--color-surface)] text-[var(--color-body)] hover:border-[var(--color-border-strong)] hover:text-[var(--color-ink)]';
+  const tabActive =
     'border-[var(--color-primary)] bg-[var(--color-primary-soft)] text-[var(--color-primary)]';
 
   const actionBtnClass = cn(iconLabelClass, 'h-10 min-h-10 flex-1');
 
   const floatingBtnBase = cn(
     iconLabelClass,
-    'h-10 min-h-10 max-w-[min(100%,14rem)] cursor-pointer rounded-full border px-3 text-[12px] font-semibold shadow-[var(--shadow-medium)] backdrop-blur-[2px] transition',
+    'h-10 min-h-10 max-w-[min(100%,14rem)] cursor-pointer rounded-[var(--radius-md)] border px-3 text-[12px] font-semibold shadow-[var(--shadow-medium)] backdrop-blur-[2px] transition',
   );
+
+  const floatingChipIdle =
+    'border-[var(--color-border)]/80 bg-[var(--color-surface)]/90 text-[var(--color-body)] backdrop-blur-[2px] hover:border-[var(--color-border-strong)] hover:bg-[var(--color-surface)]';
+  const floatingChipActive =
+    'border-[var(--color-primary)] bg-[var(--color-primary-soft)] text-[var(--color-primary)]';
 
   function openFilters(open: boolean) {
     setFiltersOpen(open);
@@ -366,7 +371,7 @@ export function DiscoveryToolbar({
             className={cn(
               floatingBtnBase,
               'min-w-0 flex-1 justify-start',
-              allPlacesActive ? chipIdle : chipActive,
+              allPlacesActive ? floatingChipIdle : floatingChipActive,
             )}
           >
             <SelectedIcon className="shrink-0 opacity-80" aria-hidden />
@@ -382,7 +387,7 @@ export function DiscoveryToolbar({
                 className={cn(
                   floatingBtnBase,
                   'shrink-0 px-2.5',
-                  advancedActiveCount > 0 ? chipActive : chipIdle,
+                  advancedActiveCount > 0 ? floatingChipActive : floatingChipIdle,
                 )}
               >
                 <Filter aria-hidden />
@@ -458,14 +463,14 @@ export function DiscoveryToolbar({
           </BottomSheet>
         </div>
       ) : (
-        <div className="pointer-events-auto flex w-full min-w-0 max-w-full justify-center">
-          <div className="flex max-w-full items-center gap-1.5 overflow-x-auto overscroll-x-contain py-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+        <div className="pointer-events-auto flex w-full min-w-0 max-w-full items-center justify-center gap-2">
+          <div className="flex min-w-0 max-w-full items-center justify-center gap-1.5 overflow-x-auto overscroll-x-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
             <button
               type="button"
               onClick={onClearCategories}
-              className={cn(chipBase, allPlacesActive ? chipActive : chipIdle)}
+              className={cn(tabBase, allPlacesActive ? tabActive : tabIdle)}
             >
-              <LayoutGrid className="opacity-80" aria-hidden />
+              <LayoutGrid className="opacity-90" aria-hidden />
               <span>{t('navigation:allPlaces')}</span>
             </button>
 
@@ -477,9 +482,28 @@ export function DiscoveryToolbar({
                   key={category.slug}
                   type="button"
                   onClick={() => onToggleCategory(category.slug)}
-                  className={cn(chipBase, active ? chipActive : chipIdle)}
+                  className={cn(
+                    tabBase,
+                    !active &&
+                      'border-[var(--color-border)]/80 bg-[var(--color-surface)] text-[var(--color-body)] hover:border-[var(--color-border-strong)] hover:text-[var(--color-ink)]',
+                  )}
+                  style={
+                    active
+                      ? {
+                          borderColor: category.color,
+                          backgroundColor: `color-mix(in srgb, ${category.color} 16%, var(--color-surface))`,
+                          color: category.color,
+                        }
+                      : undefined
+                  }
                 >
-                  {Icon ? <Icon className="opacity-80" aria-hidden /> : null}
+                  <span
+                    className="inline-flex size-5 shrink-0 items-center justify-center rounded-[5px] p-1 text-white"
+                    style={{ backgroundColor: category.color }}
+                    aria-hidden
+                  >
+                    {Icon ? <Icon className="size-3 opacity-95" strokeWidth={2.35} /> : null}
+                  </span>
                   <span>{t(`categories:${category.labelKey}`)}</span>
                 </button>
               );
@@ -489,27 +513,28 @@ export function DiscoveryToolbar({
               <Popover.Trigger asChild>
                 <button
                   type="button"
-                  className={cn(chipBase, activeMoreCount > 0 ? chipActive : chipIdle)}
+                  className={cn(tabBase, activeMoreCount > 0 ? tabActive : tabIdle)}
                 >
                   <span>{t('navigation:moreCategories')}</span>
                   {activeMoreCount > 0 ? (
-                    <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-[var(--color-surface)] px-1 text-xs font-semibold text-[var(--color-primary)]">
+                    <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-[var(--radius-xs)] bg-[var(--color-primary)]/10 px-1 text-[11px] font-semibold text-[var(--color-primary)]">
                       {activeMoreCount}
                     </span>
                   ) : (
-                    <ChevronDown aria-hidden />
+                    <ChevronDown className="opacity-70" aria-hidden />
                   )}
                 </button>
               </Popover.Trigger>
               <Popover.Portal>
                 <Popover.Content
-                  align="center"
+                  align="start"
                   sideOffset={8}
-                  className="z-[60] w-[min(16rem,calc(100vw-2rem))] rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface)] p-2 shadow-[var(--shadow-medium)]"
+                  className="z-[60] w-[min(17rem,calc(100vw-2rem))] rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface)] p-2 shadow-[var(--shadow-medium)]"
                 >
-                  <p className="px-2 pt-1 pb-2 text-xs font-semibold tracking-[0.08em] text-[var(--color-muted)] uppercase">
+                  <p className="px-2 pt-1 pb-2 text-xs font-medium text-[var(--color-muted)]">
                     {t('navigation:moreCategories')}
                   </p>
+                  <div className="flex flex-col gap-1.5">
                   {moreCategories.map((category) => {
                     const active = activeCategories.includes(category.slug);
                     const Icon = getCategoryIcon(category.icon);
@@ -520,32 +545,52 @@ export function DiscoveryToolbar({
                         onClick={() => onToggleCategory(category.slug)}
                         className={cn(
                           iconLabelClass,
-                          'h-auto w-full cursor-pointer justify-start gap-2.5 rounded-[var(--radius-sm)] px-3 py-2.5 text-left text-sm',
+                          'h-auto w-full cursor-pointer justify-start gap-2.5 rounded-[var(--radius-sm)] border px-3 py-2.5 text-left text-sm',
                           active
-                            ? 'bg-[var(--color-primary-soft)] text-[var(--color-primary)]'
-                            : 'text-[var(--color-body)] hover:bg-[var(--color-surface-soft)]',
+                            ? 'shadow-[var(--shadow-low)]'
+                            : 'border-transparent text-[var(--color-body)] hover:bg-[var(--color-surface-soft)] hover:text-[var(--color-ink)]',
                         )}
+                        style={
+                          active
+                            ? {
+                                borderColor: category.color,
+                                backgroundColor: `color-mix(in srgb, ${category.color} 16%, var(--color-surface))`,
+                                color: category.color,
+                              }
+                            : undefined
+                        }
                       >
-                        {Icon ? <Icon className="opacity-80" aria-hidden /> : null}
-                        <span className="font-medium">{t(`categories:${category.labelKey}`)}</span>
+                        <span
+                          className="inline-flex size-6 shrink-0 items-center justify-center rounded-[6px] text-white"
+                          style={{ backgroundColor: category.color }}
+                          aria-hidden
+                        >
+                          {Icon ? <Icon className="size-3.5 opacity-95" /> : null}
+                        </span>
+                        <span className={cn('font-medium', !active && 'text-[var(--color-ink)]')}>
+                          {t(`categories:${category.labelKey}`)}
+                        </span>
                       </button>
                     );
                   })}
+                  </div>
                 </Popover.Content>
               </Popover.Portal>
             </Popover.Root>
+          </div>
 
+          <div className="flex shrink-0 items-center gap-2">
             <Popover.Root open={filtersOpen} onOpenChange={openFilters}>
               <Popover.Trigger asChild>
                 <button
                   type="button"
                   aria-label={t('navigation:filters')}
-                  className={cn(chipBase, advancedActiveCount > 0 ? chipActive : chipIdle)}
+                  className={cn(tabBase, advancedActiveCount > 0 ? tabActive : tabIdle)}
                 >
                   <Filter aria-hidden />
                   <span>{t('navigation:filters')}</span>
                   {advancedActiveCount > 0 ? (
-                    <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-[var(--color-surface)] px-1 text-xs font-semibold">
+                    <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-[var(--radius-xs)] bg-[var(--color-on-primary)]/15 px-1 text-[11px] font-semibold">
                       {advancedActiveCount}
                     </span>
                   ) : null}
@@ -553,7 +598,7 @@ export function DiscoveryToolbar({
               </Popover.Trigger>
               <Popover.Portal>
                 <Popover.Content
-                  align="center"
+                  align="end"
                   sideOffset={8}
                   className="z-[60] w-[min(100vw-1.5rem,22rem)] rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface)] p-4 shadow-[var(--shadow-medium)]"
                 >
@@ -569,7 +614,7 @@ export function DiscoveryToolbar({
                   onClearCategories();
                   onAdvancedFiltersChange(emptyAdvancedFilters);
                 }}
-                className={cn(chipBase, chipIdle, 'text-[var(--color-muted)]')}
+                className={cn(tabBase, tabIdle, 'text-[var(--color-muted)]')}
               >
                 <X aria-hidden />
                 <span>{t('common:clearAll')}</span>

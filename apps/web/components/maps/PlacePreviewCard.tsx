@@ -1,12 +1,11 @@
 'use client';
 
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useTranslation } from 'react-i18next';
-import { MessageCircle, X } from 'lucide-react';
+import { FilePenLine, MessageCircle } from 'lucide-react';
 import { getCategoryBySlug } from '@hiddengems/categories';
 import type { PlaceSummary } from '@hiddengems/types';
-import { Button } from '@/components/ui/button';
-import { iconLabelStartClass } from '@/components/ui/icon-label';
 import { MapAnchorPopover, type ScreenPoint } from '@/components/maps/MapAnchorPopover';
 import { PlaceAttribution } from '@/components/maps/PlaceAttribution';
 import { PlaceCard } from '@/components/place/PlaceCard';
@@ -24,6 +23,7 @@ type PlacePreviewCardProps = {
   onPointerEnter?: () => void;
   onPointerLeave?: () => void;
   onLikeChange?: (liked: boolean, count: number) => void;
+  onSaveChange?: (saved: boolean) => void;
   onDeleted?: () => void;
 };
 
@@ -57,6 +57,7 @@ export function PlacePreviewCard({
   onPointerEnter,
   onPointerLeave,
   onLikeChange,
+  onSaveChange,
   onDeleted,
 }: PlacePreviewCardProps) {
   const { t } = useTranslation(['places', 'categories', 'common']);
@@ -66,26 +67,36 @@ export function PlacePreviewCard({
 
   const coverUrl = details?.coverMediaUrl ?? place.coverMediaUrl;
   const { person: lastContributedBy, at: lastContributedAt } = contributorFromPosts(posts);
+  const detailHref = `/places/${place.slug}`;
+  const isDraft = place.status === 'draft';
+
+  const [saved, setSaved] = useState(Boolean(details?.savedByMe));
+
+  useEffect(() => {
+    setSaved(Boolean(details?.savedByMe));
+  }, [details?.savedByMe, place.id]);
+
+  function handleSavedChange(nextSaved: boolean) {
+    setSaved(nextSaved);
+    onSaveChange?.(nextSaved);
+  }
 
   return (
     <MapAnchorPopover
       anchor={anchor}
-      aria-label={t('places:preview')}
-      className="w-[min(calc(100%-4.5rem),360px)] overflow-visible border-0 bg-transparent p-0 shadow-none"
+      aria-label={isDraft ? t('places:statusDraft') : t('places:preview')}
+      className="w-[min(calc(100%-1.25rem),26rem)] overflow-visible border-0 bg-transparent p-0 shadow-none sm:w-[min(calc(100%-3rem),28rem)]"
       onPointerEnter={onPointerEnter}
       onPointerLeave={onPointerLeave}
     >
-      <div className="relative max-h-[min(70dvh,32rem)] overflow-y-auto overflow-x-hidden rounded-[var(--radius-xl)] border border-[var(--color-border)]/80 bg-[var(--color-surface)] shadow-[var(--shadow-high)]">
-        <Button
-          variant="ghost"
-          size="icon"
-          aria-label={t('common:close')}
-          onClick={onClose}
-          className="absolute top-2.5 right-2.5 z-10 h-8 w-8 min-h-8 rounded-full bg-[var(--color-surface)]/90 shadow-[var(--shadow-low)] backdrop-blur-sm"
-        >
-          <X className="h-3.5 w-3.5" />
-        </Button>
-
+      <div
+        className={cn(
+          'relative max-h-[min(78dvh,36rem)] overflow-y-auto overflow-x-hidden rounded-[var(--radius-xl)] border bg-[var(--color-surface)] shadow-[var(--shadow-high)]',
+          isDraft
+            ? 'border-dashed border-[var(--color-primary)]/45'
+            : 'border-[var(--color-border)]/80',
+        )}
+      >
         <PlaceCard
           variant="map"
           linkToDetail={false}
@@ -97,85 +108,119 @@ export function PlacePreviewCard({
             name: place.name,
             locality: place.locality,
             countryCode: place.countryCode,
+            region: place.region,
+            addressLine: details?.addressLine ?? place.addressLine ?? null,
             primaryCategorySlug: place.primaryCategorySlug,
             coverMediaUrl: coverUrl,
             likeCount: details?.likeCount ?? 0,
             likedByMe: details?.likedByMe ?? false,
+            savedByMe: saved,
+            status: place.status,
+            createdBy: details?.createdBy ?? null,
+            createdAt: details?.createdAt ?? null,
           }}
-          onLikeChange={onLikeChange}
+          onLikeChange={isDraft ? undefined : onLikeChange}
+          onSaveChange={isDraft ? undefined : handleSavedChange}
+          onClose={onClose}
           onDeleted={onDeleted}
           footer={
             <div className="space-y-3 border-t border-[var(--color-border)]/70 pt-3">
-              {!detailsLoading && (details?.createdBy || details?.updatedBy || lastContributedBy) ? (
-                <PlaceAttribution
-                  createdBy={details?.createdBy ?? null}
-                  createdAt={details?.createdAt ?? null}
-                  updatedBy={details?.updatedBy ?? null}
-                  updatedAt={details?.updatedAt ?? null}
-                  lastContributedBy={lastContributedBy}
-                  lastContributedAt={lastContributedAt}
-                />
-              ) : null}
-
-              <div>
-                <div
-                  className={cn(
-                    iconLabelStartClass,
-                    'mb-1.5 text-sm font-semibold tracking-wide text-[var(--color-muted)]',
-                  )}
-                >
-                  <MessageCircle aria-hidden />
-                  <span>{t('places:communityNotes')}</span>
-                  {!postsLoading ? (
-                    <span className="text-[var(--color-muted)]">({posts.length})</span>
+              {isDraft ? (
+                <p className="rounded-[var(--radius-md)] border border-dashed border-[var(--color-primary)]/35 bg-[var(--color-primary-soft)]/40 px-2.5 py-2.5 text-sm leading-snug text-[var(--color-body)]">
+                  {t('places:draftPreviewHint')}
+                </p>
+              ) : (
+                <>
+                  {!detailsLoading &&
+                  (details?.updatedBy || lastContributedBy) ? (
+                    <PlaceAttribution
+                      createdBy={details?.createdBy ?? null}
+                      createdAt={details?.createdAt ?? null}
+                      updatedBy={details?.updatedBy ?? null}
+                      updatedAt={details?.updatedAt ?? null}
+                      lastContributedBy={lastContributedBy}
+                      lastContributedAt={lastContributedAt}
+                      hideCreatedBy
+                    />
                   ) : null}
-                </div>
 
-                {postsLoading ? (
-                  <div className="space-y-1.5" aria-busy aria-label={t('common:loading')}>
-                    <div className="h-12 animate-pulse rounded-[var(--radius-md)] bg-[var(--color-canvas)]" />
-                    <div className="h-12 animate-pulse rounded-[var(--radius-md)] bg-[var(--color-canvas)] opacity-70" />
-                  </div>
-                ) : posts.length === 0 ? (
-                  <p className="rounded-[var(--radius-md)] border border-dashed border-[var(--color-border)] px-2.5 py-2.5 text-sm leading-snug text-[var(--color-muted)]">
-                    {t('places:noNotesYet')}
-                  </p>
-                ) : (
-                  <ul className="max-h-28 space-y-1.5 overflow-auto">
-                    {posts.slice(0, 2).map((post) => (
-                      <li
-                        key={post.id}
-                        className="rounded-[var(--radius-md)] bg-[var(--color-canvas)] px-2.5 py-2"
+                  <section className="overflow-hidden rounded-[var(--radius-md)] border border-[var(--color-border)]/80 bg-[var(--color-canvas)]">
+                    <div className="flex w-full items-center gap-1.5 border-b border-[var(--color-border)]/70 px-2.5 py-2 text-sm font-semibold tracking-wide text-[var(--color-muted)] [&_svg]:size-[1.25em] [&_svg]:shrink-0">
+                      <MessageCircle aria-hidden />
+                      <span>{t('places:communityNotes')}</span>
+                      {!postsLoading ? (
+                        <span className="text-[var(--color-muted)]">({posts.length})</span>
+                      ) : null}
+                    </div>
+
+                    {postsLoading ? (
+                      <div
+                        className="space-y-2 px-2.5 py-2.5"
+                        aria-busy
+                        aria-label={t('common:loading')}
                       >
-                        {post.authorName ? (
-                          <p className="text-sm font-semibold text-[var(--color-ink)]">
-                            {post.authorName}
-                          </p>
-                        ) : null}
-                        {post.body ? (
-                          <p className="mt-0.5 line-clamp-2 text-sm leading-snug text-[var(--color-body)]">
-                            {post.body}
-                          </p>
-                        ) : null}
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </div>
+                        <div className="h-10 animate-pulse rounded-[var(--radius-sm)] bg-[var(--color-surface)]" />
+                        <div className="h-10 animate-pulse rounded-[var(--radius-sm)] bg-[var(--color-surface)] opacity-70" />
+                      </div>
+                    ) : posts.length === 0 ? (
+                      <p className="px-2.5 py-2.5 text-sm leading-snug text-[var(--color-muted)]">
+                        {t('places:noNotesYet')}
+                      </p>
+                    ) : (
+                      <ul className="max-h-28 divide-y divide-[var(--color-border)]/60 overflow-auto">
+                        {posts.slice(0, 2).map((post) => (
+                          <li key={post.id} className="px-2.5 py-2">
+                            {post.authorName ? (
+                              <p className="text-sm font-semibold text-[var(--color-ink)]">
+                                {post.authorName}
+                              </p>
+                            ) : null}
+                            {post.body ? (
+                              <p className="mt-0.5 line-clamp-2 text-sm leading-snug text-[var(--color-body)]">
+                                {post.body}
+                              </p>
+                            ) : null}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </section>
+                </>
+              )}
 
               <div className="flex flex-col gap-2">
-                <Link
-                  href={`/places/${place.slug}`}
-                  className="inline-flex h-11 w-full items-center justify-center rounded-[var(--radius-sm)] bg-[var(--color-primary)] text-sm font-semibold text-[var(--color-on-primary)] transition hover:bg-[var(--color-primary-hover)]"
-                >
-                  {t('places:openPlace')}
-                </Link>
-                <Link
-                  href={`/places/${place.slug}#contribute`}
-                  className="inline-flex h-11 w-full items-center justify-center rounded-[var(--radius-sm)] border border-[var(--color-border)] text-sm font-semibold text-[var(--color-ink)] transition hover:border-[var(--color-border-strong)]"
-                >
-                  {t('places:addNote')}
-                </Link>
+                {isDraft ? (
+                  <>
+                    <Link
+                      href={detailHref}
+                      className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-[var(--radius-sm)] bg-[var(--color-primary)] text-sm font-semibold text-[var(--color-on-primary)] transition hover:bg-[var(--color-primary-hover)]"
+                    >
+                      <FilePenLine className="h-4 w-4" aria-hidden />
+                      {t('places:continueEditing')}
+                    </Link>
+                    <Link
+                      href={detailHref}
+                      className="inline-flex h-11 w-full items-center justify-center rounded-[var(--radius-sm)] border border-[var(--color-border)] text-sm font-semibold text-[var(--color-ink)] transition hover:border-[var(--color-border-strong)]"
+                    >
+                      {t('places:publish')}
+                    </Link>
+                  </>
+                ) : (
+                  <>
+                    <Link
+                      href={detailHref}
+                      className="inline-flex h-11 w-full items-center justify-center rounded-[var(--radius-sm)] bg-[var(--color-primary)] text-sm font-semibold text-[var(--color-on-primary)] transition hover:bg-[var(--color-primary-hover)]"
+                    >
+                      {t('places:openPlace')}
+                    </Link>
+                    <Link
+                      href={`${detailHref}#contribute`}
+                      className="inline-flex h-11 w-full items-center justify-center rounded-[var(--radius-sm)] border border-[var(--color-border)] text-sm font-semibold text-[var(--color-ink)] transition hover:border-[var(--color-border-strong)]"
+                    >
+                      {t('places:addNote')}
+                    </Link>
+                  </>
+                )}
               </div>
 
               {category ? (

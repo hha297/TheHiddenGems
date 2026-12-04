@@ -24,6 +24,9 @@ const buttonVariants = cva(
           'text-[var(--color-body)] hover:bg-[var(--color-surface-soft)] hover:text-[var(--color-primary)]',
         outline:
           'border border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-ink)] hover:border-[var(--color-border-strong)]',
+        /** Text/ghost delete actions — danger color only on hover. */
+        danger:
+          'text-[var(--color-body)] hover:bg-[var(--color-danger-soft)] hover:text-[var(--color-danger)]',
       },
       size: {
         default: '',

@@ -38,41 +38,84 @@ function SignUpForm() {
   const [existingEmailConfirmed, setExistingEmailConfirmed] = useState<boolean | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [pending, setPending] = useState(false);
+  const [submitted, setSubmitted] = useState(false);
 
-  function validate(): { ok: boolean; firstId: string | null } {
+  function usernameErrorMessage(value: string): string | null {
+    if (!value.trim()) return t('auth:usernameInvalid');
+    if (!isUsernameValid(value)) return t('auth:usernameInvalid');
+    return null;
+  }
+
+  function validate(values?: {
+    fullName?: string;
+    username?: string;
+    email?: string;
+    password?: string;
+    confirmPassword?: string;
+  }): { ok: boolean; firstId: string | null; errors: Record<string, string> } {
+    const nextFullName = values?.fullName ?? fullName;
+    const nextUsername = values?.username ?? username;
+    const nextEmail = values?.email ?? email;
+    const nextPassword = values?.password ?? password;
+    const nextConfirm = values?.confirmPassword ?? confirmPassword;
+
     const next: Record<string, string> = {};
     let firstId: string | null = null;
-    if (!fullName.trim()) {
+    if (!nextFullName.trim()) {
       next.fullName = t('auth:fullNameRequired');
       firstId ??= 'sign-up-name';
     }
-    if (!isUsernameValid(username)) {
-      next.username = t('auth:usernameInvalid');
+    const usernameMsg = usernameErrorMessage(nextUsername);
+    if (usernameMsg) {
+      next.username = usernameMsg;
       firstId ??= 'sign-up-username';
     }
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(nextEmail.trim())) {
       next.email = t('auth:emailRequired');
       firstId ??= 'sign-up-email';
     }
-    if (!isPasswordValid(password)) {
+    if (!isPasswordValid(nextPassword)) {
       next.password = t('auth:passwordInvalid');
       firstId ??= 'auth-password';
     }
-    if (!passwordsMatch(password, confirmPassword)) {
+    if (!passwordsMatch(nextPassword, nextConfirm)) {
       next.confirm = t('auth:passwordsDoNotMatch');
       firstId ??= 'auth-confirm-password';
     }
     setFieldErrors(next);
-    return { ok: Object.keys(next).length === 0, firstId };
+    return { ok: Object.keys(next).length === 0, firstId, errors: next };
   }
 
-  async function onSubmit(event: FormEvent) {
+  /** Autofill often paints the DOM without firing React onChange — sync from the event target. */
+  function readInput(event: FormEvent<HTMLInputElement>): string {
+    return event.currentTarget.value;
+  }
+
+  async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    setSubmitted(true);
     setError(null);
     setExistingAccount(false);
     setExistingProviders([]);
     setExistingEmailConfirmed(null);
-    const { ok, firstId } = validate();
+
+    // Re-read controlled fields from the DOM in case autofill skipped onChange.
+    const readById = (id: string, fallback: string) =>
+      (document.getElementById(id) as HTMLInputElement | null)?.value ?? fallback;
+    const synced = {
+      fullName: readById('sign-up-name', fullName),
+      username: readById('sign-up-username', username),
+      email: readById('sign-up-email', email),
+      password: readById('auth-password', password),
+      confirmPassword: readById('auth-confirm-password', confirmPassword),
+    };
+    setFullName(synced.fullName);
+    setUsername(synced.username);
+    setEmail(synced.email);
+    setPassword(synced.password);
+    setConfirmPassword(synced.confirmPassword);
+
+    const { ok, firstId } = validate(synced);
     if (!ok) {
       focusFirstInvalidField([firstId]);
       return;
@@ -80,9 +123,9 @@ function SignUpForm() {
     setPending(true);
     persistAuthReturn({ path: nextPath });
 
-    const result = await signUpWithPassword(email.trim(), password, {
-      fullName: fullName.trim(),
-      username: username.trim(),
+    const result = await signUpWithPassword(synced.email.trim(), synced.password, {
+      fullName: synced.fullName.trim(),
+      username: synced.username.trim(),
       phone: phone.trim() || undefined,
       addressLine: addressLine.trim() || undefined,
       city: city.trim() || undefined,
@@ -105,7 +148,7 @@ function SignUpForm() {
     if (result.needsEmailConfirmation) {
       router.push(
         buildAuthHref('/verify-email', {
-          email: email.trim(),
+          email: synced.email.trim(),
           next: nextPath,
         }),
       );
@@ -114,6 +157,9 @@ function SignUpForm() {
 
     router.replace(nextPath);
   }
+
+  const usernameLiveError =
+    submitted || username.trim().length > 0 ? usernameErrorMessage(username) : null;
 
   return (
     <AuthShell title={t('auth:createAccountTitle')} description={t('auth:createAccountBody')}>
@@ -138,11 +184,13 @@ function SignUpForm() {
         >
           <input
             id="sign-up-name"
+            name="sign-up-name"
             type="text"
             autoComplete="name"
             required
             value={fullName}
             onChange={(event) => setFullName(event.target.value)}
+            onInput={(event) => setFullName(readInput(event))}
             placeholder={t('auth:fullNamePlaceholder')}
             aria-invalid={Boolean(fieldErrors.fullName)}
             className={authInputClassName}
@@ -153,17 +201,32 @@ function SignUpForm() {
           label={t('auth:username')}
           htmlFor="sign-up-username"
           hint={t('auth:usernameHint')}
-          error={fieldErrors.username}
+          error={fieldErrors.username ?? usernameLiveError}
         >
           <input
             id="sign-up-username"
+            name="sign-up-username"
             type="text"
             autoComplete="username"
             required
             value={username}
-            onChange={(event) => setUsername(event.target.value)}
+            onChange={(event) => {
+              const value = event.target.value;
+              setUsername(value);
+              if (submitted || value.trim().length > 0) {
+                setFieldErrors((prev) => {
+                  const msg = usernameErrorMessage(value);
+                  if (!msg) {
+                    const { username: _removed, ...rest } = prev;
+                    return rest;
+                  }
+                  return { ...prev, username: msg };
+                });
+              }
+            }}
+            onInput={(event) => setUsername(readInput(event))}
             placeholder={t('auth:usernamePlaceholder')}
-            aria-invalid={Boolean(fieldErrors.username)}
+            aria-invalid={Boolean(fieldErrors.username ?? usernameLiveError)}
             className={authInputClassName}
           />
         </AuthField>
@@ -171,11 +234,13 @@ function SignUpForm() {
         <AuthField label={t('auth:email')} htmlFor="sign-up-email" error={fieldErrors.email}>
           <input
             id="sign-up-email"
+            name="sign-up-email"
             type="email"
             autoComplete="email"
             required
             value={email}
             onChange={(event) => setEmail(event.target.value)}
+            onInput={(event) => setEmail(readInput(event))}
             aria-invalid={Boolean(fieldErrors.email)}
             className={authInputClassName}
           />
@@ -264,17 +329,7 @@ function SignUpForm() {
           />
         ) : null}
 
-        <Button
-          type="submit"
-          className="w-full"
-          disabled={
-            pending ||
-            !isPasswordValid(password) ||
-            !passwordsMatch(password, confirmPassword) ||
-            !fullName.trim() ||
-            !isUsernameValid(username)
-          }
-        >
+        <Button type="submit" className="w-full" disabled={pending}>
           {pending ? t('auth:creatingAccount') : t('auth:createAccount')}
         </Button>
       </form>

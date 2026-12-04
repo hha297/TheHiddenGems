@@ -44,7 +44,9 @@ export type RelatedPlaceCard = {
   id: string;
   slug: string;
   name: string;
+  addressLine: string | null;
   locality: string | null;
+  region: string | null;
   countryCode: string | null;
   primaryCategorySlug: string | null;
   coverMediaUrl: string | null;
@@ -313,6 +315,7 @@ async function fetchPlaceDetailFromRow(
     placeId,
     coordinates,
     categorySlug: primaryCategorySlug,
+    limit: 8,
   });
 
   return {
@@ -347,26 +350,30 @@ async function fetchRelatedPlaces(
     placeId: string;
     coordinates: Coordinates | null;
     categorySlug: string | null;
+    limit?: number;
   },
 ): Promise<RelatedPlaceCard[]> {
+  const limit = Math.min(Math.max(opts.limit ?? 8, 1), 48);
   // Nearby via viewport around the place when coordinates exist.
   if (opts.coordinates) {
-    const pad = 0.08;
+    const pad = 0.12;
     const { data } = await supabase.rpc('places_in_viewport', {
       min_lng: opts.coordinates.longitude - pad,
       min_lat: opts.coordinates.latitude - pad,
       max_lng: opts.coordinates.longitude + pad,
       max_lat: opts.coordinates.latitude + pad,
-      result_limit: 12,
+      result_limit: Math.max(limit * 2, 24),
     });
     const rows = (data ?? []) as Array<{
       id: string;
       slug: string;
       name: string;
+      address_line: string | null;
       locality: string | null;
+      region: string | null;
       country_code: string | null;
     }>;
-    const others = rows.filter((r) => r.id !== opts.placeId).slice(0, 6);
+    const others = rows.filter((r) => r.id !== opts.placeId);
     if (others.length === 0) return [];
 
     const ids = others.map((r) => r.id);
@@ -406,11 +413,13 @@ async function fetchRelatedPlaces(
       return aMatch - bMatch;
     });
 
-    return sorted.slice(0, 4).map((row) => ({
+    return sorted.slice(0, limit).map((row) => ({
       id: row.id,
       slug: row.slug,
       name: row.name,
+      addressLine: row.address_line,
       locality: row.locality,
+      region: row.region,
       countryCode: row.country_code,
       primaryCategorySlug: catByPlace.get(row.id) ?? null,
       coverMediaUrl: coverByPlace.get(row.id) ?? null,
@@ -418,6 +427,49 @@ async function fetchRelatedPlaces(
   }
 
   return [];
+}
+
+/** Full related grid for `/places/[slug]/related`. */
+export async function fetchRelatedPlacesBySlug(
+  supabase: SupabaseLike,
+  slug: string,
+  limit = 24,
+): Promise<{
+  place: { id: string; slug: string; name: string };
+  related: RelatedPlaceCard[];
+} | null> {
+  const { data: place } = await supabase
+    .from('places')
+    .select('id, slug, name, location')
+    .eq('slug', slug)
+    .maybeSingle();
+  if (!place?.id) return null;
+
+  const placeId = place.id as string;
+  const coordinates = parseLocation(place.location);
+  const { data: catRows } = await supabase
+    .from('place_categories')
+    .select('categories(slug)')
+    .eq('place_id', placeId)
+    .limit(1);
+  const raw = catRows?.[0]?.categories as { slug?: string } | { slug?: string }[] | null;
+  const categorySlug = (Array.isArray(raw) ? raw[0]?.slug : raw?.slug) ?? null;
+
+  const related = await fetchRelatedPlaces(supabase, {
+    placeId,
+    coordinates,
+    categorySlug,
+    limit,
+  });
+
+  return {
+    place: {
+      id: placeId,
+      slug: place.slug as string,
+      name: place.name as string,
+    },
+    related,
+  };
 }
 
 export async function togglePlaceLike(placeId: string, liked: boolean): Promise<boolean> {
@@ -551,6 +603,7 @@ export type UserCollection = {
   description: string | null;
   isDefault: boolean;
   isPublic: boolean;
+  visibility: 'private' | 'unlisted' | 'public';
   iconKey: CollectionIconKey;
   colorKey: CollectionColorKey;
   containsPlace: boolean;
@@ -562,19 +615,45 @@ function mapCollectionRow(
 ): UserCollection {
   const iconRaw = (c.icon_key as string | null) ?? 'bookmark';
   const colorRaw = (c.color_key as string | null) ?? 'forest';
+  const visibility =
+    c.visibility === 'public' || c.visibility === 'unlisted' || c.visibility === 'private'
+      ? c.visibility
+      : c.is_public
+        ? 'public'
+        : 'private';
   return {
     id: c.id as string,
     name: c.name as string,
     description: (c.description as string | null) ?? null,
     isDefault: Boolean(c.is_default),
-    isPublic: Boolean(c.is_public),
+    isPublic: visibility === 'public',
+    visibility,
     iconKey: isCollectionIconKey(iconRaw) ? iconRaw : 'bookmark',
     colorKey: isCollectionColorKey(colorRaw) ? colorRaw : 'forest',
     containsPlace,
   };
 }
 
-export async function listUserCollections(placeId: string): Promise<UserCollection[]> {
+const userCollectionsCache = new Map<string, UserCollection[]>();
+const userCollectionsInflight = new Map<string, Promise<UserCollection[]>>();
+
+/** Synchronous read for Save dialog — returns null when cold. */
+export function getCachedUserCollections(placeId: string): UserCollection[] | null {
+  return userCollectionsCache.get(placeId) ?? null;
+}
+
+/** Drop cached Save-dialog collection lists. Pass a placeId or `'all'`. */
+export function invalidateUserCollections(placeId: string | 'all' = 'all'): void {
+  if (placeId === 'all') {
+    userCollectionsCache.clear();
+    userCollectionsInflight.clear();
+    return;
+  }
+  userCollectionsCache.delete(placeId);
+  userCollectionsInflight.delete(placeId);
+}
+
+async function fetchUserCollectionsUncached(placeId: string): Promise<UserCollection[]> {
   const supabase = createBrowserClient();
   const {
     data: { user },
@@ -583,7 +662,7 @@ export async function listUserCollections(placeId: string): Promise<UserCollecti
 
   const { data: cols } = await supabase
     .from('collections')
-    .select('id, name, description, is_default, is_public, icon_key, color_key')
+    .select('id, name, description, is_default, is_public, visibility, icon_key, color_key')
     .eq('owner_id', user.id)
     .order('created_at', { ascending: true });
 
@@ -603,9 +682,46 @@ export async function listUserCollections(placeId: string): Promise<UserCollecti
   );
 }
 
+export async function listUserCollections(placeId: string): Promise<UserCollection[]> {
+  const cached = userCollectionsCache.get(placeId);
+  if (cached) return cached;
+
+  const inflight = userCollectionsInflight.get(placeId);
+  if (inflight) return inflight;
+
+  const promise = fetchUserCollectionsUncached(placeId)
+    .then((cols) => {
+      userCollectionsCache.set(placeId, cols);
+      userCollectionsInflight.delete(placeId);
+      return cols;
+    })
+    .catch((error) => {
+      userCollectionsInflight.delete(placeId);
+      throw error;
+    });
+
+  userCollectionsInflight.set(placeId, promise);
+  return promise;
+}
+
+/** Warm Save-dialog collection list before the modal opens. */
+export function prefetchUserCollections(placeId: string): void {
+  if (!placeId || userCollectionsCache.has(placeId) || userCollectionsInflight.has(placeId)) {
+    return;
+  }
+  void listUserCollections(placeId).catch(() => {
+    /* ignore warm failures */
+  });
+}
+
 export async function createCollection(
   name: string,
-  style?: { iconKey?: CollectionIconKey; colorKey?: CollectionColorKey },
+  style?: {
+    iconKey?: CollectionIconKey;
+    colorKey?: CollectionColorKey;
+    visibility?: 'private' | 'unlisted' | 'public';
+    description?: string | null;
+  },
 ): Promise<UserCollection> {
   const supabase = createBrowserClient();
   const {
@@ -615,20 +731,27 @@ export async function createCollection(
 
   const trimmed = name.trim();
   if (!trimmed) throw new Error('empty_name');
+  if (trimmed.length > 80) throw new Error('name_too_long');
+
+  const visibility = style?.visibility ?? 'private';
+  const description = style?.description?.trim() || null;
 
   const { data, error } = await supabase
     .from('collections')
     .insert({
       owner_id: user.id,
       name: trimmed,
+      description,
       is_default: false,
+      visibility,
       icon_key: style?.iconKey ?? 'bookmark',
       color_key: style?.colorKey ?? 'forest',
     })
-    .select('id, name, description, is_default, is_public, icon_key, color_key')
+    .select('id, name, description, is_default, is_public, visibility, icon_key, color_key')
     .single();
   if (error || !data) throw error ?? new Error('create_failed');
 
+  invalidateUserCollections('all');
   return mapCollectionRow(data as Record<string, unknown>, false);
 }
 
@@ -658,6 +781,7 @@ export async function setPlaceInCollection(
       { onConflict: 'user_id,place_id', ignoreDuplicates: true },
     );
     if (saveError) throw saveError;
+    invalidateUserCollections(placeId);
     return { saved: true };
   }
 
@@ -690,6 +814,7 @@ export async function setPlaceInCollection(
     if (delSaveError) throw delSaveError;
   }
 
+  invalidateUserCollections(placeId);
   return { saved };
 }
 

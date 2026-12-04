@@ -35,6 +35,24 @@ export async function isFollowingUser(userId: string): Promise<boolean> {
   return Boolean(data);
 }
 
+/** Which of `userIds` the current viewer already follows. */
+export async function listViewerFollowingAmong(userIds: string[]): Promise<Set<string>> {
+  const unique = [...new Set(userIds.filter(Boolean))];
+  if (unique.length === 0) return new Set();
+  const supabase = createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) return new Set();
+  const { data, error } = await supabase
+    .from('user_follows')
+    .select('following_id')
+    .eq('follower_id', user.id)
+    .in('following_id', unique);
+  if (error) throw new Error(error.message || 'Failed to load follow state');
+  return new Set((data ?? []).map((row) => row.following_id as string));
+}
+
 export async function getFollowCounts(userId: string): Promise<{
   followers: number;
   following: number;

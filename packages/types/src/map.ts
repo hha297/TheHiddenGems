@@ -17,6 +17,8 @@ export type MapMarker = {
   selected?: boolean;
   label?: string;
   categorySlug?: string | null;
+  /** Owner-only draft pins — rendered with reduced opacity on the map. */
+  status?: 'draft' | 'published' | 'archived' | 'hidden' | null;
 };
 
 export type TemporaryMapPin = {

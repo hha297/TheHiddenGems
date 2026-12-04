@@ -1,9 +1,9 @@
 'use client';
 
-import { useEffect } from 'react';
+import Link from 'next/link';
+import { Fragment, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { BrandMark } from '@/components/brand/BrandMark';
-import { PublicFooter } from '@/components/marketing/PublicFooter';
 import { cn } from '@/lib/utils';
 
 type AuthShellProps = {
@@ -13,12 +13,21 @@ type AuthShellProps = {
   className?: string;
 };
 
+const FOOTER_LINKS = [
+  { href: '/contact', key: 'footerContact' as const },
+  { href: '/help', key: 'footerHelp' as const },
+  { href: '/about', key: 'navAbout' as const },
+  { href: '/terms', key: 'footerTerms' as const },
+  { href: '/privacy', key: 'footerPrivacy' as const },
+  { href: '/cookies', key: 'footerCookies' as const },
+] as const;
+
 /**
  * Two-column editorial auth layout (desktop 50/50) / single column (mobile).
  * Fixed to the viewport so only the form column scrolls — never the document.
  */
 export function AuthShell({ children, title, description, className }: AuthShellProps) {
-  const { t } = useTranslation(['auth', 'common']);
+  const { t } = useTranslation(['auth', 'common', 'marketing']);
   const year = new Date().getFullYear();
 
   useEffect(() => {
@@ -86,13 +95,13 @@ export function AuthShell({ children, title, description, className }: AuthShell
           </p>
         </aside>
 
-        <main className="flex min-h-0 flex-col overflow-y-auto overscroll-contain">
-          <div className="flex flex-1 flex-col px-4 py-6 sm:px-8 sm:py-10 lg:px-10">
-            <div className="mb-8 flex shrink-0 items-center lg:mb-10 lg:hidden">
+        <main className="min-h-0 overflow-y-auto overscroll-contain bg-[var(--color-canvas)] px-4 py-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:px-8 sm:py-10 lg:px-10">
+          <div className="flex min-h-full flex-col">
+            <div className="mb-6 flex shrink-0 items-center lg:hidden">
               <BrandMark priority className="cursor-pointer" />
             </div>
 
-            <div className={cn('mx-auto w-full max-w-md pb-10', className)}>
+            <div className={cn('mx-auto my-auto w-full max-w-md py-6', className)}>
               <h2 className="text-xl font-semibold break-words text-[var(--color-ink)] sm:text-2xl">
                 {title}
               </h2>
@@ -101,10 +110,32 @@ export function AuthShell({ children, title, description, className }: AuthShell
               ) : null}
               <div className="mt-8">{children}</div>
             </div>
-          </div>
 
-          <div className="mt-auto shrink-0 border-t border-[var(--color-border)] bg-[var(--color-surface)]">
-            <PublicFooter />
+            <div className="relative z-10 mt-auto flex w-full shrink-0 flex-col items-center gap-2 bg-[var(--color-canvas)] pt-8 text-xs text-[var(--color-muted)]">
+              <nav
+                className="flex max-w-full flex-nowrap items-center justify-center gap-x-2 overflow-x-auto whitespace-nowrap [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+                aria-label="Site"
+              >
+                {FOOTER_LINKS.map((link, index) => (
+                  <Fragment key={link.href}>
+                    {index > 0 ? (
+                      <span aria-hidden className="shrink-0 text-[var(--color-border-strong)]">
+                        ·
+                      </span>
+                    ) : null}
+                    <Link
+                      href={link.href}
+                      className="shrink-0 transition hover:text-[var(--color-ink)] focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]"
+                    >
+                      {t(`marketing:${link.key}`)}
+                    </Link>
+                  </Fragment>
+                ))}
+              </nav>
+              <p className="lg:hidden">
+                {t('common:copyrightLine', { year, name: t('common:appName') })}
+              </p>
+            </div>
           </div>
         </main>
       </div>

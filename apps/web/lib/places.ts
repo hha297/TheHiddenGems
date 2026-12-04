@@ -1,7 +1,23 @@
 import type { Coordinates, GeoBounds, PlaceSummary } from '@hiddengems/types';
 import type { PlaceCategorySlug } from '@hiddengems/categories';
 import type { SearchHit } from '@/components/layout/SearchField';
+import { formatPlaceLocationLine } from '@/lib/format-place-location';
 import { createClient } from '@/lib/supabase/client';
+import {
+  expandBounds,
+  getExactViewportPlaces,
+  isViewportCacheFresh,
+  lookupViewportPlaces,
+  readLatestViewportPlaces,
+  rememberViewportPlaces,
+  removePlaceFromViewportCache,
+  toViewportCacheScope,
+  upsertPlaceInViewportCache,
+  type ViewportCacheScope,
+} from '@/lib/viewport-places-cache';
+
+export { readLatestViewportPlaces, toViewportCacheScope };
+export type { ViewportCacheScope };
 
 type PlaceRow = {
   id: string;
@@ -84,6 +100,7 @@ function toSummary(row: PlaceRow, categorySlug: string | null = null): PlaceSumm
     slug: row.slug,
     name: row.name,
     coordinates,
+    addressLine: row.address_line ?? null,
     locality: row.locality,
     region: row.region ?? null,
     countryCode: row.country_code,
@@ -105,6 +122,7 @@ export function cachePlaceSummaryForMap(summary: PlaceSummary): void {
     return;
   }
   placeSummaryFocusCache.set(summary.id, summary);
+  upsertPlaceInViewportCache(summary);
 }
 
 export function getCachedPlaceSummaryForMap(placeId: string): PlaceSummary | null {
@@ -171,9 +189,54 @@ export async function fetchPlaceSummaryById(placeId: string): Promise<PlaceSumma
   return resolved;
 }
 
-export async function fetchPlacesInViewport(
+type MarkerViewportRow = {
+  id: string;
+  slug: string;
+  name: string;
+  longitude: number;
+  latitude: number;
+  address_line?: string | null;
+  locality: string | null;
+  region: string | null;
+  country_code: string | null;
+  status: PlaceSummary['status'];
+  primary_category_slug: string | null;
+  updated_at?: string;
+};
+
+export type FetchPlacesInViewportOptions = {
+  limit?: number;
+  zoom?: number | null;
+  scope?: ViewportCacheScope;
+  /** When true, skip network if an exact fresh cache cell exists. */
+  allowCacheOnly?: boolean;
+  /** Force network even when cache is fresh. */
+  forceNetwork?: boolean;
+  signal?: AbortSignal;
+};
+
+const viewportInflight = new Map<string, Promise<PlaceSummary[]>>();
+
+function markerRowToSummary(row: MarkerViewportRow): PlaceSummary | null {
+  if (!Number.isFinite(row.longitude) || !Number.isFinite(row.latitude)) return null;
+  return {
+    id: row.id,
+    slug: row.slug,
+    name: row.name,
+    coordinates: { longitude: row.longitude, latitude: row.latitude },
+    addressLine: row.address_line ?? null,
+    locality: row.locality,
+    region: row.region ?? null,
+    countryCode: row.country_code,
+    status: row.status,
+    primaryCategorySlug: row.primary_category_slug ?? null,
+    coverMediaUrl: null,
+  };
+}
+
+async function fetchPlacesInViewportNetwork(
   bounds: GeoBounds,
-  limit = 100,
+  limit: number,
 ): Promise<PlaceSummary[]> {
   if (
     !process.env.NEXT_PUBLIC_SUPABASE_URL ||
@@ -189,14 +252,27 @@ export async function fetchPlacesInViewport(
     return [];
   }
 
-  const { data, error } = await supabase.rpc('places_in_viewport', {
-    min_lng: bounds.southWest.longitude,
-    min_lat: bounds.southWest.latitude,
-    max_lng: bounds.northEast.longitude,
-    max_lat: bounds.northEast.latitude,
+  const padded = expandBounds(bounds, 0.12);
+  const args = {
+    min_lng: padded.southWest.longitude,
+    min_lat: padded.southWest.latitude,
+    max_lng: padded.northEast.longitude,
+    max_lat: padded.northEast.latitude,
     result_limit: limit,
-  });
+  };
 
+  // Prefer slim one-round-trip RPC; fall back to legacy full-row + categories.
+  const slim = await supabase.rpc('places_in_viewport_markers', args);
+  if (!slim.error && Array.isArray(slim.data)) {
+    return (slim.data as MarkerViewportRow[])
+      .map(markerRowToSummary)
+      .filter(Boolean) as PlaceSummary[];
+  }
+  if (slim.error) {
+    console.warn('places_in_viewport_markers failed; falling back', slim.error.message);
+  }
+
+  const { data, error } = await supabase.rpc('places_in_viewport', args);
   if (error) {
     console.warn('places_in_viewport failed', error.message);
     return [];
@@ -204,7 +280,6 @@ export async function fetchPlacesInViewport(
 
   const rows = (data ?? []) as PlaceRow[];
   const summaries = rows.map((row) => toSummary(row)).filter(Boolean) as PlaceSummary[];
-
   if (summaries.length === 0) return [];
 
   const ids = summaries.map((place) => place.id);
@@ -228,6 +303,54 @@ export async function fetchPlacesInViewport(
   }));
 }
 
+export async function fetchPlacesInViewport(
+  bounds: GeoBounds,
+  limitOrOptions: number | FetchPlacesInViewportOptions = 100,
+): Promise<PlaceSummary[]> {
+  const options: FetchPlacesInViewportOptions =
+    typeof limitOrOptions === 'number' ? { limit: limitOrOptions } : limitOrOptions;
+  const limit = options.limit ?? 100;
+  const scope = options.scope ?? 'anon';
+  const zoom = options.zoom ?? null;
+
+  if (options.signal?.aborted) return [];
+
+  const exact = getExactViewportPlaces(bounds, { zoom, scope });
+  if (exact && isViewportCacheFresh(exact) && !options.forceNetwork) {
+    return exact.places;
+  }
+
+  if (options.allowCacheOnly && exact) {
+    return exact.places;
+  }
+
+  const cacheKey = `${scope}|${zoom ?? 'na'}|${bounds.southWest.latitude}|${bounds.southWest.longitude}|${bounds.northEast.latitude}|${bounds.northEast.longitude}|${limit}`;
+  const inflight = viewportInflight.get(cacheKey);
+  if (inflight) return inflight;
+
+  const promise = fetchPlacesInViewportNetwork(bounds, limit)
+    .then((places) => {
+      if (!options.signal?.aborted) {
+        rememberViewportPlaces(bounds, places, { zoom, scope });
+      }
+      return places;
+    })
+    .finally(() => {
+      viewportInflight.delete(cacheKey);
+    });
+
+  viewportInflight.set(cacheKey, promise);
+  return promise;
+}
+
+/** Sync cache hit for instant marker paint (exact or overlapping cells). */
+export function peekPlacesInViewport(
+  bounds: GeoBounds,
+  options?: { zoom?: number | null; scope?: ViewportCacheScope },
+): PlaceSummary[] {
+  return lookupViewportPlaces(bounds, options).places;
+}
+
 export function filterPlaces(
   places: PlaceSummary[],
   options: {
@@ -239,6 +362,8 @@ export function filterPlaces(
     countryCodes?: string[];
     region?: string | null;
     locality?: string | null;
+    /** When set, only places in this set are shown (Collections map filter). */
+    collectionPlaceIds?: ReadonlySet<string> | null;
   },
 ): PlaceSummary[] {
   const q = options.query.trim().toLowerCase();
@@ -248,8 +373,10 @@ export function filterPlaces(
     null;
   const region = options.region?.trim().toLowerCase() || null;
   const locality = options.locality?.trim().toLowerCase() || null;
+  const collectionIds = options.collectionPlaceIds;
 
   return places.filter((place) => {
+    if (collectionIds && !collectionIds.has(place.id)) return false;
     if (options.categories.length > 0) {
       const slug = place.primaryCategorySlug;
       if (!slug || !options.categories.includes(slug as PlaceCategorySlug)) return false;
@@ -496,6 +623,7 @@ type SearchPlaceRpcRow = {
   id: string;
   slug: string;
   name: string;
+  address_line?: string | null;
   locality: string | null;
   region: string | null;
   country_code: string | null;
@@ -506,13 +634,19 @@ type SearchPlaceRpcRow = {
 /** Community place search across the database (not Mapbox). */
 export async function searchCommunityPlaces(
   query: string,
-  options?: { limit?: number; categorySlug?: string | null; signal?: AbortSignal },
+  options?: {
+    limit?: number;
+    categorySlug?: string | null;
+    signal?: AbortSignal;
+    locale?: string;
+  },
 ): Promise<SearchHit[]> {
   const term = query.trim();
   if (term.length < 2) return [];
 
   // AbortSignal is honored by the caller via cancellation; PostgREST client has no signal here.
   void options?.signal;
+  const locale = options?.locale ?? 'en';
 
   try {
     const supabase = createClient();
@@ -528,14 +662,26 @@ export async function searchCommunityPlaces(
 
     return ((data ?? []) as SearchPlaceRpcRow[])
       .filter((row) => Number.isFinite(row.longitude) && Number.isFinite(row.latitude))
-      .map((row) => ({
-        id: `place:${row.id}`,
-        name: row.name,
-        subtitle: [row.locality, row.region, row.country_code].filter(Boolean).join(', ') || null,
-        coordinates: { longitude: row.longitude, latitude: row.latitude },
-        slug: row.slug,
-        source: 'community' as const,
-      }));
+      .map((row) => {
+        const subtitle =
+          formatPlaceLocationLine(
+            {
+              addressLine: row.address_line ?? null,
+              locality: row.locality,
+              region: row.region,
+              countryCode: row.country_code,
+            },
+            locale,
+          ) || null;
+        return {
+          id: `place:${row.id}`,
+          name: row.name,
+          subtitle,
+          coordinates: { longitude: row.longitude, latitude: row.latitude },
+          slug: row.slug,
+          source: 'community' as const,
+        };
+      });
   } catch (err) {
     console.warn('search_places unavailable', err);
     return [];
@@ -622,12 +768,14 @@ export type PlacePerson = {
 
 export type PlacePreviewDetails = {
   coverMediaUrl: string | null;
+  addressLine: string | null;
   createdAt: string | null;
   updatedAt: string | null;
   createdBy: PlacePerson | null;
   updatedBy: PlacePerson | null;
   likeCount: number;
   likedByMe: boolean;
+  savedByMe: boolean;
   isOwner: boolean;
 };
 
@@ -688,13 +836,18 @@ async function fetchProfilesByIds(
 async function fetchPlaceLikeState(
   supabase: ReturnType<typeof createClient>,
   placeId: string,
-): Promise<{ likeCount: number; likedByMe: boolean; viewerId: string | null }> {
+): Promise<{
+  likeCount: number;
+  likedByMe: boolean;
+  savedByMe: boolean;
+  viewerId: string | null;
+}> {
   const {
     data: { user },
   } = await supabase.auth.getUser();
   const viewerId = user?.id ?? null;
 
-  const [countResult, myLikeResult] = await Promise.all([
+  const [countResult, myLikeResult, mySaveResult] = await Promise.all([
     supabase
       .from('likes')
       .select('*', { count: 'exact', head: true })
@@ -709,11 +862,20 @@ async function fetchPlaceLikeState(
           .eq('user_id', viewerId)
           .maybeSingle()
       : Promise.resolve({ data: null }),
+    viewerId
+      ? supabase
+          .from('saved_places')
+          .select('place_id')
+          .eq('place_id', placeId)
+          .eq('user_id', viewerId)
+          .maybeSingle()
+      : Promise.resolve({ data: null }),
   ]);
 
   return {
     likeCount: countResult.count ?? 0,
     likedByMe: Boolean(myLikeResult.data),
+    savedByMe: Boolean(mySaveResult.data),
     viewerId,
   };
 }
@@ -723,12 +885,14 @@ export async function fetchPlacePreviewDetails(
 ): Promise<PlacePreviewDetails> {
   const empty: PlacePreviewDetails = {
     coverMediaUrl: null,
+    addressLine: null,
     createdAt: null,
     updatedAt: null,
     createdBy: null,
     updatedBy: null,
     likeCount: 0,
     likedByMe: false,
+    savedByMe: false,
     isOwner: false,
   };
 
@@ -748,7 +912,7 @@ export async function fetchPlacePreviewDetails(
 
   const { data: place, error } = await supabase
     .from('places')
-    .select('created_by, updated_by, created_at, updated_at')
+    .select('address_line, created_by, updated_by, created_at, updated_at')
     .eq('id', placeId)
     .maybeSingle();
 
@@ -758,7 +922,7 @@ export async function fetchPlacePreviewDetails(
     if (error?.message?.includes('updated_by')) {
       const { data: fallback } = await supabase
         .from('places')
-        .select('created_by, created_at, updated_at')
+        .select('address_line, created_by, created_at, updated_at')
         .eq('id', placeId)
         .maybeSingle();
       if (!fallback) return empty;
@@ -778,12 +942,14 @@ export async function fetchPlacePreviewDetails(
       ]);
       return {
         coverMediaUrl: (media.data?.url as string | null) ?? null,
+        addressLine: (fallback.address_line as string | null) ?? null,
         createdAt: (fallback.created_at as string | null) ?? null,
         updatedAt: (fallback.updated_at as string | null) ?? null,
         createdBy: people.get(createdById) ?? null,
         updatedBy: null,
         likeCount: likeState.likeCount,
         likedByMe: likeState.likedByMe,
+        savedByMe: likeState.savedByMe,
         isOwner: Boolean(likeState.viewerId && createdById === likeState.viewerId),
       };
     }
@@ -811,12 +977,14 @@ export async function fetchPlacePreviewDetails(
 
   return {
     coverMediaUrl: (mediaResult.data?.url as string | null) ?? null,
+    addressLine: (place.address_line as string | null) ?? null,
     createdAt: (place.created_at as string | null) ?? null,
     updatedAt: (place.updated_at as string | null) ?? null,
     createdBy: createdById ? people.get(createdById) ?? null : null,
     updatedBy: updatedById ? people.get(updatedById) ?? null : null,
     likeCount: likeState.likeCount,
     likedByMe: likeState.likedByMe,
+    savedByMe: likeState.savedByMe,
     isOwner: Boolean(likeState.viewerId && createdById === likeState.viewerId),
   };
 }
@@ -856,6 +1024,7 @@ export async function deleteOwnedPlace(placeId: string): Promise<void> {
   const { error } = await supabase.from('places').delete().eq('id', placeId);
   if (error) throw error;
   invalidatePlacePreview(placeId);
+  removePlaceFromViewportCache(placeId);
 }
 
 /** Shared loader with in-memory cache — used by map preview + viewport prefetch. */
