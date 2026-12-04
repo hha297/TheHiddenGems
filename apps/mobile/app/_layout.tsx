@@ -38,6 +38,8 @@ export default function RootLayout() {
       >
         <Stack.Screen name="index" />
         <Stack.Screen name="explore" />
+        <Stack.Screen name="collections/index" />
+        <Stack.Screen name="collections/[id]" />
       </Stack>
     </AppProviders>
   );

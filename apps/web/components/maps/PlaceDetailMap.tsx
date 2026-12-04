@@ -28,16 +28,23 @@ import {
   DEFAULT_MAPBOX_STYLES,
   type RouteTravelMode,
 } from '@hiddengems/api/mapbox';
+import { colors } from '@hiddengems/design-tokens';
 import type { Coordinates, MapStyleId } from '@hiddengems/types';
 import { Button } from '@/components/ui/button';
-import { styleNeedsHitOverlay } from '@/lib/map-interactions';
+import { useAppChrome } from '@/components/providers/AppProviders';
+import { routeColorsForAppTheme } from '@/lib/map-interactions';
 import { cn } from '@/lib/utils';
 
 /** Matches the old static Mapbox pin (`pin-s+174C3C`). */
-const PIN_COLOR = '#174C3C';
+const PIN_COLOR = colors.primary;
 const ROUTE_SOURCE = 'place-detail-route';
 const ROUTE_CASING = 'place-detail-route-casing';
 const ROUTE_LINE = 'place-detail-route-line';
+const WALKING_DASH: [number, number] = [1.35, 1.55];
+const WALKING_WIDTH = 3.25;
+const WALKING_OPACITY = 0.9;
+const WALKING_CASING_WIDTH = 5;
+const WALKING_CASING_OPACITY = 0.28;
 
 const STYLE_PREVIEWS: Record<
   MapStyleId,
@@ -128,6 +135,7 @@ function routeGeoJSON(coordinates: Array<[number, number]> | null | undefined) {
 function syncRouteLayers(
   map: MapboxMap,
   styleId: MapStyleId,
+  theme: 'light' | 'dark',
   coordinates: Array<[number, number]> | null | undefined,
   mode: RouteTravelMode,
 ) {
@@ -139,23 +147,37 @@ function syncRouteLayers(
       });
     }
 
-    const slot = styleNeedsHitOverlay(styleId) ? 'middle' : undefined;
+    // Globe/Standard drapes line layers under basemap unless elevated via z-offset.
+    // Prefer `top` slot on Standard/Satellite so strokes sit with other overlays.
+    const slot = styleId === 'standard' || styleId === 'satellite' ? 'top' : undefined;
     const add = (definition: Record<string, unknown> & { id: string }) => {
       if (map.getLayer(definition.id)) return;
-      map.addLayer((slot ? { ...definition, slot } : definition) as Parameters<
-        MapboxMap['addLayer']
-      >[0]);
+      map.addLayer(definition as Parameters<MapboxMap['addLayer']>[0]);
     };
+
+    const { line: lineColor, casing: casingColor } = routeColorsForAppTheme(theme);
+    const walking = mode === 'walking';
+    const dash = walking ? WALKING_DASH : ([1, 0] as [number, number]);
+    const layout = {
+      'line-cap': 'round' as const,
+      'line-join': 'round' as const,
+      'line-elevation-reference': 'ground' as const,
+      'line-z-offset': 5,
+    };
+    const slotProp = slot ? { slot } : {};
 
     add({
       id: ROUTE_CASING,
       type: 'line',
       source: ROUTE_SOURCE,
-      layout: { 'line-cap': 'round', 'line-join': 'round' },
+      ...slotProp,
+      layout,
       paint: {
-        'line-color': '#0f2f26',
-        'line-width': 8,
-        'line-opacity': 0.5,
+        'line-color': casingColor,
+        'line-width': walking ? WALKING_CASING_WIDTH : 7,
+        'line-opacity': walking ? WALKING_CASING_OPACITY : 0.35,
+        'line-emissive-strength': 0.6,
+        ...(walking ? { 'line-dasharray': WALKING_DASH } : {}),
       },
     });
 
@@ -163,21 +185,30 @@ function syncRouteLayers(
       id: ROUTE_LINE,
       type: 'line',
       source: ROUTE_SOURCE,
-      layout: { 'line-cap': 'round', 'line-join': 'round' },
+      ...slotProp,
+      layout,
       paint: {
-        'line-color': '#A8D96C',
-        'line-width': 5,
-        'line-opacity': 0.95,
-        ...(mode === 'walking' ? { 'line-dasharray': [1.4, 1.8] } : {}),
+        'line-color': lineColor,
+        'line-width': walking ? WALKING_WIDTH : 4,
+        'line-opacity': walking ? WALKING_OPACITY : 0.92,
+        'line-emissive-strength': 0.8,
+        ...(walking ? { 'line-dasharray': WALKING_DASH } : {}),
       },
     });
 
     if (map.getLayer(ROUTE_LINE)) {
-      map.setPaintProperty(
-        ROUTE_LINE,
-        'line-dasharray',
-        mode === 'walking' ? [1.4, 1.8] : [1, 0],
-      );
+      map.setPaintProperty(ROUTE_LINE, 'line-color', lineColor);
+      map.setPaintProperty(ROUTE_LINE, 'line-width', walking ? WALKING_WIDTH : 4);
+      map.setPaintProperty(ROUTE_LINE, 'line-opacity', walking ? WALKING_OPACITY : 0.92);
+      map.setPaintProperty(ROUTE_LINE, 'line-dasharray', dash);
+      map.setLayoutProperty(ROUTE_LINE, 'line-cap', 'round');
+    }
+    if (map.getLayer(ROUTE_CASING)) {
+      map.setPaintProperty(ROUTE_CASING, 'line-color', casingColor);
+      map.setPaintProperty(ROUTE_CASING, 'line-width', walking ? WALKING_CASING_WIDTH : 7);
+      map.setPaintProperty(ROUTE_CASING, 'line-opacity', walking ? WALKING_CASING_OPACITY : 0.35);
+      map.setPaintProperty(ROUTE_CASING, 'line-dasharray', dash);
+      map.setLayoutProperty(ROUTE_CASING, 'line-cap', 'round');
     }
 
     const source = map.getSource(ROUTE_SOURCE) as GeoJSONSource | undefined;
@@ -203,12 +234,14 @@ export function PlaceDetailMap({
 }: PlaceDetailMapProps) {
   const { t } = useTranslation('map');
   const { t: tPlaces } = useTranslation('places');
+  const { theme } = useAppChrome();
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<MapboxMap | null>(null);
   const markerRef = useRef<MapboxMarker | null>(null);
   const userMarkerRef = useRef<MapboxMarker | null>(null);
   const mapboxglRef = useRef<typeof mapboxgl | null>(null);
   const styleIdRef = useRef<MapStyleId>('outdoors');
+  const themeRef = useRef(theme);
   const coordsRef = useRef(coordinates);
   const routeRef = useRef(routeCoordinates);
   const routeModeRef = useRef(routeMode);
@@ -220,6 +253,7 @@ export function PlaceDetailMap({
 
   coordsRef.current = coordinates;
   styleIdRef.current = styleId;
+  themeRef.current = theme;
   routeRef.current = routeCoordinates;
   routeModeRef.current = routeMode;
 
@@ -275,7 +309,13 @@ export function PlaceDetailMap({
         const markReady = () => {
           if (cancelled) return;
           resize();
-          syncRouteLayers(map, styleIdRef.current, routeRef.current, routeModeRef.current);
+          syncRouteLayers(
+            map,
+            styleIdRef.current,
+            themeRef.current,
+            routeRef.current,
+            routeModeRef.current,
+          );
           setReady(true);
         };
 
@@ -321,7 +361,7 @@ export function PlaceDetailMap({
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !ready) return;
-    syncRouteLayers(map, styleId, routeCoordinates, routeMode);
+    syncRouteLayers(map, styleId, theme, routeCoordinates, routeMode);
 
     if (routeCoordinates && routeCoordinates.length >= 2 && !followUser) {
       const bounds = routeCoordinates.reduce(
@@ -344,7 +384,7 @@ export function PlaceDetailMap({
         /* empty */
       }
     }
-  }, [routeCoordinates, routeMode, styleId, ready, followUser]);
+  }, [routeCoordinates, routeMode, styleId, theme, ready, followUser]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -397,7 +437,10 @@ export function PlaceDetailMap({
         coordsRef.current.longitude,
         coordsRef.current.latitude,
       ]);
-      syncRouteLayers(map, styleId, routeRef.current, routeModeRef.current);
+      syncRouteLayers(map, styleId, themeRef.current, routeRef.current, routeModeRef.current);
+      map.once('idle', () => {
+        syncRouteLayers(map, styleId, themeRef.current, routeRef.current, routeModeRef.current);
+      });
 
       if (styleId === 'outdoors' && config.styles.outdoors.terrainExaggeration) {
         try {

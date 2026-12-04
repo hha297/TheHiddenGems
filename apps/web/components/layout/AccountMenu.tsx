@@ -11,6 +11,7 @@ import {
   Check,
   ChevronRight,
   CircleHelp,
+  Compass,
   FolderHeart,
   LogIn,
   LogOut,
@@ -41,7 +42,7 @@ const SUPPORT_LINKS = [
 ] as const;
 
 export function AccountMenu() {
-  const { t } = useTranslation(['auth', 'common', 'navigation', 'social', 'marketing']);
+  const { t } = useTranslation(['auth', 'common', 'navigation', 'social', 'marketing', 'places']);
   const router = useRouter();
   const { ready, isAuthenticated, user, profile, signOut } = useAuth();
   const { locale, setLocale, theme, setTheme } = useAppChrome();
@@ -138,6 +139,13 @@ export function AccountMenu() {
                   {t('auth:myProfile')}
                 </MenuLink>
                 <MenuLink
+                  href="/collections"
+                  icon={<Compass className="h-4 w-4" />}
+                  onIntent={() => router.prefetch('/collections')}
+                >
+                  {t('places:collectionsDiscoverTitle')}
+                </MenuLink>
+                <MenuLink
                   href="/profile?tab=collections"
                   icon={<FolderHeart className="h-4 w-4" />}
                   onIntent={() => router.prefetch('/profile?tab=collections')}
@@ -202,6 +210,16 @@ export function AccountMenu() {
                 </div>
               </div>
 
+              <div className="py-0.5">
+                <MenuLink
+                  href="/collections"
+                  icon={<Compass className="h-4 w-4" />}
+                  onIntent={() => router.prefetch('/collections')}
+                >
+                  {t('places:collectionsDiscoverTitle')}
+                </MenuLink>
+              </div>
+
               <MobileChromeSection locale={locale} setLocale={setLocale} theme={theme} setTheme={setTheme} />
 
               <div className="hidden md:block">
@@ -249,7 +267,7 @@ export function AccountMenu() {
 }
 
 const menuItemClass = cn(
-  'flex cursor-pointer items-center gap-2.5 rounded-[var(--radius-sm)] px-3 py-2 text-sm text-[var(--color-body)]',
+  'flex cursor-pointer items-center gap-2.5 rounded-[var(--radius-sm)] px-3 py-2.5 text-sm leading-snug text-[var(--color-body)]',
   'outline-none transition-colors',
   'hover:bg-[var(--color-surface-soft)] hover:text-[var(--color-ink)]',
   'focus:bg-[var(--color-surface-soft)] focus:text-[var(--color-ink)]',
@@ -356,7 +374,7 @@ function MobileChromeSection({
           <span className="min-w-0 flex-1">{t('common:language')}</span>
           <span className="flex items-center gap-1.5 text-[var(--color-muted)]">
             <LocaleFlag locale={locale} className="h-3 w-[18px] rounded-[1px]" />
-            <span className="max-w-[5.5rem] truncate text-xs">
+            <span className="max-w-[5.5rem] truncate text-xs leading-snug">
               {LOCALE_META[locale].nativeName}
             </span>
             <ChevronRight className="h-3.5 w-3.5" aria-hidden />

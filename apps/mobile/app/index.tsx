@@ -1,6 +1,7 @@
 import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
-import { Globe2, Plus } from 'lucide-react-native';
+import { useRouter } from 'expo-router';
+import { Compass, Globe2, Plus } from 'lucide-react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LOCALE_META, SUPPORTED_LOCALES, type AppLocale } from '@hiddengems/i18n';
 import { MapCanvas } from '@/components/maps/MapCanvas';
@@ -8,8 +9,9 @@ import { useAppChrome } from '@/components/providers/AppProviders';
 import { theme } from '@/constants/theme';
 
 export default function HomeScreen() {
-  const { t } = useTranslation(['navigation', 'common']);
+  const { t } = useTranslation(['navigation', 'common', 'places']);
   const { locale, setLocale } = useAppChrome();
+  const router = useRouter();
 
   return (
     <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
@@ -25,6 +27,14 @@ export default function HomeScreen() {
           <Text style={styles.brand}>{t('common:appName')}</Text>
         </View>
         <View style={styles.actions}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={t('places:collectionsDiscoverTitle')}
+            style={styles.iconButton}
+            onPress={() => router.push('/collections/index')}
+          >
+            <Compass size={18} color={theme.color.text} />
+          </Pressable>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={t('common:language')}

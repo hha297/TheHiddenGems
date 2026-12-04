@@ -31,6 +31,7 @@ import {
   queryGeolocationPermission,
   readLastUserLocation,
   resolveUserLocation,
+  routeColorsForAppTheme,
   safeGetSource,
   safeQueryRenderedFeatures,
   setHoverFeature,
@@ -43,8 +44,18 @@ import {
 } from '@/lib/map-interactions';
 import {
   categoryIconImageExpression,
+  COMMUNITY_MARKER_HIT_RADIUS_PX,
   ensureCategoryMarkerImages,
+  ensureCommunityMarkerImage,
+  isCommunityMarkerImageId,
 } from '@/lib/map-category-markers';
+import { markersToGeoJSON } from '@/lib/map-places-geojson';
+import {
+  boundsForCoordinates,
+  type CameraOwner,
+  shouldAllowAutomaticGpsCamera,
+} from '@/lib/map-camera';
+import { useAppChrome } from '@/components/providers/AppProviders';
 
 const PLACES_SOURCE = 'community-places';
 const PLACES_LAYER = 'community-places-circles';
@@ -52,9 +63,22 @@ const PLACES_SELECTED_LAYER = 'community-places-selected';
 const TEMP_SOURCE = 'temp-pin';
 const TEMP_LAYER = 'temp-pin-layer';
 const ROUTE_SOURCE = 'collection-routes';
+/** Legacy solid underlay — removed so walking dashes stay visible. */
+const ROUTE_ALL_LAYER = 'collection-routes-all';
 const ROUTE_CASING_LAYER = 'collection-routes-casing';
+const ROUTE_DRIVING_CASING_LAYER = 'collection-routes-driving-casing';
+const ROUTE_WALKING_CASING_LAYER = 'collection-routes-walking-casing';
 const ROUTE_DRIVING_LAYER = 'collection-routes-driving';
 const ROUTE_WALKING_LAYER = 'collection-routes-walking';
+/**
+ * Walking stroke: short rounded dashes (not chunky bars, not hairlines).
+ * Pair with `line-cap: round` so each segment reads as a soft capsule.
+ */
+const WALKING_DASH: [number, number] = [1.35, 1.55];
+const WALKING_WIDTH = 3.25;
+const WALKING_OPACITY = 0.9;
+const WALKING_CASING_WIDTH = 5;
+const WALKING_CASING_OPACITY = 0.28;
 
 export type MapFlyToOptions = {
   zoom?: number;
@@ -91,6 +115,11 @@ export type DiscoveryMapHandle = {
   isReady: () => boolean;
   /** Project lng/lat to CSS pixels relative to the map container. */
   projectToScreen: (coordinates: Coordinates) => { x: number; y: number } | null;
+  /**
+   * Force route GeoJSON + layers to render.
+   * Pass segments to stamp immediately (before React re-renders the prop).
+   */
+  syncRoutes: (segments?: CollectionRouteSegment[]) => void;
 };
 
 export type MapProjectionMode = 'globe' | 'mercator';
@@ -102,9 +131,13 @@ type DiscoveryMapProps = {
   projection?: MapProjectionMode;
   markers?: MapMarker[];
   selectedMarkerId?: string | null;
+  /** Emphasize a marker (e.g. collection list hover) without selecting it. */
+  highlightedMarkerId?: string | null;
   temporaryPin?: Coordinates | null;
   /** Ordered collection path segments (driving solid / walking dashed). */
   routeSegments?: CollectionRouteSegment[];
+  /** When true, skip clustering so every collection pin stays individual. */
+  disableClustering?: boolean;
   className?: string;
   onViewportChange?: (viewport: MapViewport) => void;
   onBackgroundClick?: (payload: {
@@ -122,27 +155,6 @@ type DiscoveryMapProps = {
   /** Fires continuously while the camera moves (pan/zoom/rotate). */
   onCameraMove?: () => void;
 };
-
-function markersToGeoJSON(markers: MapMarker[]) {
-  return {
-    type: 'FeatureCollection' as const,
-    features: markers.map((marker) => ({
-      type: 'Feature' as const,
-      id: marker.id,
-      properties: {
-        id: marker.id,
-        selected: Boolean(marker.selected),
-        label: marker.label ?? '',
-        categorySlug: marker.categorySlug ?? '',
-        draft: marker.status === 'draft' ? 1 : 0,
-      },
-      geometry: {
-        type: 'Point' as const,
-        coordinates: [marker.coordinates.longitude, marker.coordinates.latitude],
-      },
-    })),
-  };
-}
 
 function emitMapViewport(
   map: MapboxMap,
@@ -174,14 +186,18 @@ function applyPlacesData(
   map: MapboxMap,
   markers: MapMarker[],
   selectedMarkerId: string | null,
+  highlightedMarkerId: string | null = null,
+  disableClustering = false,
+  styleId: MapStyleId = 'standard',
 ): void {
-  ensurePlacesLayers(map);
+  ensurePlacesLayers(map, disableClustering, styleId);
+  const emphasisId = selectedMarkerId || highlightedMarkerId || '';
   const source = safeGetSource(map, PLACES_SOURCE) as GeoJSONSource | undefined;
   source?.setData(
     markersToGeoJSON(
       markers.map((marker) => ({
         ...marker,
-        selected: marker.id === selectedMarkerId,
+        selected: marker.id === selectedMarkerId || marker.id === highlightedMarkerId,
       })),
     ),
   );
@@ -189,15 +205,41 @@ function applyPlacesData(
     map.setFilter(PLACES_LAYER, [
       'all',
       ['!', ['has', 'point_count']],
-      ['!=', ['get', 'id'], selectedMarkerId ?? ''],
+      ['!=', ['get', 'id'], emphasisId],
     ]);
+    try {
+      map.setLayoutProperty(PLACES_LAYER, 'icon-size', [
+        'case',
+        ['==', ['get', 'id'], highlightedMarkerId ?? ''],
+        1.35,
+        1.2,
+      ]);
+    } catch {
+      /* style mid-swap */
+    }
   }
   if (map.getLayer(PLACES_SELECTED_LAYER)) {
     map.setFilter(PLACES_SELECTED_LAYER, [
       'all',
       ['!', ['has', 'point_count']],
-      ['==', ['get', 'id'], selectedMarkerId ?? ''],
+      [
+        'any',
+        ['==', ['get', 'id'], selectedMarkerId ?? ''],
+        ['==', ['get', 'id'], highlightedMarkerId ?? ''],
+      ],
     ]);
+    try {
+      map.setLayoutProperty(PLACES_SELECTED_LAYER, 'icon-size', [
+        'case',
+        ['==', ['get', 'id'], selectedMarkerId ?? ''],
+        1.45,
+        ['==', ['get', 'id'], highlightedMarkerId ?? ''],
+        1.35,
+        1.3,
+      ]);
+    } catch {
+      /* style mid-swap */
+    }
   }
 }
 
@@ -208,8 +250,10 @@ export const DiscoveryMap = forwardRef<DiscoveryMapHandle, DiscoveryMapProps>(fu
     projection = 'globe',
     markers = [],
     selectedMarkerId = null,
+    highlightedMarkerId = null,
     temporaryPin = null,
     routeSegments = [],
+    disableClustering = false,
     className,
     onViewportChange,
     onBackgroundClick,
@@ -220,11 +264,15 @@ export const DiscoveryMap = forwardRef<DiscoveryMapHandle, DiscoveryMapProps>(fu
   },
   ref,
 ) {
+  const { theme } = useAppChrome();
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<MapboxMap | null>(null);
   const dragMovedRef = useRef(false);
-  /** True after the user pans/zooms — blocks late GPS auto-recenter on reload. */
-  const userMovedCameraRef = useRef(false);
+  /**
+   * Camera ownership — blocks late GPS from yanking after collection/focus framing.
+   * See `CameraOwner` in `@/lib/map-camera`.
+   */
+  const cameraOwnerRef = useRef<CameraOwner>('free');
   const onViewportChangeRef = useRef(onViewportChange);
   const onBackgroundClickRef = useRef(onBackgroundClick);
   const onSpotHoverRef = useRef(onSpotHover);
@@ -239,11 +287,18 @@ export const DiscoveryMap = forwardRef<DiscoveryMapHandle, DiscoveryMapProps>(fu
   const spotHoverTimerRef = useRef<number | null>(null);
   const markersRef = useRef(markers);
   const selectedMarkerIdRef = useRef(selectedMarkerId);
+  const highlightedMarkerIdRef = useRef(highlightedMarkerId);
+  const disableClusteringRef = useRef(disableClustering);
   const temporaryPinRef = useRef(temporaryPin);
   const routeSegmentsRef = useRef(routeSegments);
   const styleIdRef = useRef(styleId);
+  const themeRef = useRef(theme);
   const projectionRef = useRef(projection);
+  /** Drops stale syncPlaces completions when markers change mid-flight. */
+  const placesSyncGenRef = useRef(0);
   const [ready, setReady] = useState(false);
+  /** Increments each time a Mapbox Map instance is constructed (incl. Fast Refresh). */
+  const [mapEpoch, setMapEpoch] = useState(0);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -286,19 +341,24 @@ export const DiscoveryMap = forwardRef<DiscoveryMapHandle, DiscoveryMapProps>(fu
     }, 280);
   }
 
-  useEffect(() => {
-    markersRef.current = markers;
-    selectedMarkerIdRef.current = selectedMarkerId;
-    temporaryPinRef.current = temporaryPin;
-    routeSegmentsRef.current = routeSegments;
-    styleIdRef.current = styleId;
-    projectionRef.current = projection;
-  }, [markers, selectedMarkerId, temporaryPin, routeSegments, styleId, projection]);
+  // Keep refs aligned during render so imperative syncRoutes / places.finally
+  // never read a stale empty route list after React has already committed segments.
+  markersRef.current = markers;
+  selectedMarkerIdRef.current = selectedMarkerId;
+  highlightedMarkerIdRef.current = highlightedMarkerId;
+  disableClusteringRef.current = disableClustering;
+  temporaryPinRef.current = temporaryPin;
+  routeSegmentsRef.current = routeSegments;
+  styleIdRef.current = styleId;
+  themeRef.current = theme;
+  projectionRef.current = projection;
 
   useImperativeHandle(ref, () => ({
     flyTo: (center, zoomOrOptions = 12) => {
       const map = mapRef.current;
       if (!map) return;
+      // App-driven framing (collection / focus / search) claims ownership so late GPS cannot yank.
+      cameraOwnerRef.current = 'app';
       const options: MapFlyToOptions =
         typeof zoomOrOptions === 'number' ? { zoom: zoomOrOptions } : zoomOrOptions;
       map.flyTo({
@@ -334,6 +394,7 @@ export const DiscoveryMap = forwardRef<DiscoveryMapHandle, DiscoveryMapProps>(fu
       return markersRef.current.some((marker) => marker.id === placeId);
     },
     fitWorld: () => {
+      cameraOwnerRef.current = 'app';
       mapRef.current?.flyTo({
         center: [WORLD_CAMERA.center.longitude, WORLD_CAMERA.center.latitude],
         zoom: WORLD_CAMERA.zoom,
@@ -342,11 +403,12 @@ export const DiscoveryMap = forwardRef<DiscoveryMapHandle, DiscoveryMapProps>(fu
     },
     fitBounds: (points, options) => {
       const map = mapRef.current;
-      const first = points[0];
-      if (!map || !first) return;
+      if (!map || points.length === 0) return;
+      cameraOwnerRef.current = 'app';
       if (points.length === 1) {
+        const only = points[0]!;
         map.flyTo({
-          center: [first.longitude, first.latitude],
+          center: [only.longitude, only.latitude],
           zoom: Math.min(options?.maxZoom ?? 14, 15),
           duration: options?.duration ?? 1000,
           padding: options?.padding,
@@ -354,28 +416,14 @@ export const DiscoveryMap = forwardRef<DiscoveryMapHandle, DiscoveryMapProps>(fu
         });
         return;
       }
-      let minLng = first.longitude;
-      let maxLng = first.longitude;
-      let minLat = first.latitude;
-      let maxLat = first.latitude;
-      for (const point of points) {
-        minLng = Math.min(minLng, point.longitude);
-        maxLng = Math.max(maxLng, point.longitude);
-        minLat = Math.min(minLat, point.latitude);
-        maxLat = Math.max(maxLat, point.latitude);
-      }
-      map.fitBounds(
-        [
-          [minLng, minLat],
-          [maxLng, maxLat],
-        ],
-        {
-          padding: options?.padding ?? { top: 80, bottom: 80, left: 48, right: 48 },
-          maxZoom: options?.maxZoom ?? 14,
-          duration: options?.duration ?? 1100,
-          essential: true,
-        },
-      );
+      const bounds = boundsForCoordinates(points);
+      if (!bounds) return;
+      map.fitBounds(bounds, {
+        padding: options?.padding ?? { top: 80, bottom: 80, left: 48, right: 48 },
+        maxZoom: options?.maxZoom ?? 14,
+        duration: options?.duration ?? 1100,
+        essential: true,
+      });
     },
     zoomIn: () => mapRef.current?.zoomIn(),
     zoomOut: () => mapRef.current?.zoomOut(),
@@ -403,11 +451,14 @@ export const DiscoveryMap = forwardRef<DiscoveryMapHandle, DiscoveryMapProps>(fu
 
         const map = mapRef.current;
         if (!map || !map.isStyleLoaded()) {
+          // Explicit locate still wins once the style is ready.
+          cameraOwnerRef.current = 'user';
           pendingLocationRef.current = next;
           return;
         }
 
         syncUserLocation(map, next, styleIdRef.current);
+        cameraOwnerRef.current = 'user';
 
         const center = map.getCenter();
         const currentZoom = map.getZoom();
@@ -451,6 +502,46 @@ export const DiscoveryMap = forwardRef<DiscoveryMapHandle, DiscoveryMapProps>(fu
         return null;
       }
     },
+    syncRoutes: (segments) => {
+      // Always stamp the ref first so a not-ready map still picks up geometry later.
+      if (segments !== undefined) {
+        routeSegmentsRef.current = segments;
+      }
+      const map = mapRef.current;
+      if (!map) {
+        if (process.env.NODE_ENV !== 'production') {
+          console.warn('[DiscoveryMap] syncRoutes: map missing', {
+            segments: routeSegmentsRef.current.length,
+          });
+        }
+        return;
+      }
+      if (!isMapStyleReady(map)) {
+        if (process.env.NODE_ENV !== 'production') {
+          console.warn('[DiscoveryMap] syncRoutes: style not ready', {
+            segments: routeSegmentsRef.current.length,
+            styleLoaded: map.isStyleLoaded(),
+          });
+        }
+        // Retry once the current style finishes loading.
+        map.once('idle', () => {
+          if (!mapRef.current || !isMapStyleReady(mapRef.current)) return;
+          syncRouteSegments(
+            mapRef.current,
+            routeSegmentsRef.current,
+            styleIdRef.current,
+            themeRef.current,
+          );
+        });
+        return;
+      }
+      syncRouteSegments(
+        map,
+        routeSegmentsRef.current,
+        styleIdRef.current,
+        themeRef.current,
+      );
+    },
   }));
 
   useEffect(() => {
@@ -468,7 +559,7 @@ export const DiscoveryMap = forwardRef<DiscoveryMapHandle, DiscoveryMapProps>(fu
         const config = createMapProviderConfig(accessToken);
         mapboxgl.accessToken = config.accessToken;
 
-        userMovedCameraRef.current = false;
+        cameraOwnerRef.current = 'free';
 
         // Prefer last known location so reload opens locally instead of the world globe.
         const cachedLocation = readLastUserLocation();
@@ -489,6 +580,10 @@ export const DiscoveryMap = forwardRef<DiscoveryMapHandle, DiscoveryMapProps>(fu
           attributionControl: true,
           projection: projectionRef.current,
         });
+
+        if (process.env.NODE_ENV !== 'production') {
+          (window as Window & { __hgDiscoveryMap?: MapboxMap }).__hgDiscoveryMap = map;
+        }
 
         resizeMap = () => {
           try {
@@ -513,9 +608,27 @@ export const DiscoveryMap = forwardRef<DiscoveryMapHandle, DiscoveryMapProps>(fu
           ensureHoverLayers(map, styleIdRef.current);
           clearHoverFeature(map);
           hoverIdRef.current = null;
-          void syncPlaces(map, markersRef.current, selectedMarkerIdRef.current);
+          // Synchronous source/layer ensure — do not wait on icon registration.
+          applyPlacesData(
+            map,
+            markersRef.current,
+            selectedMarkerIdRef.current,
+            highlightedMarkerIdRef.current,
+            disableClusteringRef.current,
+            styleIdRef.current,
+          );
+          const gen = ++placesSyncGenRef.current;
+          void syncPlaces(
+            map,
+            markersRef.current,
+            selectedMarkerIdRef.current,
+            highlightedMarkerIdRef.current,
+            disableClusteringRef.current,
+            styleIdRef.current,
+            () => gen === placesSyncGenRef.current,
+          );
           syncTempPin(map, temporaryPinRef.current);
-          syncRouteSegments(map, routeSegmentsRef.current, styleIdRef.current);
+          syncRouteSegments(map, routeSegmentsRef.current, styleIdRef.current, themeRef.current);
           syncUserLocation(map, userLocationRef.current, styleIdRef.current);
           if (styleIdRef.current === 'outdoors' && config.styles.outdoors.terrainExaggeration) {
             if (!safeGetSource(map, 'mapbox-dem')) {
@@ -535,43 +648,86 @@ export const DiscoveryMap = forwardRef<DiscoveryMapHandle, DiscoveryMapProps>(fu
           }
         };
 
+        let readyMarked = false;
         const markReady = () => {
-          if (!cancelled) {
-            resizeMap?.();
+          if (cancelled || readyMarked) return;
+          readyMarked = true;
+          resizeMap?.();
+          reinstallOverlayLayers();
+          // Also re-stamp on idle (covers the common case where markers arrive
+          // right after first paint, without requiring user pan/zoom).
+          map.once('idle', () => {
+            if (cancelled) return;
             reinstallOverlayLayers();
-            // Apply any location captured before the map finished loading.
-            if (pendingLocationRef.current) {
-              const pending = pendingLocationRef.current;
-              syncUserLocation(map, pending, styleIdRef.current);
-              userLocationRef.current = pending;
-              pendingLocationRef.current = null;
-              // If the user already dragged away, only update the blue dot — never yank the camera.
-              if (!userMovedCameraRef.current) {
-                map.flyTo({
-                  center: [pending.coordinates.longitude, pending.coordinates.latitude],
-                  zoom: zoomForAccuracy(pending.accuracyMeters, map.getZoom()),
-                  essential: true,
-                });
-              }
-            }
-            // Do not wait for moveend — start viewport fetch as soon as style is ready.
             emitMapViewport(map, onViewportChangeRef.current);
-            setReady(true);
+          });
+          // Apply any location captured before the map finished loading.
+          if (pendingLocationRef.current) {
+            const pending = pendingLocationRef.current;
+            syncUserLocation(map, pending, styleIdRef.current);
+            userLocationRef.current = pending;
+            pendingLocationRef.current = null;
+            // Explicit Locate Me queued before style ready — honor it.
+            // Otherwise only auto-center when nothing higher owns the camera.
+            if (cameraOwnerRef.current === 'user') {
+              map.flyTo({
+                center: [pending.coordinates.longitude, pending.coordinates.latitude],
+                zoom: zoomForAccuracy(pending.accuracyMeters, map.getZoom()),
+                essential: true,
+              });
+            } else if (shouldAllowAutomaticGpsCamera(cameraOwnerRef.current)) {
+              cameraOwnerRef.current = 'gps';
+              map.flyTo({
+                center: [pending.coordinates.longitude, pending.coordinates.latitude],
+                zoom: zoomForAccuracy(pending.accuracyMeters, map.getZoom()),
+                essential: true,
+              });
+            }
           }
+          // Do not wait for moveend — start viewport fetch as soon as style is ready.
+          emitMapViewport(map, onViewportChangeRef.current);
+          setReady(true);
         };
         map.once('load', markReady);
+        // Standard styles sometimes emit style.load after load — still only mark once.
         map.once('style.load', markReady);
-        map.once('idle', markReady);
         if (map.loaded()) markReady();
 
+        // Symbol layers can request icons before registration finishes; fill gaps live.
+        map.on('styleimagemissing', (event: { id?: string }) => {
+          const imageId = event.id;
+          if (!imageId || !isCommunityMarkerImageId(imageId)) return;
+          void ensureCommunityMarkerImage(map, imageId).then((ok) => {
+            if (ok) {
+              try {
+                map.triggerRepaint();
+              } catch {
+                /* map removed */
+              }
+            }
+          });
+        });
+
         map.on('error', (event) => {
+          const message = event.error?.message ?? 'Map failed to load';
+          // Layer-missing / style-swap worker noise must not blank the whole map UI.
+          if (
+            /does not exist in the map's style/i.test(message) ||
+            /sendCancelable/i.test(message) ||
+            /style is not done loading/i.test(message)
+          ) {
+            if (process.env.NODE_ENV !== 'production') {
+              console.warn('[DiscoveryMap]', message);
+            }
+            return;
+          }
           if (!cancelled) {
-            setError(event.error?.message ?? 'Map failed to load');
+            setError(message);
           }
         });
 
         const noteUserCameraMove = (event?: { originalEvent?: Event }) => {
-          if (event?.originalEvent) userMovedCameraRef.current = true;
+          if (event?.originalEvent) cameraOwnerRef.current = 'user';
         };
         map.on('dragstart', (event) => {
           dragMovedRef.current = false;
@@ -620,7 +776,9 @@ export const DiscoveryMap = forwardRef<DiscoveryMapHandle, DiscoveryMapProps>(fu
                   const projected = map.project(hit.geometry.coordinates);
                   const dx = projected.x - event.point.x;
                   const dy = projected.y - event.point.y;
-                  onPlaceIcon = dx * dx + dy * dy <= 22 * 22;
+                  onPlaceIcon =
+                    dx * dx + dy * dy <=
+                    COMMUNITY_MARKER_HIT_RADIUS_PX * COMMUNITY_MARKER_HIT_RADIUS_PX;
                 } catch {
                   onPlaceIcon = false;
                 }
@@ -754,8 +912,9 @@ export const DiscoveryMap = forwardRef<DiscoveryMapHandle, DiscoveryMapProps>(fu
             }
           }
 
-          const PLACE_ICON_HIT_PX = 22;
-          const onPlaceIcon = placeScreenDist <= PLACE_ICON_HIT_PX * PLACE_ICON_HIT_PX;
+          const onPlaceIcon =
+            placeScreenDist <=
+            COMMUNITY_MARKER_HIT_RADIUS_PX * COMMUNITY_MARKER_HIT_RADIUS_PX;
           const poiMatchesPlace =
             Boolean(clickFeature?.name) && mapLabelsMatch(clickFeature?.name, placeLabel);
 
@@ -778,6 +937,9 @@ export const DiscoveryMap = forwardRef<DiscoveryMapHandle, DiscoveryMapProps>(fu
         });
 
         mapRef.current = map;
+        // Bump after the instance is assigned so route/marker effects re-bind when
+        // Fast Refresh remounts the GL map while React `ready` state is preserved.
+        setMapEpoch((value) => value + 1);
 
         // On reload: if the site already has location Allow, refresh GPS and open locally.
         // Do not auto-prompt when permission is still "prompt" (needs a user gesture).
@@ -813,8 +975,9 @@ export const DiscoveryMap = forwardRef<DiscoveryMapHandle, DiscoveryMapProps>(fu
               return;
             }
             syncUserLocation(mapRef.current, next, styleIdRef.current);
-            // Late GPS after reload must not override a camera the user already chose.
-            if (!userMovedCameraRef.current) {
+            // Late GPS after reload must not override collection framing / focus / user pan.
+            if (shouldAllowAutomaticGpsCamera(cameraOwnerRef.current)) {
+              cameraOwnerRef.current = 'gps';
               mapRef.current.jumpTo({
                 center: [next.coordinates.longitude, next.coordinates.latitude],
                 zoom: zoomForAccuracy(next.accuracyMeters, mapRef.current.getZoom()),
@@ -842,6 +1005,10 @@ export const DiscoveryMap = forwardRef<DiscoveryMapHandle, DiscoveryMapProps>(fu
       if (spotHoverTimerRef.current != null) window.clearTimeout(spotHoverTimerRef.current);
       if (resizeMap) window.removeEventListener('resize', resizeMap);
       resizeObserver?.disconnect();
+      if (process.env.NODE_ENV !== 'production') {
+        const win = window as Window & { __hgDiscoveryMap?: MapboxMap };
+        if (win.__hgDiscoveryMap === mapRef.current) delete win.__hgDiscoveryMap;
+      }
       mapRef.current?.remove();
       mapRef.current = null;
     };
@@ -855,32 +1022,76 @@ export const DiscoveryMap = forwardRef<DiscoveryMapHandle, DiscoveryMapProps>(fu
     map.setProjection(projection);
   }, [projection, ready]);
 
+  const appliedStyleIdRef = useRef<MapStyleId | null>(null);
+
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !ready) return;
+
+    // Map init already loads `styleId` — only call setStyle on real style changes.
+    if (appliedStyleIdRef.current == null) {
+      appliedStyleIdRef.current = styleId;
+      return;
+    }
+    if (appliedStyleIdRef.current === styleId) return;
+    appliedStyleIdRef.current = styleId;
+
     const config = createMapProviderConfig(accessToken);
     const center = map.getCenter();
     const zoom = map.getZoom();
     const bearing = map.getBearing();
     const pitch = map.getPitch();
+    let cancelled = false;
+    let restored = false;
 
-    map.setStyle(config.styles[styleId].styleUri);
-    map.once('style.load', () => {
+    const reinstallPlaces = () => {
+      if (cancelled || !isMapStyleReady(map)) return;
+      applyPlacesData(
+        map,
+        markersRef.current,
+        selectedMarkerIdRef.current,
+        highlightedMarkerIdRef.current,
+        disableClusteringRef.current,
+        styleId,
+      );
+      const gen = ++placesSyncGenRef.current;
+      void syncPlaces(
+        map,
+        markersRef.current,
+        selectedMarkerIdRef.current,
+        highlightedMarkerIdRef.current,
+        disableClusteringRef.current,
+        styleId,
+        () => gen === placesSyncGenRef.current,
+      );
+    };
+
+    const restoreOverlays = () => {
+      if (cancelled || restored || !isMapStyleReady(map)) return;
+      restored = true;
       map.jumpTo({ center, zoom, bearing, pitch });
       map.setProjection(projectionRef.current);
+
+      // setStyle() drops runtime sources/images and leaves stale slot flags on the
+      // map instance — clear so ensurePlacesLayers recreates for the new style.
+      const mapFlag = map as MapboxMap & {
+        __hgPlacesCluster?: 'on' | 'off';
+        __hgPlacesSlot?: string;
+      };
+      mapFlag.__hgPlacesCluster = undefined;
+      mapFlag.__hgPlacesSlot = undefined;
+
+      // Hit overlays may call configureStandardBasemapPois (once per styleId), which
+      // can asynchronously rebuild Standard and drop custom sources — stamp Places
+      // immediately, then again on the next idle without requiring user interaction.
       ensureInteractionHitLayers(map, styleId);
       ensureHoverLayers(map, styleId);
-      // Satellite/Standard sometimes finish slot wiring after the first style.load —
-      // re-ensure hit layers once the map goes idle so POI/building picks work.
-      map.once('idle', () => {
-        ensureInteractionHitLayers(map, styleId);
-        ensureHoverLayers(map, styleId);
-      });
       clearHoverFeature(map);
       hoverIdRef.current = null;
-      void syncPlaces(map, markersRef.current, selectedMarkerIdRef.current);
+
+      reinstallPlaces();
       syncTempPin(map, temporaryPinRef.current);
-      syncRouteSegments(map, routeSegmentsRef.current, styleId);
+      syncRouteSegments(map, routeSegmentsRef.current, styleId, themeRef.current);
       syncUserLocation(map, userLocationRef.current, styleId);
 
       if (styleId === 'outdoors' && config.styles.outdoors.terrainExaggeration) {
@@ -899,18 +1110,98 @@ export const DiscoveryMap = forwardRef<DiscoveryMapHandle, DiscoveryMapProps>(fu
       } else if (map.getTerrain()) {
         map.setTerrain(null);
       }
-    });
+
+      map.once('idle', () => {
+        if (cancelled || !isMapStyleReady(map)) return;
+        ensureInteractionHitLayers(map, styleId);
+        ensureHoverLayers(map, styleId);
+        reinstallPlaces();
+        syncRouteSegments(map, routeSegmentsRef.current, styleId, themeRef.current);
+        syncTempPin(map, temporaryPinRef.current);
+        syncUserLocation(map, userLocationRef.current, styleId);
+        setMapEpoch((value) => value + 1);
+      });
+    };
+
+    // Register before setStyle so a fast/cached load cannot outrun the listener.
+    map.once('style.load', restoreOverlays);
+    map.setStyle(config.styles[styleId].styleUri);
+
+    return () => {
+      cancelled = true;
+      map.off('style.load', restoreOverlays);
+    };
   }, [styleId, accessToken, ready]);
 
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !ready) return;
-    const apply = () => {
-      void syncPlaces(map, markers, selectedMarkerId);
+    const generation = ++placesSyncGenRef.current;
+    const isCurrent = () => generation === placesSyncGenRef.current;
+    let settled = false;
+
+    const featureCount = () => {
+      const source = safeGetSource(map, PLACES_SOURCE) as GeoJSONSource | undefined;
+      if (!source) return -1;
+      const serialized = source.serialize() as { data?: { features?: unknown[] } } | undefined;
+      return Array.isArray(serialized?.data?.features) ? serialized.data.features.length : -1;
     };
-    if (isMapStyleReady(map)) apply();
-    else map.once('style.load', apply);
-  }, [markers, selectedMarkerId, ready]);
+
+    const apply = () => {
+      if (!isCurrent() || settled) return;
+      if (!isMapStyleReady(map)) return;
+
+      // Sync ensure first so the source exists even if the async image path is cancelled.
+      applyPlacesData(
+        map,
+        markers,
+        selectedMarkerId,
+        highlightedMarkerId,
+        disableClustering,
+        styleIdRef.current,
+      );
+      void syncPlaces(
+        map,
+        markers,
+        selectedMarkerId,
+        highlightedMarkerId,
+        disableClustering,
+        styleIdRef.current,
+        isCurrent,
+      ).then((ok) => {
+        if (!ok || !isCurrent()) return;
+        const segments = routeSegmentsRef.current;
+        if (segments.length > 0) {
+          syncRouteSegments(
+            map,
+            segments,
+            styleIdRef.current,
+            themeRef.current,
+          );
+        }
+      });
+
+      // Empty marker sets settle immediately; non-empty must actually land in the source.
+      if (markers.length === 0 || featureCount() > 0) {
+        settled = true;
+        map.off('idle', apply);
+        map.off('style.load', apply);
+      }
+    };
+
+    // IMPORTANT: use `on` (not `once`). If markers arrive after the map is already
+    // idle / style-loaded, `once` waits for the next user-driven idle (pan/zoom) —
+    // which is exactly the "invisible until interaction" bug.
+    map.on('idle', apply);
+    map.on('style.load', apply);
+    apply();
+
+    return () => {
+      settled = true;
+      map.off('idle', apply);
+      map.off('style.load', apply);
+    };
+  }, [markers, selectedMarkerId, highlightedMarkerId, disableClustering, ready, mapEpoch, styleId]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -918,15 +1209,41 @@ export const DiscoveryMap = forwardRef<DiscoveryMapHandle, DiscoveryMapProps>(fu
     const apply = () => syncTempPin(map, temporaryPin);
     if (isMapStyleReady(map)) apply();
     else map.once('style.load', apply);
-  }, [temporaryPin, ready]);
+  }, [temporaryPin, ready, mapEpoch]);
 
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !ready) return;
-    const apply = () => syncRouteSegments(map, routeSegments, styleId);
+
+    // Capture this effect's segments so a stale idle/rAF from an older run
+    // (e.g. the empty clear at collection start) cannot wipe newer geometry.
+    let cancelled = false;
+    const segmentsSnapshot = routeSegments;
+    const apply = () => {
+      if (cancelled) return;
+      routeSegmentsRef.current = segmentsSnapshot;
+      syncRouteSegments(map, segmentsSnapshot, styleIdRef.current, themeRef.current);
+    };
+
     if (isMapStyleReady(map)) apply();
     else map.once('style.load', apply);
-  }, [routeSegments, styleId, ready]);
+
+    // Re-apply after paint + after places/cluster rebuilds settle.
+    let raf2 = 0;
+    const raf1 = window.requestAnimationFrame(() => {
+      raf2 = window.requestAnimationFrame(apply);
+    });
+    const onIdle = () => apply();
+    map.once('idle', onIdle);
+
+    return () => {
+      cancelled = true;
+      window.cancelAnimationFrame(raf1);
+      window.cancelAnimationFrame(raf2);
+      map.off('idle', onIdle);
+      map.off('style.load', apply);
+    };
+  }, [routeSegments, styleId, theme, ready, mapEpoch]);
 
   return (
     <div className={className ?? 'relative h-full w-full'}>
@@ -950,47 +1267,107 @@ export const DiscoveryMap = forwardRef<DiscoveryMapHandle, DiscoveryMapProps>(fu
   );
 });
 
-function ensurePlacesLayers(map: MapboxMap) {
+function placeLayerSlot(styleId: MapStyleId): string | undefined {
+  // Same stack as routes / hit overlays — unslotted custom layers can disappear
+  // under Standard basemap content after source rebuilds (collection uncluster).
+  return styleNeedsHitOverlay(styleId) ? 'top' : undefined;
+}
+
+function ensurePlacesLayers(
+  map: MapboxMap,
+  disableClustering = false,
+  styleId: MapStyleId = 'standard',
+) {
   if (!isMapStyleReady(map)) return;
 
   try {
+    const mapFlag = map as MapboxMap & {
+      __hgPlacesCluster?: 'on' | 'off';
+      __hgPlacesSlot?: string;
+    };
+    const clusterMode: 'on' | 'off' = disableClustering ? 'off' : 'on';
+    const desiredSlot = placeLayerSlot(styleId) ?? 'none';
+    const existing = safeGetSource(map, PLACES_SOURCE);
+    const slotChanged =
+      mapFlag.__hgPlacesSlot != null && mapFlag.__hgPlacesSlot !== desiredSlot;
+    if (
+      (existing && mapFlag.__hgPlacesCluster && mapFlag.__hgPlacesCluster !== clusterMode) ||
+      slotChanged
+    ) {
+      for (const layerId of [
+        'community-places-cluster-count',
+        'community-places-clusters',
+        PLACES_SELECTED_LAYER,
+        PLACES_LAYER,
+      ]) {
+        if (map.getLayer(layerId)) map.removeLayer(layerId);
+      }
+      if (safeGetSource(map, PLACES_SOURCE)) map.removeSource(PLACES_SOURCE);
+      mapFlag.__hgPlacesCluster = undefined;
+    }
+
     if (!safeGetSource(map, PLACES_SOURCE)) {
       map.addSource(PLACES_SOURCE, {
         type: 'geojson',
         data: markersToGeoJSON([]),
-        cluster: true,
-        clusterMaxZoom: 12,
-        clusterRadius: 42,
+        ...(disableClustering
+          ? { cluster: false }
+          : { cluster: true, clusterMaxZoom: 12, clusterRadius: 42 }),
       });
+      mapFlag.__hgPlacesCluster = clusterMode;
+    } else if (!mapFlag.__hgPlacesCluster) {
+      mapFlag.__hgPlacesCluster = clusterMode;
     }
 
-    if (!map.getLayer('community-places-clusters')) {
+    const slot = placeLayerSlot(styleId);
+
+    if (!disableClustering && !map.getLayer('community-places-clusters')) {
       map.addLayer({
         id: 'community-places-clusters',
         type: 'circle',
         source: PLACES_SOURCE,
+        ...(slot ? { slot } : {}),
         filter: ['has', 'point_count'],
         paint: {
           'circle-color': '#174C3C',
-          'circle-radius': ['step', ['get', 'point_count'], 16, 10, 20, 50, 26],
-          'circle-stroke-width': 2,
+          'circle-radius': ['step', ['get', 'point_count'], 18, 10, 22, 50, 28],
+          'circle-stroke-width': 3,
           'circle-stroke-color': '#FFFFFF',
         },
       });
-      map.addLayer({
-        id: 'community-places-cluster-count',
-        type: 'symbol',
-        source: PLACES_SOURCE,
-        filter: ['has', 'point_count'],
-        layout: {
-          'text-field': ['get', 'point_count_abbreviated'],
-          'text-size': 12,
-          'text-font': ['DIN Pro Medium', 'Arial Unicode MS Bold'],
-        },
-        paint: {
-          'text-color': '#FFFFFF',
-        },
-      });
+      // Cluster labels are optional — a missing font on Standard must not block
+      // community place symbol layers below.
+      try {
+        map.addLayer({
+          id: 'community-places-cluster-count',
+          type: 'symbol',
+          source: PLACES_SOURCE,
+          ...(slot ? { slot } : {}),
+          filter: ['has', 'point_count'],
+          layout: {
+            'text-field': ['get', 'point_count_abbreviated'],
+            'text-size': 12,
+            'text-font': ['DIN Pro Medium', 'Arial Unicode MS Bold'],
+          },
+          paint: {
+            'text-color': '#FFFFFF',
+          },
+        });
+      } catch (error) {
+        if (process.env.NODE_ENV !== 'production') {
+          console.warn('[DiscoveryMap] cluster count layer skipped', error);
+        }
+      }
+    }
+    if (disableClustering) {
+      for (const layerId of ['community-places-cluster-count', 'community-places-clusters']) {
+        if (!map.getLayer(layerId)) continue;
+        try {
+          map.removeLayer(layerId);
+        } catch {
+          /* already gone */
+        }
+      }
     }
 
     // Migrate older circle markers → category icon symbols.
@@ -1006,20 +1383,28 @@ function ensurePlacesLayers(map: MapboxMap) {
         id: PLACES_LAYER,
         type: 'symbol',
         source: PLACES_SOURCE,
+        ...(slot ? { slot } : {}),
         filter: ['!', ['has', 'point_count']],
         layout: {
           'icon-image': categoryIconImageExpression(false) as never,
-          'icon-size': 0.9,
+          'icon-size': 1.2,
           'icon-allow-overlap': true,
           'icon-ignore-placement': true,
         },
         paint: {
           'icon-opacity': draftOpacity,
+          // Extra white halo separates HG pins from lookalike Mapbox POIs.
+          'icon-halo-color': '#FFFFFF',
+          'icon-halo-width': 1.25,
+          'icon-halo-blur': 0,
         },
       });
     } else {
       try {
         map.setPaintProperty(PLACES_LAYER, 'icon-opacity', draftOpacity);
+        map.setPaintProperty(PLACES_LAYER, 'icon-halo-color', '#FFFFFF');
+        map.setPaintProperty(PLACES_LAYER, 'icon-halo-width', 1.25);
+        map.setPaintProperty(PLACES_LAYER, 'icon-halo-blur', 0);
       } catch {
         /* style mid-swap */
       }
@@ -1030,27 +1415,36 @@ function ensurePlacesLayers(map: MapboxMap) {
         id: PLACES_SELECTED_LAYER,
         type: 'symbol',
         source: PLACES_SOURCE,
+        ...(slot ? { slot } : {}),
         filter: ['all', ['!', ['has', 'point_count']], ['==', ['get', 'id'], '']],
         layout: {
           'icon-image': categoryIconImageExpression(true) as never,
-          'icon-size': 1.1,
+          'icon-size': 1.35,
           'icon-allow-overlap': true,
           'icon-ignore-placement': true,
         },
         paint: {
           'icon-opacity': draftOpacity,
+          'icon-halo-color': '#A8D96C',
+          'icon-halo-width': 2,
+          'icon-halo-blur': 0.25,
         },
       });
     } else {
       try {
         map.setPaintProperty(PLACES_SELECTED_LAYER, 'icon-opacity', draftOpacity);
+        map.setPaintProperty(PLACES_SELECTED_LAYER, 'icon-halo-color', '#A8D96C');
+        map.setPaintProperty(PLACES_SELECTED_LAYER, 'icon-halo-width', 2);
+        map.setPaintProperty(PLACES_SELECTED_LAYER, 'icon-halo-blur', 0.25);
       } catch {
         /* style mid-swap */
       }
     }
 
+    mapFlag.__hgPlacesSlot = desiredSlot;
+
     const mapWithFlag = map as MapboxMap & { __hgClusterClickBound?: boolean };
-    if (!mapWithFlag.__hgClusterClickBound) {
+    if (!mapWithFlag.__hgClusterClickBound && map.getLayer('community-places-clusters')) {
       mapWithFlag.__hgClusterClickBound = true;
       map.on('click', 'community-places-clusters', (event: MapLayerMouseEvent) => {
         const features = safeQueryRenderedFeatures(map, event.point, {
@@ -1072,41 +1466,169 @@ function ensurePlacesLayers(map: MapboxMap) {
         });
       });
     }
-  } catch {
-    /* style mid-swap */
+  } catch (error) {
+    if (process.env.NODE_ENV !== 'production') {
+      console.warn('[DiscoveryMap] ensurePlacesLayers failed', error);
+    }
   }
 }
 
-async function syncPlaces(map: MapboxMap, markers: MapMarker[], selectedMarkerId: string | null) {
-  if (!isMapStyleReady(map)) return;
-  // Paint GeoJSON immediately so cached markers are not blocked on SVG→Image registration.
-  applyPlacesData(map, markers, selectedMarkerId);
+async function syncPlaces(
+  map: MapboxMap,
+  markers: MapMarker[],
+  selectedMarkerId: string | null,
+  highlightedMarkerId: string | null = null,
+  disableClustering = false,
+  styleId: MapStyleId = 'standard',
+  isCurrent: () => boolean = () => true,
+): Promise<boolean> {
+  if (!isMapStyleReady(map) || !isCurrent()) return false;
+
+  // CRITICAL: paint source/layers synchronously BEFORE awaiting images.
+  // Awaiting first let overlapping generations cancel each other so that
+  // `community-places` was never created until a later camera interaction.
+  applyPlacesData(
+    map,
+    markers,
+    selectedMarkerId,
+    highlightedMarkerId,
+    disableClustering,
+    styleId,
+  );
+
   try {
     await ensureCategoryMarkerImages(map);
-  } catch {
-    /* icons optional — symbols appear once images register */
+  } catch (error) {
+    if (process.env.NODE_ENV !== 'production') {
+      console.warn('[DiscoveryMap] ensureCategoryMarkerImages failed', error);
+    }
   }
-  if (!isMapStyleReady(map)) return;
-  // Re-apply in case style swapped while images were loading.
-  applyPlacesData(map, markers, selectedMarkerId);
+
+  // A newer sync already owns the map — keep its GeoJSON; styleimagemissing
+  // will still fill any icons this run registered.
+  if (!isMapStyleReady(map) || !isCurrent()) return true;
+
+  applyPlacesData(
+    map,
+    markers,
+    selectedMarkerId,
+    highlightedMarkerId,
+    disableClustering,
+    styleId,
+  );
+
+  try {
+    map.triggerRepaint();
+  } catch {
+    /* map removed */
+  }
+  return true;
 }
 
 function routesToGeoJSON(segments: CollectionRouteSegment[]) {
   return {
     type: 'FeatureCollection' as const,
-    features: segments.map((segment, index) => ({
-      type: 'Feature' as const,
-      id: index,
-      properties: { mode: segment.mode },
-      geometry: {
-        type: 'LineString' as const,
-        coordinates: segment.coordinates,
-      },
-    })),
+    features: segments
+      .filter((segment) => {
+        if (!segment.coordinates || segment.coordinates.length < 2) return false;
+        return segment.coordinates.every(
+          (coord) =>
+            Array.isArray(coord) &&
+            coord.length >= 2 &&
+            Number.isFinite(coord[0]) &&
+            Number.isFinite(coord[1]),
+        );
+      })
+      .map((segment, index) => ({
+        type: 'Feature' as const,
+        id: `route-${index}`,
+        properties: { mode: segment.mode },
+        geometry: {
+          type: 'LineString' as const,
+          coordinates: segment.coordinates,
+        },
+      })),
   };
 }
 
-function ensureRouteLayers(map: MapboxMap, styleId: MapStyleId) {
+/**
+ * Mapbox Standard + globe/terrain drape `line` layers under symbols/basemap fills,
+ * so GeoJSON routes can `setData` successfully and still paint zero pixels.
+ *
+ * Raise lines with `line-z-offset` (requires `line-elevation-reference`) and place
+ * them in the same `top` slot as place markers when the style uses slots.
+ * Keep routes under place symbols via `beforeId` within that slot.
+ *
+ * @see https://docs.mapbox.com/help/troubleshooting/layer-rendering-order/
+ */
+function routeLayerSlot(styleId: MapStyleId): string | undefined {
+  return styleNeedsHitOverlay(styleId) ? 'top' : undefined;
+}
+
+/** Layout that prevents globe/terrain draping from burying route strokes. */
+function routeLineLayout(): Record<string, unknown> {
+  return {
+    'line-cap': 'round',
+    'line-join': 'round',
+    'line-elevation-reference': 'ground',
+    // Meters above ground — Mapbox docs use ~5 to escape draped basemap batching.
+    'line-z-offset': 5,
+  };
+}
+
+function addRouteLayer(
+  map: MapboxMap,
+  definition: Record<string, unknown> & { id: string },
+  _styleId: MapStyleId,
+  beforeId?: string,
+): boolean {
+  if (map.getLayer(definition.id)) return true;
+
+  const attempts: Array<{ layer: Record<string, unknown>; before?: string }> = [];
+  if (beforeId && map.getLayer(beforeId)) {
+    attempts.push({ layer: definition, before: beforeId });
+  }
+  attempts.push({ layer: definition });
+
+  const errors: string[] = [];
+  for (const attempt of attempts) {
+    try {
+      if (attempt.before) {
+        map.addLayer(
+          attempt.layer as Parameters<MapboxMap['addLayer']>[0],
+          attempt.before,
+        );
+      } else {
+        map.addLayer(attempt.layer as Parameters<MapboxMap['addLayer']>[0]);
+      }
+      return true;
+    } catch (error) {
+      errors.push(
+        `${definition.id}: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+  }
+
+  if (process.env.NODE_ENV !== 'production') {
+    console.warn('[DiscoveryMap] route layer failed to add', definition.id, errors);
+  }
+  return false;
+}
+
+const ROUTE_LAYER_IDS = [
+  ROUTE_ALL_LAYER,
+  ROUTE_CASING_LAYER,
+  ROUTE_DRIVING_CASING_LAYER,
+  ROUTE_WALKING_CASING_LAYER,
+  ROUTE_DRIVING_LAYER,
+  ROUTE_WALKING_LAYER,
+] as const;
+
+function ensureRouteLayers(
+  map: MapboxMap,
+  styleId: MapStyleId,
+  theme: 'light' | 'dark',
+) {
   if (!isMapStyleReady(map)) return;
   try {
     if (!safeGetSource(map, ROUTE_SOURCE)) {
@@ -1116,70 +1638,201 @@ function ensureRouteLayers(map: MapboxMap, styleId: MapStyleId) {
       });
     }
 
-    // Mapbox Standard requires a slot; beforeId breaks addLayer there.
-    const slot = styleNeedsHitOverlay(styleId) ? 'middle' : undefined;
-    const beforeId =
-      !slot && map.getLayer(PLACES_LAYER) ? PLACES_LAYER : undefined;
-
-    const addRouteLayer = (definition: Record<string, unknown> & { id: string }) => {
-      if (map.getLayer(definition.id)) return;
-      const withSlot = slot ? { ...definition, slot } : definition;
-      if (beforeId) {
-        map.addLayer(withSlot as Parameters<MapboxMap['addLayer']>[0], beforeId);
-      } else {
-        map.addLayer(withSlot as Parameters<MapboxMap['addLayer']>[0]);
+    const mapFlag = map as MapboxMap & { __hgRouteSlot?: string };
+    const slot = routeLayerSlot(styleId);
+    // Include elevation key so older buried (no z-offset) layers are recreated.
+    const desiredSlot = `${slot ?? 'none'}+z5`;
+    if (mapFlag.__hgRouteSlot !== desiredSlot) {
+      for (const layerId of ROUTE_LAYER_IDS) {
+        if (!map.getLayer(layerId)) continue;
+        try {
+          map.removeLayer(layerId);
+        } catch {
+          /* already gone */
+        }
       }
-    };
+    }
 
-    addRouteLayer({
-      id: ROUTE_CASING_LAYER,
-      type: 'line',
-      source: ROUTE_SOURCE,
-      layout: {
-        'line-cap': 'round',
-        'line-join': 'round',
-      },
-      paint: {
-        'line-color': '#0f2f26',
-        'line-width': 7,
-        'line-opacity': 0.55,
-      },
-    });
+    const { line: lineColor, casing: casingColor } = routeColorsForAppTheme(theme);
+    const layout = routeLineLayout();
+    const slotProp = slot ? { slot } : {};
 
-    addRouteLayer({
-      id: ROUTE_DRIVING_LAYER,
-      type: 'line',
-      source: ROUTE_SOURCE,
-      filter: ['==', ['get', 'mode'], 'driving'],
-      layout: {
-        'line-cap': 'round',
-        'line-join': 'round',
-      },
-      paint: {
-        'line-color': '#A8D96C',
-        'line-width': 4.5,
-        'line-opacity': 0.95,
-      },
-    });
+    // Keep route strokes under place markers when the markers layer exists.
+    const beforeId = map.getLayer(PLACES_LAYER) ? PLACES_LAYER : undefined;
 
-    addRouteLayer({
-      id: ROUTE_WALKING_LAYER,
-      type: 'line',
-      source: ROUTE_SOURCE,
-      filter: ['==', ['get', 'mode'], 'walking'],
-      layout: {
-        'line-cap': 'round',
-        'line-join': 'round',
+    const drivingCasingOk = addRouteLayer(
+      map,
+      {
+        id: ROUTE_DRIVING_CASING_LAYER,
+        type: 'line',
+        source: ROUTE_SOURCE,
+        ...slotProp,
+        filter: ['==', ['get', 'mode'], 'driving'],
+        layout,
+        paint: {
+          'line-color': casingColor,
+          'line-width': 7,
+          'line-opacity': 0.35,
+          'line-emissive-strength': 0.6,
+        },
       },
-      paint: {
-        'line-color': '#A8D96C',
-        'line-width': 4.5,
-        'line-opacity': 0.95,
-        'line-dasharray': [1.4, 1.8],
+      styleId,
+      beforeId,
+    );
+
+    const walkingCasingOk = addRouteLayer(
+      map,
+      {
+        id: ROUTE_WALKING_CASING_LAYER,
+        type: 'line',
+        source: ROUTE_SOURCE,
+        ...slotProp,
+        filter: ['==', ['get', 'mode'], 'walking'],
+        layout,
+        paint: {
+          'line-color': casingColor,
+          'line-width': WALKING_CASING_WIDTH,
+          'line-opacity': WALKING_CASING_OPACITY,
+          'line-dasharray': WALKING_DASH,
+          'line-emissive-strength': 0.6,
+        },
       },
-    });
-  } catch {
-    /* style mid-swap */
+      styleId,
+      beforeId,
+    );
+
+    const drivingOk = addRouteLayer(
+      map,
+      {
+        id: ROUTE_DRIVING_LAYER,
+        type: 'line',
+        source: ROUTE_SOURCE,
+        ...slotProp,
+        filter: ['==', ['get', 'mode'], 'driving'],
+        layout,
+        paint: {
+          'line-color': lineColor,
+          'line-width': 4,
+          'line-opacity': 0.92,
+          'line-emissive-strength': 0.8,
+        },
+      },
+      styleId,
+      beforeId,
+    );
+
+    const walkingOk = addRouteLayer(
+      map,
+      {
+        id: ROUTE_WALKING_LAYER,
+        type: 'line',
+        source: ROUTE_SOURCE,
+        ...slotProp,
+        filter: ['==', ['get', 'mode'], 'walking'],
+        layout,
+        paint: {
+          'line-color': lineColor,
+          'line-width': WALKING_WIDTH,
+          'line-opacity': WALKING_OPACITY,
+          'line-dasharray': WALKING_DASH,
+          'line-emissive-strength': 0.8,
+        },
+      },
+      styleId,
+      beforeId,
+    );
+
+    mapFlag.__hgRouteSlot = desiredSlot;
+
+    // Theme paint (layers just created or surviving a mid-swap).
+    for (const layerId of [
+      ROUTE_DRIVING_CASING_LAYER,
+      ROUTE_WALKING_CASING_LAYER,
+      ROUTE_DRIVING_LAYER,
+      ROUTE_WALKING_LAYER,
+    ] as const) {
+      if (!map.getLayer(layerId)) continue;
+      try {
+        map.setLayoutProperty(layerId, 'line-cap', 'round');
+        map.setLayoutProperty(layerId, 'line-join', 'round');
+        map.setLayoutProperty(layerId, 'line-elevation-reference', 'ground');
+        map.setLayoutProperty(layerId, 'line-z-offset', 5);
+      } catch {
+        /* older GL builds may reject elevation props */
+      }
+    }
+    if (map.getLayer(ROUTE_DRIVING_CASING_LAYER)) {
+      map.setPaintProperty(ROUTE_DRIVING_CASING_LAYER, 'line-color', casingColor);
+      map.setPaintProperty(ROUTE_DRIVING_CASING_LAYER, 'line-width', 7);
+      map.setPaintProperty(ROUTE_DRIVING_CASING_LAYER, 'line-opacity', 0.35);
+      try {
+        map.setPaintProperty(ROUTE_DRIVING_CASING_LAYER, 'line-emissive-strength', 0.6);
+      } catch {
+        /* optional */
+      }
+    }
+    if (map.getLayer(ROUTE_WALKING_CASING_LAYER)) {
+      map.setPaintProperty(ROUTE_WALKING_CASING_LAYER, 'line-color', casingColor);
+      map.setPaintProperty(ROUTE_WALKING_CASING_LAYER, 'line-width', WALKING_CASING_WIDTH);
+      map.setPaintProperty(ROUTE_WALKING_CASING_LAYER, 'line-opacity', WALKING_CASING_OPACITY);
+      map.setPaintProperty(ROUTE_WALKING_CASING_LAYER, 'line-dasharray', WALKING_DASH);
+      try {
+        map.setPaintProperty(ROUTE_WALKING_CASING_LAYER, 'line-emissive-strength', 0.6);
+      } catch {
+        /* optional */
+      }
+    }
+    if (map.getLayer(ROUTE_DRIVING_LAYER)) {
+      map.setPaintProperty(ROUTE_DRIVING_LAYER, 'line-color', lineColor);
+      map.setPaintProperty(ROUTE_DRIVING_LAYER, 'line-width', 4);
+      map.setPaintProperty(ROUTE_DRIVING_LAYER, 'line-opacity', 0.92);
+      map.setPaintProperty(ROUTE_DRIVING_LAYER, 'line-dasharray', [1, 0]);
+      try {
+        map.setPaintProperty(ROUTE_DRIVING_LAYER, 'line-emissive-strength', 0.8);
+      } catch {
+        /* optional */
+      }
+    }
+    if (map.getLayer(ROUTE_WALKING_LAYER)) {
+      map.setPaintProperty(ROUTE_WALKING_LAYER, 'line-color', lineColor);
+      map.setPaintProperty(ROUTE_WALKING_LAYER, 'line-width', WALKING_WIDTH);
+      map.setPaintProperty(ROUTE_WALKING_LAYER, 'line-opacity', WALKING_OPACITY);
+      map.setPaintProperty(ROUTE_WALKING_LAYER, 'line-dasharray', WALKING_DASH);
+      try {
+        map.setPaintProperty(ROUTE_WALKING_LAYER, 'line-emissive-strength', 0.8);
+      } catch {
+        /* optional */
+      }
+    }
+
+    // Classic styles: keep under place markers.
+    for (const layerId of [
+      ROUTE_DRIVING_CASING_LAYER,
+      ROUTE_WALKING_CASING_LAYER,
+      ROUTE_DRIVING_LAYER,
+      ROUTE_WALKING_LAYER,
+    ] as const) {
+      if (!map.getLayer(layerId)) continue;
+      try {
+        if (beforeId && map.getLayer(beforeId)) map.moveLayer(layerId, beforeId);
+      } catch {
+        /* cross-slot move is optional */
+      }
+    }
+
+    if (
+      process.env.NODE_ENV !== 'production' &&
+      !drivingCasingOk &&
+      !walkingCasingOk &&
+      !drivingOk &&
+      !walkingOk
+    ) {
+      console.warn('[DiscoveryMap] no route layers were created');
+    }
+  } catch (error) {
+    if (process.env.NODE_ENV !== 'production') {
+      console.warn('[DiscoveryMap] ensureRouteLayers failed', error);
+    }
   }
 }
 
@@ -1187,11 +1840,43 @@ function syncRouteSegments(
   map: MapboxMap,
   segments: CollectionRouteSegment[],
   styleId: MapStyleId,
+  theme: 'light' | 'dark',
 ) {
   if (!isMapStyleReady(map)) return;
-  ensureRouteLayers(map, styleId);
-  const source = safeGetSource(map, ROUTE_SOURCE) as GeoJSONSource | undefined;
-  source?.setData(routesToGeoJSON(segments));
+  try {
+    if (process.env.NODE_ENV !== 'production') {
+      (window as Window & { __hgDiscoveryMap?: MapboxMap }).__hgDiscoveryMap = map;
+    }
+    ensureRouteLayers(map, styleId, theme);
+    const source = safeGetSource(map, ROUTE_SOURCE) as GeoJSONSource | undefined;
+    if (!source) {
+      if (process.env.NODE_ENV !== 'production') {
+        console.warn('[DiscoveryMap] route source missing after ensureRouteLayers');
+      }
+      return;
+    }
+    const data = routesToGeoJSON(segments);
+    source.setData(data);
+    if (process.env.NODE_ENV !== 'production' && segments.length > 0) {
+      const layers = [
+        ROUTE_DRIVING_LAYER,
+        ROUTE_WALKING_LAYER,
+        ROUTE_DRIVING_CASING_LAYER,
+        ROUTE_WALKING_CASING_LAYER,
+      ].filter((id) => Boolean(map.getLayer(id)));
+      console.debug('[DiscoveryMap] route sync', {
+        segments: segments.length,
+        features: data.features.length,
+        layers,
+        styleId,
+        slot: routeLayerSlot(styleId) ?? 'none',
+      });
+    }
+  } catch (error) {
+    if (process.env.NODE_ENV !== 'production') {
+      console.warn('[DiscoveryMap] syncRouteSegments failed', error);
+    }
+  }
 }
 
 function syncTempPin(map: MapboxMap, temporaryPin: Coordinates | null) {

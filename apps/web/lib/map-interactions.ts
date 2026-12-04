@@ -64,16 +64,53 @@ export function styleNeedsHitOverlay(styleId: string): boolean {
   return styleId === 'standard' || styleId === 'satellite';
 }
 
-/** Keep Standard POI labels dense + visible (GL JS v3 basemap config). */
-export function configureStandardBasemapPois(map: MapboxMap, styleId: string) {
-  if (!styleNeedsHitOverlay(styleId)) return;
-  if (!isMapStyleReady(map)) return;
-  try {
-    map.setConfigProperty('basemap', 'showPointOfInterestLabels', true);
-    map.setConfigProperty('basemap', 'densityPointOfInterestLabels', 5);
-  } catch {
-    /* Style without basemap config (or mid-swap). */
+/** Dark / imagery basemaps — lime accent reads better than forest primary. */
+export function isDarkMapStyle(styleId: string): boolean {
+  return styleId === 'dark' || styleId === 'satellite';
+}
+
+/**
+ * Route stroke follows app chrome theme (same as Contribute / primary CTAs).
+ * Dark chrome → lime; light chrome → forest primary.
+ * Casing always uses high-contrast forest/white so strokes stay readable on
+ * light Standard basemaps even when the line itself is lime.
+ */
+export function routeColorsForAppTheme(theme: 'light' | 'dark'): {
+  line: string;
+  casing: string;
+} {
+  if (theme === 'dark') {
+    return { line: colors.accent, casing: colors.primary };
   }
+  return { line: colors.primary, casing: colors.surface };
+}
+
+/** @deprecated Prefer routeColorsForAppTheme — kept for call sites keyed only on basemap. */
+export function routeColorsForMapStyle(styleId: string): {
+  line: string;
+  casing: string;
+} {
+  return routeColorsForAppTheme(isDarkMapStyle(styleId) ? 'dark' : 'light');
+}
+
+/**
+ * Standard basemap POI visibility.
+ *
+ * IMPORTANT: Do **not** call `setConfigProperty('basemap', …)` here. On Mapbox
+ * Standard that API asynchronously rebuilds the imported style and drops all
+ * runtime sources/layers (`community-places`, routes, etc.). Places then stay
+ * invisible until the next camera interaction forces a re-sync. Community
+ * markers use a brand-framed icon + halo so they stay distinguishable from
+ * native POIs without a basemap rebuild.
+ *
+ * @returns always `false` (no style rebuild scheduled).
+ */
+export function configureStandardBasemapPois(map: MapboxMap, styleId: string): boolean {
+  if (!styleNeedsHitOverlay(styleId)) return false;
+  if (!isMapStyleReady(map)) return false;
+  const mapFlag = map as MapboxMap & { __hgBasemapPoisConfiguredFor?: string };
+  mapFlag.__hgBasemapPoisConfiguredFor = styleId;
+  return false;
 }
 
 export type UserLocationState = {

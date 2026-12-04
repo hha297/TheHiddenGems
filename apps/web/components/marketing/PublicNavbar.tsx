@@ -14,6 +14,7 @@ import { cn } from '@/lib/utils';
 
 const NAV_LINKS = [
   { href: '/', key: 'navExplore' as const },
+  { href: '/collections', key: 'navCollections' as const },
   { href: '/how-it-works', key: 'navHowItWorks' as const },
   { href: '/about', key: 'navAbout' as const },
 ];
