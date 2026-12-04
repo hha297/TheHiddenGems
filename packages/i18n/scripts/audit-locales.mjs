@@ -22,10 +22,22 @@ const namespaces = readdirSync(join(srcLocales, 'en'))
 
 const intentionalSame = new Set([
   'common.appName',
+  'common.copyrightLine',
   'auth.email',
   'auth.verificationCodePlaceholder',
   'auth.phonePlaceholder',
   'map.styles.standard',
+  // Format templates shared across locales (units come from runtime).
+  'places.directionsSummary',
+  // Brand / contact strings kept identical on purpose.
+  'marketing.footerCopyright',
+  'marketing.contactEmail',
+  'marketing.privacyMediaTitle',
+  'social.moderationTarget_media',
+  // Short Swedish forms that correctly match English.
+  'common.themeSystem',
+  'marketing.aboutVisionTitle',
+  'social.moderationStatus',
 ]);
 
 let problems = 0;
@@ -70,8 +82,8 @@ for (const loc of locales) {
     problems += 1;
     continue;
   }
-  const s = JSON.parse(readFileSync(src, 'utf8'));
-  const d = JSON.parse(readFileSync(dist, 'utf8'));
+  const s = flatten(JSON.parse(readFileSync(src, 'utf8')));
+  const d = flatten(JSON.parse(readFileSync(dist, 'utf8')));
   const drift = Object.keys(s).filter((k) => s[k] !== d[k]);
   if (drift.length) {
     console.log(`DIST DRIFT ${loc}/places: ${drift.slice(0, 10).join(', ')}`);

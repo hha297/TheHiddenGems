@@ -22,6 +22,7 @@ const FOOTER_COLUMNS = [
     titleKey: 'footerDiscover' as const,
     links: [
       { href: '/', key: 'footerExploreMap' as const },
+      { href: '/collections', key: 'navCollections' as const },
       { href: '/?view=list', key: 'footerFeaturedPlaces' as const },
       { href: '/how-it-works', key: 'navHowItWorks' as const },
       { href: '/about', key: 'navAbout' as const },

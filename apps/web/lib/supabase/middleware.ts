@@ -17,11 +17,11 @@ const PROTECTED_PREFIXES = [
   '/admin',
 ];
 
-/** Public/unlisted collection detail pages are readable without auth (RLS still applies). */
-const PUBLIC_COLLECTION_DETAIL = /^\/collections\/[^/]+$/;
+/** Public collections discovery + public/unlisted detail (RLS still applies). */
+const PUBLIC_COLLECTIONS_PATHS = [/^\/collections$/, /^\/collections\/[^/]+$/];
 
 function isProtectedPath(pathname: string): boolean {
-  if (PUBLIC_COLLECTION_DETAIL.test(pathname)) return false;
+  if (PUBLIC_COLLECTIONS_PATHS.some((pattern) => pattern.test(pathname))) return false;
   return PROTECTED_PREFIXES.some(
     (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`),
   );

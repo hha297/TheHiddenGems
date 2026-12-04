@@ -34,10 +34,13 @@ import {
   persistAuthReturn,
   useAuth,
 } from '@/components/providers/AuthProvider';
+import { FollowButton } from '@/components/social/FollowButton';
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { iconLabelClass } from '@/components/ui/icon-label';
 import { useToast } from '@/components/ui/toast';
+import { UserAvatar } from '@/components/ui/user-avatar';
+import { track } from '@/lib/analytics';
 import {
   resolveCollectionColor,
   resolveCollectionForeground,
@@ -51,6 +54,7 @@ import {
   reorderCollectionPlaces,
   toggleSavedCollection,
 } from '@/lib/collections';
+import { isFollowingUser } from '@/lib/social/follows';
 import {
   deleteCollection,
   listPlacesInCollection,
@@ -65,6 +69,7 @@ import { cn } from '@/lib/utils';
 
 type CollectionState = AccountCollection & {
   isOwner: boolean;
+  ownerId: string;
   savedByMe?: boolean;
   ownerUsername?: string | null;
   ownerDisplayName?: string | null;
@@ -109,6 +114,7 @@ export default function CollectionDetailPage() {
   const [reordering, setReordering] = useState(false);
   const [dragPlaceId, setDragPlaceId] = useState<string | null>(null);
   const [visibilitySaving, setVisibilitySaving] = useState(false);
+  const [followingOwner, setFollowingOwner] = useState(false);
   const placesRef = useRef(places);
   const dragSnapshotRef = useRef<PlaceCardData[] | null>(null);
   const didDropRef = useRef(false);
@@ -179,6 +185,7 @@ export default function CollectionDetailPage() {
         coverImageUrl: full.coverImageUrl,
         placeCount: full.placeCount,
         isOwner: full.isOwner,
+        ownerId: full.ownerId,
         savedByMe: full.savedByMe,
         ownerUsername: full.ownerUsername,
         ownerDisplayName: full.ownerDisplayName,
@@ -192,6 +199,12 @@ export default function CollectionDetailPage() {
       setColorKey(col.colorKey);
       setCoverImageUrl(col.coverImageUrl);
       setPlaces(placeCards);
+      track('collection_opened', { collection_id: full.id, source: 'detail' });
+      if (!full.isOwner && full.ownerId) {
+        void isFollowingUser(full.ownerId).then(setFollowingOwner).catch(() => setFollowingOwner(false));
+      } else {
+        setFollowingOwner(false);
+      }
     } catch {
       setError(t('auth:loadFailed'));
     } finally {
@@ -451,13 +464,16 @@ export default function CollectionDetailPage() {
     try {
       if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
         await navigator.share({ title: collection.name, url });
+        track('collection_shared', { collection_id: collection.id, method: 'native' });
         return;
       }
       await navigator.clipboard.writeText(url);
+      track('collection_shared', { collection_id: collection.id, method: 'clipboard' });
       pushToast({ tone: 'success', title: t('places:linkCopied') });
     } catch {
       try {
         await navigator.clipboard.writeText(url);
+        track('collection_shared', { collection_id: collection.id, method: 'clipboard' });
         pushToast({ tone: 'success', title: t('places:linkCopied') });
       } catch {
         pushToast({ tone: 'error', title: t('places:actionFailed') });
@@ -478,6 +494,7 @@ export default function CollectionDetailPage() {
     try {
       const next = await toggleSavedCollection(collection.id, previous);
       setCollection((col) => (col ? { ...col, savedByMe: next } : col));
+      track(next ? 'collection_saved' : 'collection_unsaved', { collection_id: collection.id });
       pushToast({
         tone: 'success',
         title: next ? t('places:collectionSaved') : t('places:collectionUnsaved'),
@@ -522,12 +539,14 @@ export default function CollectionDetailPage() {
       wide
       leading={
         <Link
-          href={collection?.isOwner ? '/profile?tab=collections' : '/'}
+          href={collection?.isOwner ? '/profile?tab=collections' : '/collections'}
           className={`${iconLabelClass} text-sm font-semibold text-[var(--color-primary)] hover:underline`}
         >
           <ArrowLeft />
           <span>
-            {collection?.isOwner ? t('auth:backToCollections') : t('common:appName')}
+            {collection?.isOwner
+              ? t('auth:backToCollections')
+              : t('places:collectionsDiscoverTitle')}
           </span>
         </Link>
       }
@@ -658,22 +677,56 @@ export default function CollectionDetailPage() {
                     ) : null}
                     <p className="text-xs text-[var(--color-muted)]">
                       {t('auth:placesCount', { count: collection.placeCount })}
-                      {collection.ownerDisplayName || collection.ownerUsername ? (
-                        <>
-                          {' · '}
-                          {collection.ownerUsername ? (
-                            <Link
-                              href={`/users/${collection.ownerUsername}`}
-                              className="hover:text-[var(--color-ink)] hover:underline"
-                            >
-                              {collection.ownerDisplayName || collection.ownerUsername}
-                            </Link>
-                          ) : (
-                            collection.ownerDisplayName
-                          )}
-                        </>
-                      ) : null}
                     </p>
+                    {!collection.isOwner && (collection.ownerDisplayName || collection.ownerUsername) ? (
+                      <div className="flex flex-wrap items-center gap-3 pt-1">
+                        <Link
+                          href={
+                            collection.ownerUsername
+                              ? `/users/${collection.ownerUsername}`
+                              : '#'
+                          }
+                          className="inline-flex min-w-0 items-center gap-2 text-sm text-[var(--color-ink)] hover:underline"
+                        >
+                          <UserAvatar
+                            name={
+                              collection.ownerDisplayName ||
+                              collection.ownerUsername ||
+                              t('common:profile')
+                            }
+                            imageUrl={collection.ownerAvatarUrl}
+                            size="sm"
+                          />
+                          <span className="truncate">
+                            {collection.ownerUsername
+                              ? `@${collection.ownerUsername}`
+                              : collection.ownerDisplayName}
+                          </span>
+                        </Link>
+                        <FollowButton
+                          userId={collection.ownerId}
+                          initialFollowing={followingOwner}
+                          compact
+                          onChange={(next) => {
+                            setFollowingOwner(next);
+                            if (next) {
+                              track('collection_creator_followed', {
+                                collection_id: collection.id,
+                                creator_id: collection.ownerId,
+                              });
+                            }
+                          }}
+                        />
+                        {collection.ownerUsername ? (
+                          <Link
+                            href={`/users/${collection.ownerUsername}?tab=collections`}
+                            className="text-xs font-medium text-[var(--color-primary)] hover:underline"
+                          >
+                            {t('places:collectionsViewCreatorCollections')}
+                          </Link>
+                        ) : null}
+                      </div>
+                    ) : null}
                   </div>
                 </div>
 
@@ -731,7 +784,10 @@ export default function CollectionDetailPage() {
                     size="sm"
                     variant="secondary"
                     className={iconLabelClass}
-                    onClick={() => router.push(buildCollectionMapHref(collection.id))}
+                    onClick={() => {
+                      track('collection_map_opened', { collection_id: collection.id });
+                      router.push(buildCollectionMapHref(collection.id));
+                    }}
                   >
                     <MapIcon />
                     <span>{t('places:openCollectionOnMap')}</span>
@@ -872,6 +928,12 @@ export default function CollectionDetailPage() {
                           draggable={false}
                           onClick={(event) => {
                             if (dragPlaceId) event.preventDefault();
+                            else {
+                              track('collection_place_opened', {
+                                collection_id: collection.id,
+                                place_id: place.id,
+                              });
+                            }
                           }}
                         >
                           <span className="relative h-14 w-14 shrink-0 overflow-hidden rounded-[var(--radius-sm)] bg-[var(--color-canvas)]">

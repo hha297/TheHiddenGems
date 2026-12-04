@@ -25,6 +25,7 @@ import { AppNavbar } from '@/components/layout/AppNavbar';
 import type { ContributeAction } from '@/components/layout/ContributeMenu';
 import { ContributePlacePicker } from '@/components/layout/ContributePlacePicker';
 import type { SearchHit } from '@/components/layout/SearchField';
+import { CollectionMapPanel } from '@/components/maps/CollectionMapPanel';
 import { ContributePickBanner } from '@/components/maps/ContributePickBanner';
 import { IntroBanner } from '@/components/maps/IntroBanner';
 import {
@@ -60,6 +61,10 @@ import {
   readMapCollectionId,
   stripMapCollectionParam,
 } from '@/lib/collections';
+import {
+  collectionCameraPadding,
+  validCollectionCoordinates,
+} from '@/lib/map-camera';
 import {
   mapFocusFlyPadding,
   mapFocusPreviewPadding,
@@ -257,7 +262,11 @@ export function DiscoveryShell({ mapboxToken }: DiscoveryShellProps) {
   const [collectionRouteSegments, setCollectionRouteSegments] = useState<
     CollectionRouteSegment[]
   >([]);
+  const [collectionRoutePending, setCollectionRoutePending] = useState(false);
+  const [collectionHoverPlaceId, setCollectionHoverPlaceId] = useState<string | null>(null);
   const collectionHandledRef = useRef<string | null>(null);
+  /** Monotonic activation id — guards stale Directions responses across switches. */
+  const collectionActivationRef = useRef(0);
   const collectionRoutesAbortRef = useRef<AbortController | null>(null);
   const [draft, setDraft] = useState<QuickAddDraft>(emptyDraft);
   const [photos, setPhotos] = useState<QuickAddPhoto[]>([]);
@@ -487,6 +496,8 @@ export function DiscoveryShell({ mapboxToken }: DiscoveryShellProps) {
 
     let cancelled = false;
     let completed = false;
+    const activation = ++collectionActivationRef.current;
+    collectionRoutesAbortRef.current?.abort();
 
     void (async () => {
       setViewMode('map');
@@ -499,14 +510,22 @@ export function DiscoveryShell({ mapboxToken }: DiscoveryShellProps) {
         region: null,
         locality: null,
       });
+      // Drop stale route state + painted geometry so collection B never flashes A.
+      // The route effect uses a cancelled snapshot so this [] cannot wipe a later stamp.
+      setCollectionRouteSegments([]);
+      mapRef.current?.syncRoutes([]);
+      setCollectionRoutePending(false);
+      setCollectionHoverPlaceId(null);
+
       try {
         const [meta, mapPlaces] = await Promise.all([
           getCollectionById(collectionId),
           fetchCollectionMapPlaces(collectionId),
         ]);
-        if (cancelled) return;
+        if (cancelled || activation !== collectionActivationRef.current) return;
         if (!meta) {
           pushToast({ tone: 'error', title: t('places:collectionFilterFailed') });
+          setCollectionRouteSegments([]);
           const cleaned = stripMapCollectionParam(searchParamsRef.current);
           const qs = cleaned.toString();
           router.replace(qs ? `${pathnameRef.current}?${qs}` : pathnameRef.current, {
@@ -516,73 +535,112 @@ export function DiscoveryShell({ mapboxToken }: DiscoveryShellProps) {
         }
 
         const placeIds = new Set(mapPlaces.map((place) => place.id));
+        const routePoints = validCollectionCoordinates(mapPlaces);
+        // Straight connectors first — instant, no network. Directions upgrade is deferred.
+        const straight =
+          routePoints.length > 1
+            ? buildStraightCollectionRouteSegments(routePoints)
+            : [];
+
         setCollectionFilter({
           id: meta.id,
           name: meta.isDefault ? t('places:defaultCollection') : meta.name,
           placeIds,
           places: mapPlaces,
         });
-        setCollectionRouteSegments([]);
+        setCollectionRouteSegments(straight);
         setPlaces((prev) => {
           const byId = new Map(prev.map((place) => [place.id, place]));
           for (const place of mapPlaces) byId.set(place.id, place);
           return [...byId.values()];
         });
 
+        if (routePoints.length === 0) {
+          pushToast({ tone: 'error', title: t('places:collectionFilterFailed') });
+          completed = true;
+          const cleaned = stripMapCollectionParam(searchParamsRef.current);
+          const qs = cleaned.toString();
+          router.replace(qs ? `${pathnameRef.current}?${qs}` : pathnameRef.current, {
+            scroll: false,
+          });
+          return;
+        }
+
         const readyStarted = Date.now();
         while (!cancelled && !mapRef.current?.isReady()) {
           if (Date.now() - readyStarted > 8000) break;
           await new Promise((resolve) => window.setTimeout(resolve, 40));
         }
-        if (cancelled) return;
+        if (cancelled || activation !== collectionActivationRef.current) return;
 
-        // Two frames: let filtered markers commit before flying.
+        // Two frames: let filtered markers + route layers commit before camera move.
         await new Promise<void>((resolve) => {
           requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
         });
-        if (cancelled) return;
+        if (cancelled || activation !== collectionActivationRef.current) return;
 
-        const first = mapPlaces[0];
-        if (first && mapRef.current?.isReady()) {
-          // Start at the first place in collection order.
-          mapRef.current.flyTo(first.coordinates, {
-            zoom: 15,
-            duration: 1100,
-            padding: { top: 120, bottom: 140, left: 56, right: 56 },
+        // Frame once from place coordinates — never wait on Directions, never re-frame later.
+        if (mapRef.current?.isReady()) {
+          const viewportWidth =
+            typeof window !== 'undefined' ? window.innerWidth : 1280;
+          const padding = collectionCameraPadding(viewportWidth);
+          if (routePoints.length === 1) {
+            mapRef.current.flyTo(routePoints[0]!, {
+              zoom: 15,
+              duration: 900,
+              padding,
+            });
+          } else {
+            mapRef.current.fitBounds(routePoints, {
+              padding,
+              maxZoom: 14,
+              duration: 900,
+            });
+          }
+          // Stamp with local geometry immediately (before React prop flush).
+          mapRef.current.syncRoutes(straight);
+          // One more frame: places/cluster rebuild can race the first stamp.
+          requestAnimationFrame(() => {
+            if (cancelled || activation !== collectionActivationRef.current) return;
+            mapRef.current?.syncRoutes(straight);
           });
         }
 
-        if (mapPlaces.length > 1) {
-          const points = mapPlaces.map((place) => place.coordinates);
-          // Show connectors immediately; upgrade to Directions polylines when ready.
-          setCollectionRouteSegments(buildStraightCollectionRouteSegments(points));
-
-          if (mapboxToken) {
-            collectionRoutesAbortRef.current?.abort();
-            const routesAbort = new AbortController();
-            collectionRoutesAbortRef.current = routesAbort;
-            void fetchCollectionRouteSegments({
-              config: { accessToken: mapboxToken },
-              points,
-              signal: routesAbort.signal,
+        // Soft-upgrade short hops to Mapbox Directions after framing (no camera change).
+        if (straight.length > 0 && mapboxToken) {
+          const routesAbort = new AbortController();
+          collectionRoutesAbortRef.current = routesAbort;
+          void fetchCollectionRouteSegments({
+            config: { accessToken: mapboxToken },
+            points: routePoints,
+            signal: routesAbort.signal,
+          })
+            .then((segments) => {
+              if (
+                cancelled ||
+                routesAbort.signal.aborted ||
+                activation !== collectionActivationRef.current
+              ) {
+                return;
+              }
+              if (segments.length > 0) {
+                setCollectionRouteSegments(segments);
+                // Directions upgrade must re-stamp layers without waiting on effects.
+                mapRef.current?.syncRoutes(segments);
+              }
             })
-              .then((segments) => {
-                if (cancelled || routesAbort.signal.aborted) return;
-                if (segments.length > 0) setCollectionRouteSegments(segments);
-              })
-              .catch(() => {
-                /* straight segments already visible */
-              });
-          }
+            .catch(() => {
+              /* straight segments already visible */
+            });
         }
 
         completed = true;
       } catch {
-        if (!cancelled) {
+        if (!cancelled && activation === collectionActivationRef.current) {
           pushToast({ tone: 'error', title: t('places:collectionFilterFailed') });
         }
       } finally {
-        if (!cancelled) {
+        if (!cancelled && activation === collectionActivationRef.current) {
           const cleaned = stripMapCollectionParam(searchParamsRef.current);
           const qs = cleaned.toString();
           router.replace(qs ? `${pathnameRef.current}?${qs}` : pathnameRef.current, {
@@ -607,7 +665,101 @@ export function DiscoveryShell({ mapboxToken }: DiscoveryShellProps) {
     collectionRoutesAbortRef.current?.abort();
     collectionRoutesAbortRef.current = null;
     setCollectionRouteSegments([]);
+    setCollectionRoutePending(false);
+    setCollectionHoverPlaceId(null);
+    mapRef.current?.syncRoutes([]);
   }, [collectionFilter]);
+
+  // Safety net: keep map GeoJSON aligned with collection route state.
+  // Covers interrupted activation, Strict Mode remounts, and "React has
+  // segments but the Mapbox source was left empty" races.
+  useEffect(() => {
+    if (!collectionFilter || collectionFilter.places.length < 2) return;
+
+    const stamp = () => {
+      let segments = collectionRouteSegments;
+      if (segments.length === 0) {
+        const routePoints = validCollectionCoordinates(collectionFilter.places);
+        if (routePoints.length < 2) return;
+        segments = buildStraightCollectionRouteSegments(routePoints);
+        if (segments.length === 0) return;
+        setCollectionRouteSegments(segments);
+      }
+      mapRef.current?.syncRoutes(segments);
+    };
+
+    // Immediate + delayed stamps cover map-ready races after collection framing.
+    const t0 = window.setTimeout(stamp, 0);
+    const t1 = window.setTimeout(stamp, 250);
+    const t2 = window.setTimeout(stamp, 1000);
+
+    return () => {
+      window.clearTimeout(t0);
+      window.clearTimeout(t1);
+      window.clearTimeout(t2);
+    };
+  }, [collectionFilter, collectionRouteSegments]);
+
+  const redrawCollectionRoutes = useCallback(() => {
+    const places = collectionFilter?.places;
+    if (!places || places.length < 2) return;
+
+    const activation = ++collectionActivationRef.current;
+    const routePoints = validCollectionCoordinates(places);
+    if (routePoints.length < 2) return;
+
+    const straight = buildStraightCollectionRouteSegments(routePoints);
+    setCollectionRouteSegments(straight);
+
+    // Explicit user action — reframing is intentional here.
+    const viewportWidth = typeof window !== 'undefined' ? window.innerWidth : 1280;
+    if (mapRef.current?.isReady()) {
+      mapRef.current.fitBounds(routePoints, {
+        padding: collectionCameraPadding(viewportWidth),
+        maxZoom: 14,
+        duration: 700,
+      });
+    }
+
+    // Straight connectors first — never wait on Directions (or a missing token).
+    mapRef.current?.syncRoutes(straight);
+
+    if (!mapboxToken) return;
+
+    collectionRoutesAbortRef.current?.abort();
+    const routesAbort = new AbortController();
+    collectionRoutesAbortRef.current = routesAbort;
+    setCollectionRoutePending(true);
+
+    void fetchCollectionRouteSegments({
+      config: { accessToken: mapboxToken },
+      points: routePoints,
+      signal: routesAbort.signal,
+    })
+      .then((segments) => {
+        if (
+          routesAbort.signal.aborted ||
+          activation !== collectionActivationRef.current
+        ) {
+          return;
+        }
+        if (segments.length > 0) {
+          setCollectionRouteSegments(segments);
+          mapRef.current?.syncRoutes(segments);
+        }
+      })
+      .catch(() => {
+        /* keep straight segments */
+      })
+      .finally(() => {
+        if (
+          !routesAbort.signal.aborted &&
+          activation === collectionActivationRef.current
+        ) {
+          setCollectionRoutePending(false);
+        }
+      });
+  }, [collectionFilter?.places, mapboxToken]);
 
   const visiblePlaces = useMemo(() => {
     // Collection filter: show only those places (hide everything else).
@@ -1384,25 +1536,43 @@ export function DiscoveryShell({ mapboxToken }: DiscoveryShellProps) {
 
         {collectionFilter ? (
           <div className={cn(MAP_OVERLAY.banner, 'top-16 md:top-[4.5rem]')}>
-            <div className="pointer-events-auto inline-flex max-w-full items-center gap-2 rounded-[var(--radius-sm)] border border-[var(--color-border)] bg-[var(--color-surface)]/95 px-3 py-2 text-sm shadow-[var(--shadow-medium)] backdrop-blur-sm">
-              <span className="min-w-0 truncate text-[var(--color-ink)]">
-                {t('places:showingCollection', {
-                  name: collectionFilter.name,
-                  count: collectionFilter.placeIds.size,
-                })}
-              </span>
-              <button
-                type="button"
-                className="shrink-0 cursor-pointer rounded px-1.5 text-[var(--color-muted)] transition hover:bg-[var(--color-surface-muted)] hover:text-[var(--color-ink)] focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]"
-                aria-label={t('places:clearCollectionFilter')}
-                onClick={() => {
-                  setCollectionFilter(null);
-                  setCollectionRouteSegments([]);
-                }}
-              >
-                ×
-              </button>
-            </div>
+            <CollectionMapPanel
+              name={collectionFilter.name}
+              places={collectionFilter.places}
+              highlightedPlaceId={collectionHoverPlaceId}
+              routePending={collectionRoutePending}
+              routeSegmentCount={collectionRouteSegments.length}
+              onHighlightPlace={setCollectionHoverPlaceId}
+              onLocatePlace={(placeId) => {
+                const place = collectionFilter.places.find((item) => item.id === placeId);
+                if (!place) return;
+                setCollectionHoverPlaceId(placeId);
+                mapRef.current?.flyTo(place.coordinates, {
+                  zoom: Math.max(mapRef.current.getZoom() ?? 12, 14),
+                  duration: 700,
+                  padding: { top: 120, bottom: 140, left: 56, right: 56 },
+                });
+              }}
+              onSelectPlace={(placeId) => {
+                selectionPinnedRef.current = true;
+                setSelectedPlaceId(placeId);
+                setCollectionHoverPlaceId(placeId);
+                const place = collectionFilter.places.find((item) => item.id === placeId);
+                if (place) {
+                  mapRef.current?.flyTo(place.coordinates, {
+                    zoom: Math.max(mapRef.current.getZoom() ?? 12, 14),
+                    duration: 700,
+                    padding: { top: 120, bottom: 140, left: 56, right: 56 },
+                  });
+                }
+              }}
+              onRedrawRoute={redrawCollectionRoutes}
+              onClear={() => {
+                setCollectionFilter(null);
+                setCollectionRouteSegments([]);
+                setCollectionHoverPlaceId(null);
+              }}
+            />
           </div>
         ) : null}
 
@@ -1414,6 +1584,8 @@ export function DiscoveryShell({ mapboxToken }: DiscoveryShellProps) {
             projection={projection}
             markers={markers}
             selectedMarkerId={selectedPlaceId ?? focusInjectPlace?.id ?? null}
+            highlightedMarkerId={collectionFilter ? collectionHoverPlaceId : null}
+            disableClustering={Boolean(collectionFilter)}
             temporaryPin={tempPin?.coordinates ?? null}
             routeSegments={collectionRouteSegments}
             onViewportChange={loadViewport}

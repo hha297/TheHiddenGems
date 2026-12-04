@@ -33,9 +33,21 @@ Existing columns plus:
 
 `(user_id, collection_id)` — only public collections; cannot save own.
 
+### Discovery columns (migration `…000025`)
+
+| Column | Notes |
+| --- | --- |
+| `featured_at` | Admin/service curation only (privilege trigger) |
+| `save_count` | Denormalized from `saved_collections` |
+| `published_at` | Set when visibility first becomes `public` |
+
 ### RPC
 
 `collection_map_places(p_collection_id uuid)` — place rows for map filter (security invoker / RLS).
+
+`browse_collections(...)` — paginated **public-only** discovery (excludes private + unlisted).
+
+`browse_collection_country_facets(...)` — country facet counts for filters.
 
 ## Permissions (RLS)
 
@@ -53,9 +65,13 @@ Middleware allows guest access to `/collections/[uuid]` (index `/collections` st
 
 | Route | Purpose |
 | --- | --- |
-| `/profile?tab=collections` | Created + saved library |
+| `/collections` | Public collections discovery (search, themes, sort) |
+| `/profile?tab=collections` | Created + saved library (My Collections) |
 | `/collections/[id]` | Detail, edit, share, save, add/reorder |
+| `/users/[username]?tab=collections` | Creator’s public collections |
 | `/?collection=<id>` | Map filter deep link |
+
+Mobile: `collections/index` discovery + `collections/[id]` detail (read/share).
 
 ## Map integration
 

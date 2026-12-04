@@ -67,11 +67,21 @@ const ICON_PATHS: Record<string, string[]> = {
   ],
 };
 
-export const DEFAULT_MARKER_IMAGE_ID = 'hg-cat-default';
+/** Bump when SVG artwork changes so Mapbox/cache cannot keep stale bitmaps. */
+export const MARKER_IMAGE_VERSION = 'v3';
+
+export const DEFAULT_MARKER_IMAGE_ID = `hg-cat-${MARKER_IMAGE_VERSION}-default`;
+
+/** Screen-pixel radius for community marker hit testing (matches ~1.2× icon size). */
+export const COMMUNITY_MARKER_HIT_RADIUS_PX = 30;
 
 export function categoryMarkerImageId(slug: string | null | undefined): string {
   if (!slug || !getCategoryBySlug(slug)) return DEFAULT_MARKER_IMAGE_ID;
-  return `hg-cat-${slug}`;
+  return `hg-cat-${MARKER_IMAGE_VERSION}-${slug}`;
+}
+
+export function isCommunityMarkerImageId(id: string): boolean {
+  return id.startsWith(`hg-cat-${MARKER_IMAGE_VERSION}-`);
 }
 
 function loadSvgImage(svg: string): Promise<HTMLImageElement> {
@@ -91,16 +101,23 @@ function loadSvgImage(svg: string): Promise<HTMLImageElement> {
   });
 }
 
-function buildMarkerSvg(color: string, iconName: string, selected = false): string {
+/**
+ * Community marker disc — brand-framed so it reads as Hidden Gems content,
+ * not a Mapbox basemap POI. Soft forest halo + thick white separation ring +
+ * forest outline + category fill (+ lime ring when selected).
+ */
+export function buildMarkerSvg(color: string, iconName: string, selected = false): string {
   const paths = ICON_PATHS[iconName] ?? [];
   const pathMarkup = paths.map((d) => `<path d="${d}" />`).join('');
-  const ring = selected
-    ? `<circle cx="32" cy="32" r="30" fill="none" stroke="#A8D96C" stroke-width="5" />`
+  const selectedRing = selected
+    ? `<circle cx="32" cy="32" r="30" fill="none" stroke="#A8D96C" stroke-width="4" />`
     : '';
   return `<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
-  <circle cx="32" cy="32" r="26" fill="${color}" stroke="#FFFFFF" stroke-width="4" />
-  ${ring}
-  <g transform="translate(20 20)" fill="none" stroke="#FFFFFF" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round">
+  <circle cx="32" cy="32" r="31.5" fill="#174C3C" opacity="0.28" />
+  <circle cx="32" cy="32" r="28.5" fill="#FFFFFF" stroke="#174C3C" stroke-width="2.75" />
+  <circle cx="32" cy="32" r="22" fill="${color}" />
+  ${selectedRing}
+  <g transform="translate(20 20)" fill="none" stroke="#FFFFFF" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
     ${pathMarkup}
   </g>
 </svg>`;
@@ -153,18 +170,72 @@ export function prefetchCategoryMarkerImages(categorySlug?: string | null): void
 /**
  * Registers category marker images on the Mapbox map (safe to call after style reload).
  */
+async function registerMarkerImage(
+  map: MapboxMap,
+  id: string,
+  color: string,
+  iconName: string,
+  selected = false,
+): Promise<void> {
+  if (map.hasImage(id)) return;
+  const image = await cachedMarkerImage(id, color, iconName, selected);
+  if (!map.hasImage(id)) {
+    map.addImage(id, image, { pixelRatio: 2 });
+  }
+}
+
+/** Resolve artwork for a community marker image id (incl. `-selected`). */
+export function resolveCommunityMarkerArtwork(imageId: string): {
+  color: string;
+  iconName: string;
+  selected: boolean;
+} | null {
+  if (!isCommunityMarkerImageId(imageId)) return null;
+  const selected = imageId.endsWith('-selected');
+  const base = selected ? imageId.slice(0, -'-selected'.length) : imageId;
+  if (base === DEFAULT_MARKER_IMAGE_ID) {
+    return { color: DEFAULT_CATEGORY_COLOR, iconName: 'Home', selected };
+  }
+  const prefix = `hg-cat-${MARKER_IMAGE_VERSION}-`;
+  if (!base.startsWith(prefix)) return null;
+  const slug = base.slice(prefix.length);
+  const category = getCategoryBySlug(slug);
+  if (!category) return { color: DEFAULT_CATEGORY_COLOR, iconName: 'Home', selected };
+  return { color: category.color, iconName: category.icon, selected };
+}
+
+/**
+ * Registers a single missing community marker image (for `styleimagemissing`).
+ */
+export async function ensureCommunityMarkerImage(
+  map: MapboxMap,
+  imageId: string,
+): Promise<boolean> {
+  const artwork = resolveCommunityMarkerArtwork(imageId);
+  if (!artwork) return false;
+  try {
+    await registerMarkerImage(
+      map,
+      imageId,
+      artwork.color,
+      artwork.iconName,
+      artwork.selected,
+    );
+    return map.hasImage(imageId);
+  } catch (error) {
+    if (process.env.NODE_ENV !== 'production') {
+      console.warn('[map-category-markers] failed to register', imageId, error);
+    }
+    return false;
+  }
+}
+
 export async function ensureCategoryMarkerImages(map: MapboxMap): Promise<void> {
   const jobs: Array<Promise<void>> = [];
 
   const add = (id: string, color: string, iconName: string, selected = false) => {
     if (map.hasImage(id)) return;
-    jobs.push(
-      cachedMarkerImage(id, color, iconName, selected).then((image) => {
-        if (!map.hasImage(id)) {
-          map.addImage(id, image, { pixelRatio: 2 });
-        }
-      }),
-    );
+    jobs.push(registerMarkerImage(map, id, color, iconName, selected));
   };
 
   add(DEFAULT_MARKER_IMAGE_ID, DEFAULT_CATEGORY_COLOR, 'Home', false);
@@ -175,7 +246,13 @@ export async function ensureCategoryMarkerImages(map: MapboxMap): Promise<void> 
     add(`${categoryMarkerImageId(category.slug)}-selected`, category.color, category.icon, true);
   }
 
-  await Promise.all(jobs);
+  const results = await Promise.allSettled(jobs);
+  if (process.env.NODE_ENV !== 'production') {
+    const failed = results.filter((r) => r.status === 'rejected');
+    if (failed.length > 0) {
+      console.warn('[map-category-markers] some images failed to register', failed.length);
+    }
+  }
 }
 
 /** Mapbox match expression: categorySlug → icon image id. */

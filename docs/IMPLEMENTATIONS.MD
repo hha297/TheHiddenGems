@@ -2,7 +2,7 @@
 
 This document is the long-term engineering reference for what exists in the repository today: how it is wired, what is incomplete, and what should be built next. It is based on static inspection of the monorepo source, migrations, packages, CI, and available product docs.
 
-**Inspection date:** 2026-12-01 (updated same day during Phase 0 + social community implementation)  
+**Inspection date:** 2026-12-01 (updated 2026-12-04: discovery map sync, brand markers, collections discovery)  
 **Repository state:** local working tree of The Hidden Gems (pnpm + Turborepo monorepo).  
 **Method:** read routes, libs, components, migrations, package exports, CI workflow, and tests. Runtime behavior against a live Supabase/Mapbox/Cloudinary project is marked **Needs Verification** where not proven from code alone.
 
@@ -138,7 +138,7 @@ flowchart LR
 | Likes                      | Implemented           | Not Implemented | Implemented           | **Implemented**           | Optimistic like/unlike on place cards + detail; auth gate; count hydration on account lists.                 |
 | Saves                      | Implemented           | Not Implemented | Implemented           | **Implemented**           | Save opens multi-collection modal; `saved_places` synced with collection membership; Saved account page.     |
 | Comments                   | Implemented           | Not Implemented | Implemented           | **Partially Implemented** | On posts in place detail; nested `parent_id` supported in schema.                                            |
-| Collections                | Implemented           | Not Implemented | Implemented           | **Implemented**           | Multi-select save modal + create; account overview + detail (rename/description/delete/remove places). Public browse still out of scope. |
+| Collections                | Implemented           | Partial         | Implemented           | **Implemented**           | Multi-select save modal + create; My Collections; public discovery at `/collections` + `browse_collections` RPC; mobile discovery/detail read/share. |
 | Reports                    | Implemented           | Not Implemented | Implemented           | **Implemented**           | User report dialog; admin inbox with independent report outcomes + content actions (`…016`).                 |
 | Follow / activity feed     | Implemented           | Not Implemented | Implemented           | **Implemented** (web)     | `user_follows` + `/feed` following activity; place detail/profile FollowButton.                              |
 | Notifications              | Implemented           | Not Implemented | Implemented           | **Implemented** (web)     | In-app bell + `/notifications`; prefs in settings; follower + followed-activity types.                       |
@@ -164,7 +164,8 @@ Primary app: `apps/web`.
 | `/places/new`                                                                  | `apps/web/app/places/new/page.tsx`          | Legacy; redirects to `/` (create is map modal).                      |
 | `/sign-in`, `/sign-up`, `/verify-email`, `/forgot-password`, `/reset-password` | `apps/web/app/(auth)/*/page.tsx`            | Auth UI with `AuthShell`.                                            |
 | `/auth/callback`                                                               | `apps/web/app/auth/callback/route.ts`       | OAuth/code exchange → session.                                       |
-| `/profile`, `/saved`, `/contributions`, `/collections`, `/settings`            | `apps/web/app/(account)/*/page.tsx`         | Auth-gated layout; most pages are stubs.                             |
+| `/profile`, `/saved`, `/contributions`, `/collections`, `/settings`            | `apps/web/app/(account)/*/page.tsx`         | Auth-gated; collections/saved wired; contributions still thin.       |
+| `/collections` (public)                                                        | `apps/web/app/collections/…`                | Public collections discovery + detail browse.                        |
 | `POST /api/cloudinary/sign`                                                    | `apps/web/app/api/cloudinary/sign/route.ts` | Signed upload params for authenticated users.                        |
 
 Account gate: `apps/web/app/(account)/layout.tsx` redirects unauthenticated users to sign-in with return path.
@@ -176,11 +177,17 @@ Account gate: `apps/web/app/(account)/layout.tsx` redirects unauthenticated user
 **Map:** `DiscoveryMap` (`apps/web/components/maps/DiscoveryMap.tsx`)
 
 - Loads Mapbox style; places GeoJSON source with **clustering** (`cluster: true`, cluster layers + expand-on-click).
-- Category marker images via `apps/web/lib/map-category-markers.ts`.
+- Category marker images via `apps/web/lib/map-category-markers.ts` (brand-framed v3 discs: forest halo + white ring + category fill; lime selected ring).
+- Marker GeoJSON via `apps/web/lib/map-places-geojson.ts` (drops non-finite coordinates).
+- **Initial paint lifecycle:** sync `applyPlacesData` before awaiting icon registration; `placesSyncGenRef` so the latest marker set wins; retry on `idle`/`style.load` until the GeoJSON feature count matches props (fixes Places invisible until pan/zoom after F5). Do **not** call Mapbox Standard `setConfigProperty('basemap', …)` for POI density — it asynchronously rebuilds the style and wipes runtime sources.
+- Camera ownership via `apps/web/lib/map-camera.ts` (`free` < `gps` < `app` < `user`) so late GPS cannot yank collection framing.
+- Collection route overlays (straight connectors + optional Directions segments) with theme-aware colors; elevated line paint for Standard/globe draping.
 - Hover/hit overlays and user location layers via `apps/web/lib/map-interactions.ts`.
 - Temporary pin for empty-map add flow (`MapSpotCard`).
 
-**Data load:** `fetchPlacesInViewport` in `apps/web/lib/places.ts` calls RPC `places_in_viewport` (PostGIS envelope). Client-side `filterPlaces` applies category/advanced filters.
+**Data load:** `fetchPlacesInViewport` in `apps/web/lib/places.ts` calls RPC `places_in_viewport` / `places_in_viewport_markers` (PostGIS envelope). Client-side `filterPlaces` applies category/advanced filters.
+
+**Collections discovery (web + mobile):** public browse at `/collections` (`CollectionsDiscoveryView`, `browse_collections` RPC `20260329000025`); account collection detail with map panel + in-app directions. Mobile Expo routes under `apps/mobile/app/collections/`.
 
 **Toolbar:** `DiscoveryToolbar` — popular categories, more categories popover, locality/country filters, clear-all.
 
@@ -242,7 +249,7 @@ Shared chrome: `AccountShell` (sub-nav + back to map). Data helpers in `apps/web
 | Collections   | **Implemented** — overview + `/collections/[id]` detail; create/rename/description/public/delete; remove places |
 | Settings      | **Implemented, Needs Verification** — language switcher, password update, sign out; account deletion/export still **Not Implemented** |
 
-Saved / Collections / Contributions account pages query live tables; public collection browse remains future work.
+Saved / Collections / Contributions account pages query live tables; public discovery lives at `/collections` (`browse_collections`).
 
 ### 3.6 Authentication and session
 
