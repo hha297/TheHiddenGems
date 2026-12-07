@@ -48,8 +48,9 @@ export const DEFAULT_MAPBOX_STYLES: Record<MapStyleId, MapStyleDefinition> = {
     id: 'satellite',
     labelKey: 'styles.satellite',
     descriptionKey: 'styleDescriptions.satellite',
-    // Standard Satellite — 3D basemap over imagery (nicer than flat satellite-streets).
-    styleUri: 'mapbox://styles/mapbox/standard-satellite',
+    // Classic satellite-streets: queryable building extrusions + POI labels.
+    // Standard Satellite hid building hover (imagery composites over featureset tint).
+    styleUri: 'mapbox://styles/mapbox/satellite-streets-v12',
     supports3d: true,
   },
   outdoors: {

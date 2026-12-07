@@ -85,13 +85,13 @@ export function PlacePreviewCard({
     <MapAnchorPopover
       anchor={anchor}
       aria-label={isDraft ? t('places:statusDraft') : t('places:preview')}
-      className="w-[min(calc(100%-1.25rem),26rem)] overflow-visible border-0 bg-transparent p-0 shadow-none sm:w-[min(calc(100%-3rem),28rem)]"
+      className="w-[min(calc(100%-1rem),30rem)] overflow-visible border-0 bg-transparent p-0 shadow-none sm:w-[min(calc(100%-2.5rem),34rem)]"
       onPointerEnter={onPointerEnter}
       onPointerLeave={onPointerLeave}
     >
       <div
         className={cn(
-          'relative max-h-[min(78dvh,36rem)] overflow-y-auto overflow-x-hidden rounded-[var(--radius-xl)] border bg-[var(--color-surface)] shadow-[var(--shadow-high)]',
+          'relative max-h-[min(70dvh,44rem)] overflow-y-auto overflow-x-hidden rounded-[var(--radius-xl)] border bg-[var(--color-surface)] shadow-[var(--shadow-high)] sm:max-h-[min(84dvh,44rem)]',
           isDraft
             ? 'border-dashed border-[var(--color-primary)]/45'
             : 'border-[var(--color-border)]/80',
@@ -167,7 +167,7 @@ export function PlacePreviewCard({
                         {t('places:noNotesYet')}
                       </p>
                     ) : (
-                      <ul className="max-h-28 divide-y divide-[var(--color-border)]/60 overflow-auto">
+                      <ul className="max-h-36 divide-y divide-[var(--color-border)]/60 overflow-auto">
                         {posts.slice(0, 2).map((post) => (
                           <li key={post.id} className="px-2.5 py-2">
                             {post.authorName ? (

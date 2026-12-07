@@ -832,26 +832,51 @@ export async function submitContribution(input: {
   const body = input.body.trim();
   if (!body && input.files.length === 0) throw new Error('empty');
 
-  const { data: post, error } = await supabase
-    .from('posts')
-    .insert({
-      place_id: input.placeId,
-      author_id: user.id,
-      body: body || null,
-      visibility: 'public',
-      status: 'published',
-      moderation_status: 'pending',
-    })
-    .select('id, title, body, created_at, author_id')
-    .single();
-  if (error || !post) throw error ?? new Error('post_failed');
-
-  const media: PlaceMediaItem[] = [];
+  // Upload first (tracked as pending). Persist post/media only after uploads succeed so
+  // cancel-before-submit never touches Cloudinary, and DB failures can destroy orphans.
+  let uploaded: Array<{
+    publicId: string;
+    secureUrl: string;
+    width: number | null;
+    height: number | null;
+    bytes: number | null;
+    format: string | null;
+  }> = [];
   if (input.files.length > 0) {
-    const { uploadImageFiles } = await import('@/lib/cloudinary-upload');
-    const uploaded = await uploadImageFiles(input.files, `hiddengems/${user.id}/posts`);
+    const { uploadImageFilesTracked, destroyCloudinaryAssets } = await import(
+      '@/lib/cloudinary-upload'
+    );
+    try {
+      uploaded = await uploadImageFilesTracked(input.files, `hiddengems/${user.id}/posts`);
+    } catch (err) {
+      throw err instanceof Error ? err : new Error('upload_failed');
+    }
+
+    const { data: post, error } = await supabase
+      .from('posts')
+      .insert({
+        place_id: input.placeId,
+        author_id: user.id,
+        body: body || null,
+        visibility: 'public',
+        status: 'published',
+        moderation_status: 'pending',
+      })
+      .select('id, title, body, created_at, author_id')
+      .single();
+
+    if (error || !post) {
+      await destroyCloudinaryAssets(
+        uploaded.map((image) => image.publicId),
+        { requireUnreferenced: true },
+      );
+      throw error ?? new Error('post_failed');
+    }
+
+    const media: PlaceMediaItem[] = [];
+    const committedIds: string[] = [];
     for (const [index, image] of uploaded.entries()) {
-      const { data: row } = await supabase
+      const { data: row, error: mediaError } = await supabase
         .from('media')
         .insert({
           owner_type: 'post',
@@ -868,18 +893,57 @@ export async function submitContribution(input: {
         })
         .select('id, url, width, height, alt_text, created_by')
         .single();
-      if (row) {
-        media.push({
-          id: row.id as string,
-          url: row.url as string,
-          width: (row.width as number | null) ?? null,
-          height: (row.height as number | null) ?? null,
-          altText: (row.alt_text as string | null) ?? null,
-          createdBy: (row.created_by as string | null) ?? null,
-        });
+      if (mediaError || !row) {
+        const orphans = uploaded
+          .slice(index)
+          .map((item) => item.publicId)
+          .filter((id) => !committedIds.includes(id));
+        await destroyCloudinaryAssets(orphans, { requireUnreferenced: true });
+        break;
       }
+      committedIds.push(image.publicId);
+      media.push({
+        id: row.id as string,
+        url: row.url as string,
+        width: (row.width as number | null) ?? null,
+        height: (row.height as number | null) ?? null,
+        altText: (row.alt_text as string | null) ?? null,
+        createdBy: (row.created_by as string | null) ?? null,
+      });
     }
+
+    const { commitPendingUploads } = await import('@/lib/cloudinary-upload');
+    await commitPendingUploads(committedIds);
+
+    const people = await loadProfiles(supabase, [user.id]);
+    return {
+      id: post.id as string,
+      title: (post.title as string | null) ?? null,
+      body: (post.body as string | null) ?? null,
+      createdAt: post.created_at as string,
+      author: people.get(user.id) ?? null,
+      media,
+      likeCount: 0,
+      likedByMe: false,
+      commentCount: 0,
+    };
   }
+
+  const { data: post, error } = await supabase
+    .from('posts')
+    .insert({
+      place_id: input.placeId,
+      author_id: user.id,
+      body: body || null,
+      visibility: 'public',
+      status: 'published',
+      moderation_status: 'pending',
+    })
+    .select('id, title, body, created_at, author_id')
+    .single();
+  if (error || !post) throw error ?? new Error('post_failed');
+
+  const media: PlaceMediaItem[] = [];
 
   const people = await loadProfiles(supabase, [user.id]);
   return {

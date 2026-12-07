@@ -6,6 +6,7 @@ import { useEffect, useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Menu, Moon, Sun, X } from 'lucide-react';
 import { BrandMark } from '@/components/brand/BrandMark';
+import { AppContentContainer } from '@/components/layout/AppContentContainer';
 import { LocaleSwitcher } from '@/components/layout/LocaleSwitcher';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { useAppChrome } from '@/components/providers/AppProviders';
@@ -46,7 +47,7 @@ export function PublicNavbar() {
 
   return (
     <header className="sticky top-0 z-[50] border-b border-[var(--color-border)]/70 bg-[var(--color-surface)]/90 backdrop-blur-md">
-      <div className="mx-auto flex h-14 max-w-[1320px] items-center justify-between gap-2 px-3 sm:h-16 sm:gap-4 sm:px-6 lg:px-8">
+      <AppContentContainer className="flex h-14 items-center justify-between gap-2 px-3 sm:h-16 sm:gap-4 sm:px-6 lg:px-8">
         <div className="flex min-w-0 items-center">
           <BrandMark priority wordmarkClassName="hidden sm:inline" />
         </div>
@@ -125,7 +126,7 @@ export function PublicNavbar() {
             {mobileOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
           </Button>
         </div>
-      </div>
+      </AppContentContainer>
 
       {mobileOpen ? (
         <div
@@ -133,7 +134,7 @@ export function PublicNavbar() {
           className="border-t border-[var(--color-border)] bg-[var(--color-surface)] md:hidden"
         >
           <nav
-            className="mx-auto flex max-w-[1200px] flex-col gap-1 px-4 py-4 sm:px-6"
+            className="mx-auto flex max-w-[var(--max-width-content,1600px)] flex-col gap-1 px-4 py-4 sm:px-6"
             aria-label={t('marketing:primaryNav')}
           >
             {NAV_LINKS.map((link) => (

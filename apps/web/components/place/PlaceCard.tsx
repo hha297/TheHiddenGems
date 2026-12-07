@@ -37,7 +37,9 @@ import {
   announcePlaceCardMenuOpen,
   subscribePlaceCardMenuOpen,
 } from '@/lib/place-card-menu';
+import { ShareSheet } from '@/components/share/ShareMenu';
 import { deleteOwnedPlace, type PlacePerson } from '@/lib/places';
+import { buildAbsoluteMapFocusShareUrl } from '@/lib/map-focus';
 import { cn } from '@/lib/utils';
 
 export type PlaceCardData = {
@@ -107,6 +109,7 @@ export function PlaceCard({
   const [likeBusy, setLikeBusy] = useState(false);
   const [deleteBusy, setDeleteBusy] = useState(false);
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
+  const [shareOpen, setShareOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -205,30 +208,8 @@ export function PlaceCard({
     setSaveOpen(true);
   }
 
-  async function handleShare(e: MouseEvent) {
-    e.preventDefault();
-    e.stopPropagation();
-    setMenuOpen(false);
-    const url =
-      typeof window !== 'undefined'
-        ? `${window.location.origin}/places/${place.slug}`
-        : `/places/${place.slug}`;
-    try {
-      if (navigator.share) {
-        await navigator.share({ title: place.name, url });
-        return;
-      }
-      await navigator.clipboard.writeText(url);
-      pushToast({ tone: 'success', title: t('places:linkCopied') });
-    } catch {
-      try {
-        await navigator.clipboard.writeText(url);
-        pushToast({ tone: 'success', title: t('places:linkCopied') });
-      } catch {
-        pushToast({ tone: 'error', title: t('places:actionFailed') });
-      }
-    }
-  }
+  const shareUrl =
+    typeof window !== 'undefined' ? buildAbsoluteMapFocusShareUrl(place.id) : '';
 
   function handleEdit(e: MouseEvent) {
     e.preventDefault();
@@ -279,28 +260,42 @@ export function PlaceCard({
         <CategoryVisual
           categorySlug={place.primaryCategorySlug}
           size={isCompact ? 'sm' : 'md'}
+          // Compact cards already show a category chip — avoid a second “Nature” label.
+          showLabel={!isCompact}
           className="h-full"
         />
       )}
 
       <div className="pointer-events-none absolute inset-x-0 top-0 h-20 bg-gradient-to-b from-black/25 to-transparent" />
 
-      <div className="absolute inset-x-0 top-0 flex items-start justify-between gap-2 p-2.5 sm:p-3">
-        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5 pr-2">
+      <div
+        className={cn(
+          'absolute inset-x-0 top-0 flex items-start justify-between gap-1.5',
+          isCompact ? 'p-1.5' : 'gap-2 p-2.5 sm:p-3',
+        )}
+      >
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5 pr-1">
           {category ? (
             <span
               className={cn(
-                'pointer-events-none inline-flex h-7 max-w-full items-center gap-1 rounded-[var(--radius-sm)] px-2 text-xs font-semibold leading-none tracking-wide text-white shadow-[var(--shadow-low)] ring-1 ring-white/20 backdrop-blur-sm',
-                '[&_svg]:block [&_svg]:size-3.5 [&_svg]:shrink-0 [&_svg]:-translate-y-0.5',
-                '[&>span]:-translate-y-0.5',
+                'pointer-events-none inline-flex max-w-full items-center gap-1 rounded-[var(--radius-sm)] font-semibold leading-none tracking-wide text-white shadow-[var(--shadow-low)] ring-1 ring-white/20 backdrop-blur-sm',
+                isCompact
+                  ? 'h-6 px-1.5 text-[0.65rem] [&_svg]:size-3'
+                  : 'h-7 px-2 text-xs [&_svg]:block [&_svg]:size-3.5 [&_svg]:shrink-0 [&_svg]:-translate-y-0.5 [&>span]:-translate-y-0.5',
               )}
               style={{ backgroundColor: categoryColor }}
               title={t(`categories:${category.labelKey}`)}
             >
               {CategoryIcon ? <CategoryIcon strokeWidth={2.2} aria-hidden /> : null}
-              <span className="leading-none whitespace-nowrap">
-                {t(`categories:${category.labelKey}`)}
-              </span>
+              {!isCompact ? (
+                <span className="leading-none whitespace-nowrap">
+                  {t(`categories:${category.labelKey}`)}
+                </span>
+              ) : (
+                <span className="max-w-[4.5rem] truncate leading-none">
+                  {t(`categories:${category.labelKey}`)}
+                </span>
+              )}
             </span>
           ) : null}
           {isDraft ? (
@@ -309,41 +304,44 @@ export function PlaceCard({
             </span>
           ) : null}
         </div>
-        <div className="flex shrink-0 items-center gap-1.5">
-          {!isDraft ? (
-            <>
+        {/* Compact rail cards: keep media clean — actions live on the place page. */}
+        {!isCompact ? (
+          <div className="flex shrink-0 items-center gap-1.5">
+            {!isDraft ? (
+              <>
+                <ActionIcon
+                  label={t('places:like')}
+                  active={liked}
+                  pulse={likePulse}
+                  onClick={handleLike}
+                >
+                  <Heart className={cn('size-4', liked && 'fill-current')} />
+                </ActionIcon>
+                <ActionIcon
+                  label={saved ? t('places:saved') : t('places:save')}
+                  active={saved}
+                  onClick={handleSave}
+                  onPointerEnter={warmSaveCollections}
+                  onFocus={warmSaveCollections}
+                >
+                  <Bookmark className={cn('size-4', saved && 'fill-current')} />
+                </ActionIcon>
+              </>
+            ) : null}
+            {onClose ? (
               <ActionIcon
-                label={t('places:like')}
-                active={liked}
-                pulse={likePulse}
-                onClick={handleLike}
+                label={t('common:close')}
+                onClick={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  onClose();
+                }}
               >
-                <Heart className={cn('size-4', liked && 'fill-current')} />
+                <X className="size-4" />
               </ActionIcon>
-              <ActionIcon
-                label={saved ? t('places:saved') : t('places:save')}
-                active={saved}
-                onClick={handleSave}
-                onPointerEnter={warmSaveCollections}
-                onFocus={warmSaveCollections}
-              >
-                <Bookmark className={cn('size-4', saved && 'fill-current')} />
-              </ActionIcon>
-            </>
-          ) : null}
-          {onClose ? (
-            <ActionIcon
-              label={t('common:close')}
-              onClick={(e) => {
-                e.preventDefault();
-                e.stopPropagation();
-                onClose();
-              }}
-            >
-              <X className="size-4" />
-            </ActionIcon>
-          ) : null}
-        </div>
+            ) : null}
+          </div>
+        ) : null}
       </div>
     </div>
   );
@@ -392,7 +390,12 @@ export function PlaceCard({
           <button
             type="button"
             className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs font-medium text-[var(--color-ink)] hover:bg-[var(--color-surface-soft)]"
-            onClick={handleShare}
+            onClick={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              setMenuOpen(false);
+              setShareOpen(true);
+            }}
           >
             <Share2 className="h-3.5 w-3.5" />
             {t('places:share')}
@@ -483,7 +486,8 @@ export function PlaceCard({
                   t('places:createdThisPlace')
                 }
                 size="md"
-                asLink
+                // Nested <a> inside the place Link causes hydration errors.
+                asLink={!linkToDetail}
               />
             ) : (
               <div className="flex min-w-0 items-center gap-2.5">
@@ -566,6 +570,12 @@ export function PlaceCard({
           setSaved(nextSaved);
           onSaveChange?.(nextSaved);
         }}
+      />
+      <ShareSheet
+        open={shareOpen}
+        onOpenChange={setShareOpen}
+        title={place.name}
+        url={shareUrl || buildAbsoluteMapFocusShareUrl(place.id)}
       />
       <PlaceQuickEditDialog
         open={editOpen}

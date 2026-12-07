@@ -24,12 +24,15 @@ type Placement = {
   side: Side;
   /** Caret position along the attached edge, relative to the card. */
   caretAlong: number;
+  /** Mobile: modal sits in the viewport center instead of beside the pin. */
+  centered: boolean;
 };
 
 const EDGE_PAD = 12;
 /** Keep clear of the floating map control column on the right. */
 const CONTROLS_GUTTER = 56;
 const CARET_INSET = 18;
+const MOBILE_BREAKPOINT = 768;
 
 function clamp(value: number, min: number, max: number) {
   return Math.min(Math.max(min, value), Math.max(min, max));
@@ -39,10 +42,82 @@ function fits(available: number, need: number) {
   return available >= need;
 }
 
+function measurePlacement(
+  node: HTMLElement | null,
+  anchor: ScreenPoint,
+  offset: number,
+): Placement {
+  const parent = node?.offsetParent as HTMLElement | null;
+  const cardWidth = node?.offsetWidth || 400;
+  const cardHeight = node?.offsetHeight || 320;
+  const parentWidth = parent?.clientWidth ?? window.innerWidth;
+  const parentHeight = parent?.clientHeight ?? window.innerHeight;
+  const rightPad = Math.max(EDGE_PAD, CONTROLS_GUTTER);
+
+  // Phones: center the sheet so it is not glued to a crowded pin / sheet edge.
+  if (parentWidth < MOBILE_BREAKPOINT) {
+    const left = clamp(
+      (parentWidth - cardWidth) / 2,
+      EDGE_PAD,
+      Math.max(EDGE_PAD, parentWidth - cardWidth - EDGE_PAD),
+    );
+    const top = clamp(
+      (parentHeight - cardHeight) / 2,
+      EDGE_PAD,
+      Math.max(EDGE_PAD, parentHeight - cardHeight - EDGE_PAD),
+    );
+    return {
+      left,
+      top,
+      side: 'bottom',
+      caretAlong: cardWidth / 2,
+      centered: true,
+    };
+  }
+
+  const spaceRight = parentWidth - rightPad - (anchor.x + offset);
+  const spaceLeft = anchor.x - offset - EDGE_PAD;
+  const spaceBelow = parentHeight - EDGE_PAD - (anchor.y + offset);
+  const spaceAbove = anchor.y - offset - EDGE_PAD;
+
+  const candidates: { side: Side; score: number; ok: boolean }[] = [
+    { side: 'right', score: spaceRight, ok: fits(spaceRight, cardWidth) },
+    { side: 'left', score: spaceLeft, ok: fits(spaceLeft, cardWidth) },
+    { side: 'bottom', score: spaceBelow, ok: fits(spaceBelow, cardHeight) },
+    { side: 'top', score: spaceAbove, ok: fits(spaceAbove, cardHeight) },
+  ];
+
+  const fitting = candidates.filter((c) => c.ok);
+  const pool = fitting.length > 0 ? fitting : candidates;
+  pool.sort((a, b) => b.score - a.score);
+  const side = pool[0]!.side;
+
+  let left: number;
+  let top: number;
+
+  if (side === 'right' || side === 'left') {
+    left = side === 'right' ? anchor.x + offset : anchor.x - offset - cardWidth;
+    left = clamp(left, EDGE_PAD, parentWidth - cardWidth - rightPad);
+    top = clamp(anchor.y - cardHeight / 2, EDGE_PAD, parentHeight - cardHeight - EDGE_PAD);
+  } else {
+    left = clamp(anchor.x - cardWidth / 2, EDGE_PAD, parentWidth - cardWidth - rightPad);
+    top =
+      side === 'bottom' ? anchor.y + offset : anchor.y - offset - cardHeight;
+    top = clamp(top, EDGE_PAD, parentHeight - cardHeight - EDGE_PAD);
+  }
+
+  const caretAlong =
+    side === 'top' || side === 'bottom'
+      ? clamp(anchor.x - left, CARET_INSET, cardWidth - CARET_INSET)
+      : clamp(anchor.y - top, CARET_INSET, cardHeight - CARET_INSET);
+
+  return { left, top, side, caretAlong, centered: false };
+}
+
 /**
  * Floating card anchored to a map screen point.
- * Chooses the best of four sides (right → left → bottom → top) by free space,
- * and slides the caret along the attached edge so it stays aimed at the marker.
+ * Desktop: best of four sides by free space, caret aimed at the marker.
+ * Mobile: centered in the map viewport (no caret).
  */
 export function MapAnchorPopover({
   anchor,
@@ -63,56 +138,13 @@ export function MapAnchorPopover({
       return;
     }
 
-    const node = ref.current;
-    const parent = node?.offsetParent as HTMLElement | null;
-    const cardWidth = node?.offsetWidth || 400;
-    const cardHeight = node?.offsetHeight || 320;
-    const parentWidth = parent?.clientWidth ?? window.innerWidth;
-    const parentHeight = parent?.clientHeight ?? window.innerHeight;
-    const rightPad = Math.max(EDGE_PAD, CONTROLS_GUTTER);
+    const update = () => {
+      setPlacement(measurePlacement(ref.current, anchor, offset));
+    };
 
-    const spaceRight = parentWidth - rightPad - (anchor.x + offset);
-    const spaceLeft = anchor.x - offset - EDGE_PAD;
-    const spaceBelow = parentHeight - EDGE_PAD - (anchor.y + offset);
-    const spaceAbove = anchor.y - offset - EDGE_PAD;
-
-    const needW = cardWidth;
-    const needH = cardHeight;
-
-    const candidates: { side: Side; score: number; ok: boolean }[] = [
-      { side: 'right', score: spaceRight, ok: fits(spaceRight, needW) },
-      { side: 'left', score: spaceLeft, ok: fits(spaceLeft, needW) },
-      { side: 'bottom', score: spaceBelow, ok: fits(spaceBelow, needH) },
-      { side: 'top', score: spaceAbove, ok: fits(spaceAbove, needH) },
-    ];
-
-    const fitting = candidates.filter((c) => c.ok);
-    const pool = fitting.length > 0 ? fitting : candidates;
-    pool.sort((a, b) => b.score - a.score);
-    const side = pool[0]!.side;
-
-    let left: number;
-    let top: number;
-
-    if (side === 'right' || side === 'left') {
-      left = side === 'right' ? anchor.x + offset : anchor.x - offset - cardWidth;
-      left = clamp(left, EDGE_PAD, parentWidth - cardWidth - rightPad);
-      top = clamp(anchor.y - cardHeight / 2, EDGE_PAD, parentHeight - cardHeight - EDGE_PAD);
-    } else {
-      left = clamp(anchor.x - cardWidth / 2, EDGE_PAD, parentWidth - cardWidth - rightPad);
-      top =
-        side === 'bottom'
-          ? anchor.y + offset
-          : anchor.y - offset - cardHeight;
-      top = clamp(top, EDGE_PAD, parentHeight - cardHeight - EDGE_PAD);
-    }
-
-    const caretAlong =
-      side === 'top' || side === 'bottom'
-        ? clamp(anchor.x - left, CARET_INSET, cardWidth - CARET_INSET)
-        : clamp(anchor.y - top, CARET_INSET, cardHeight - CARET_INSET);
-
-    setPlacement({ left, top, side, caretAlong });
+    update();
+    window.addEventListener('resize', update);
+    return () => window.removeEventListener('resize', update);
   }, [anchor, offset, children]);
 
   if (!anchor) return null;
@@ -141,7 +173,7 @@ export function MapAnchorPopover({
           : { left: anchor.x + offset, top: anchor.y }
       }
     >
-      {placement && showCaret ? (
+      {placement && showCaret && !placement.centered ? (
         <span
           aria-hidden
           style={caretStyle}

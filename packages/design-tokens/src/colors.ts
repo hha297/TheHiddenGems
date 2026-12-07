@@ -13,13 +13,14 @@ export const brandColors = {
 } as const;
 
 export const surfaceColors = {
-  canvas: '#F3F2EA',
+  /** Cool near-white page background — less yellow than legacy ivory. */
+  canvas: '#F5F6F3',
   surface: '#FFFFFF',
-  surfaceSoft: '#E9EAE1',
-  surfaceMuted: '#E5E8DD',
+  surfaceSoft: '#EEF0EC',
+  surfaceMuted: '#E6E8E3',
   surfaceDark: '#242820',
-  border: '#D9DCD1',
-  borderStrong: '#B9BFB2',
+  border: '#D5D8D1',
+  borderStrong: '#B4B9AF',
   overlay: 'rgba(20, 28, 22, 0.48)',
 } as const;
 

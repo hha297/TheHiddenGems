@@ -2,21 +2,52 @@ import type { PlaceCardData } from '@/components/place/PlaceCard';
 import { createClient } from '@/lib/supabase/client';
 import type { PublicProfile } from '@/lib/social/types';
 
-export async function fetchPublicProfileByUsername(
-  username: string,
-): Promise<PublicProfile | null> {
+type ProfileRow = {
+  id: string;
+  username: string;
+  display_name: string | null;
+  avatar_url: string | null;
+  cover_image_url?: string | null;
+  bio: string | null;
+  created_at: string | null;
+};
+
+async function loadProfileRow(options: {
+  username?: string;
+  userId?: string;
+}): Promise<ProfileRow | null> {
   const supabase = createClient();
-  const normalized = username.trim().toLowerCase();
-  if (!normalized) return null;
+  const fullSelect =
+    'id, username, display_name, avatar_url, cover_image_url, bio, created_at';
+  const basicSelect = 'id, username, display_name, avatar_url, bio, created_at';
 
-  const { data: profile, error } = await supabase
-    .from('profiles')
-    .select('id, username, display_name, avatar_url, bio, created_at')
-    .eq('username', normalized)
-    .maybeSingle();
+  async function query(select: string) {
+    let builder = supabase.from('profiles').select(select);
+    if (options.userId) builder = builder.eq('id', options.userId);
+    else if (options.username) {
+      builder = builder.eq('username', options.username.trim().toLowerCase());
+    } else {
+      return { data: null, error: { message: 'missing_lookup' } };
+    }
+    return builder.maybeSingle();
+  }
 
-  if (error || !profile) return null;
+  const primary = await query(fullSelect);
+  if (!primary.error && primary.data) {
+    return primary.data as unknown as ProfileRow;
+  }
 
+  // Older DBs may lack cover_image_url — fall back so My Profile still loads.
+  const fallback = await query(basicSelect);
+  if (fallback.error || !fallback.data) return null;
+  return {
+    ...(fallback.data as unknown as ProfileRow),
+    cover_image_url: null,
+  };
+}
+
+async function hydratePublicProfile(profile: ProfileRow): Promise<PublicProfile> {
+  const supabase = createClient();
   const {
     data: { user },
   } = await supabase.auth.getUser();
@@ -71,14 +102,15 @@ export async function fetchPublicProfileByUsername(
       : Promise.resolve({ data: null }),
   ]);
 
-  const usernameValue = (profile.username as string).trim();
+  const usernameValue = profile.username.trim();
   return {
-    id: profile.id as string,
+    id: profile.id,
     username: usernameValue,
-    displayName: (profile.display_name as string | null)?.trim() || usernameValue,
-    avatarUrl: (profile.avatar_url as string | null)?.trim() || null,
-    bio: (profile.bio as string | null)?.trim() || null,
-    createdAt: (profile.created_at as string | null) ?? null,
+    displayName: profile.display_name?.trim() || usernameValue,
+    avatarUrl: profile.avatar_url?.trim() || null,
+    coverImageUrl: profile.cover_image_url?.trim() || null,
+    bio: profile.bio?.trim() || null,
+    createdAt: profile.created_at ?? null,
     placesCount: placesCount ?? 0,
     followersCount: followersCount ?? 0,
     followingCount: followingCount ?? 0,
@@ -87,6 +119,26 @@ export async function fetchPublicProfileByUsername(
     isOwnProfile,
     isBlockedByMe: Boolean(blockedState.data),
   };
+}
+
+export async function fetchPublicProfileByUsername(
+  username: string,
+): Promise<PublicProfile | null> {
+  const normalized = username.trim().toLowerCase();
+  if (!normalized) return null;
+  const row = await loadProfileRow({ username: normalized });
+  if (!row) return null;
+  return hydratePublicProfile(row);
+}
+
+export async function fetchPublicProfileById(
+  userId: string,
+): Promise<PublicProfile | null> {
+  const id = userId.trim();
+  if (!id) return null;
+  const row = await loadProfileRow({ userId: id });
+  if (!row) return null;
+  return hydratePublicProfile(row);
 }
 
 export async function fetchPublicPlacesForUser(

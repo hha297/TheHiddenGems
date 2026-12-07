@@ -7,7 +7,7 @@ describe('design-tokens', () => {
     expect(colors.primaryHover).toBe('#123D30');
     expect(colors.primarySoft).toBe('#E2ECE6');
     expect(colors.accent).toBe('#A8D96C');
-    expect(colors.canvas).toBe('#F3F2EA');
+    expect(colors.canvas).toBe('#F5F6F3');
     expect(colors.surface).toBe('#FFFFFF');
     expect(colors.ink).toBe('#242820');
   });

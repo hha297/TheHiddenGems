@@ -83,13 +83,17 @@ export function Select({
       <SelectPrimitive.Portal>
         <SelectPrimitive.Content
           position="popper"
-          sideOffset={6}
+          side="bottom"
+          align="start"
+          sideOffset={4}
+          collisionPadding={8}
           className={cn(
-            'z-[100] max-h-[min(18rem,var(--radix-select-content-available-height))] w-[var(--radix-select-trigger-width)] overflow-hidden',
+            'z-[100] max-h-[min(18rem,var(--radix-select-content-available-height))] overflow-hidden',
+            'w-[var(--radix-select-trigger-width)] min-w-[var(--radix-select-trigger-width)] max-w-[var(--radix-select-trigger-width)]',
             'rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface)] p-1.5 shadow-[var(--shadow-medium)]',
           )}
         >
-          <SelectPrimitive.Viewport className="flex flex-col gap-0.5">
+          <SelectPrimitive.Viewport className="flex w-full flex-col gap-0.5">
             {options.map((option) => {
               const Icon = option.icon;
               return (
@@ -97,7 +101,7 @@ export function Select({
                   key={option.value}
                   value={option.value}
                   className={cn(
-                    'relative flex cursor-pointer items-center gap-2 rounded-[var(--radius-sm)] py-2.5 pr-3 pl-8 text-sm text-[var(--color-ink)] outline-none select-none',
+                    'relative flex w-full cursor-pointer items-center gap-2 rounded-[var(--radius-sm)] py-2 pr-3 pl-8 text-sm text-[var(--color-ink)] outline-none select-none',
                     'data-[highlighted]:bg-[var(--color-surface-soft)] data-[highlighted]:text-[var(--color-primary)]',
                     'data-[state=checked]:bg-[var(--color-primary-soft)] data-[state=checked]:font-medium data-[state=checked]:text-[var(--color-primary)]',
                   )}
@@ -108,7 +112,9 @@ export function Select({
                     </SelectPrimitive.ItemIndicator>
                   </span>
                   {Icon ? <Icon className="h-4 w-4 shrink-0 opacity-80" aria-hidden /> : null}
-                  <SelectPrimitive.ItemText>{option.label}</SelectPrimitive.ItemText>
+                  <SelectPrimitive.ItemText className="min-w-0 flex-1 truncate whitespace-nowrap">
+                    {option.label}
+                  </SelectPrimitive.ItemText>
                 </SelectPrimitive.Item>
               );
             })}

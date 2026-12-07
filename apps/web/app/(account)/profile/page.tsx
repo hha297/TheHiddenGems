@@ -9,22 +9,44 @@ import { fetchAccountProfile } from '@/lib/account';
 
 function OwnProfileLoader() {
   const { t } = useTranslation(['common', 'auth']);
-  const { ready, isAuthenticated, profile: authProfile } = useAuth();
-  const [username, setUsername] = useState<string | null>(authProfile?.username ?? null);
+  const { ready, isAuthenticated, user, profile: authProfile } = useAuth();
+  const [identity, setIdentity] = useState<{
+    userId: string;
+    username: string | null;
+  } | null>(
+    authProfile?.id
+      ? { userId: authProfile.id, username: authProfile.username ?? null }
+      : user?.id
+        ? { userId: user.id, username: authProfile?.username ?? null }
+        : null,
+  );
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
     if (!ready || !isAuthenticated) return;
-    if (authProfile?.username) {
-      setUsername(authProfile.username);
+    if (authProfile?.id) {
+      setIdentity({
+        userId: authProfile.id,
+        username: authProfile.username ?? null,
+      });
+      setFailed(false);
       return;
     }
+    if (user?.id && authProfile?.username) {
+      setIdentity({ userId: user.id, username: authProfile.username });
+      return;
+    }
+
     let cancelled = false;
     void fetchAccountProfile()
       .then((data) => {
         if (cancelled) return;
-        if (data?.username) setUsername(data.username);
-        else setFailed(true);
+        if (data?.id) {
+          setIdentity({ userId: data.id, username: data.username ?? null });
+          setFailed(false);
+        } else {
+          setFailed(true);
+        }
       })
       .catch(() => {
         if (!cancelled) setFailed(true);
@@ -32,9 +54,9 @@ function OwnProfileLoader() {
     return () => {
       cancelled = true;
     };
-  }, [ready, isAuthenticated, authProfile?.username]);
+  }, [ready, isAuthenticated, authProfile?.id, authProfile?.username, user?.id]);
 
-  if (!ready || !username) {
+  if (!ready || !identity?.userId) {
     return (
       <>
         <SiteHeader />
@@ -45,7 +67,7 @@ function OwnProfileLoader() {
     );
   }
 
-  return <ProfileView username={username} />;
+  return <ProfileView userId={identity.userId} username={identity.username} />;
 }
 
 export default function ProfilePage() {

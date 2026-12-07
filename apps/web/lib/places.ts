@@ -533,8 +533,8 @@ export async function createPlaceFromDraft(
   }> = [];
   if (photoFiles.length > 0) {
     try {
-      const { uploadImageFiles } = await import('@/lib/cloudinary-upload');
-      uploaded = await uploadImageFiles(photoFiles, `hiddengems/${user.id}/places`);
+      const { uploadImageFilesTracked } = await import('@/lib/cloudinary-upload');
+      uploaded = await uploadImageFilesTracked(photoFiles, `hiddengems/${user.id}/places`);
     } catch (err) {
       return {
         ok: false,
@@ -589,10 +589,13 @@ export async function createPlaceFromDraft(
   });
 
   if (bundleError || !bundle) {
+    const publicIds = uploaded.map((image) => image.publicId);
+    if (publicIds.length > 0) {
+      const { destroyCloudinaryAssets } = await import('@/lib/cloudinary-upload');
+      await destroyCloudinaryAssets(publicIds, { requireUnreferenced: true });
+    }
     const orphanHint =
-      uploaded.length > 0
-        ? ` orphan_media=${uploaded.map((image) => image.publicId).join(',')}`
-        : '';
+      publicIds.length > 0 ? ` orphan_media_cleanup_attempted=${publicIds.join(',')}` : '';
     const code = classifyPlaceWriteError(bundleError?.message);
     return {
       ok: false,
@@ -603,7 +606,17 @@ export async function createPlaceFromDraft(
 
   const result = bundle as { id?: string; slug?: string; status?: string };
   if (!result.id || !result.slug) {
+    const publicIds = uploaded.map((image) => image.publicId);
+    if (publicIds.length > 0) {
+      const { destroyCloudinaryAssets } = await import('@/lib/cloudinary-upload');
+      await destroyCloudinaryAssets(publicIds, { requireUnreferenced: true });
+    }
     return { ok: false, code: 'insert', message: 'create_place_bundle_invalid_response' };
+  }
+
+  if (uploaded.length > 0) {
+    const { commitPendingUploads } = await import('@/lib/cloudinary-upload');
+    await commitPendingUploads(uploaded.map((image) => image.publicId));
   }
 
   clearQuickAddDraft();

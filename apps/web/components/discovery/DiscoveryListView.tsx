@@ -554,10 +554,10 @@ export function DiscoveryListView({ onSwitchToMap, initialQuery = '' }: Discover
   );
 
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain bg-[var(--color-canvas)]">
+    <div className="min-h-0 w-full min-w-0 flex-1 overflow-x-clip overflow-y-auto overscroll-contain bg-[var(--color-canvas)]">
       <div className="border-b border-[var(--color-border)] bg-[var(--color-canvas)]">
-        <div className="mx-auto flex max-w-[1600px] flex-col gap-3 px-4 py-5 sm:flex-row sm:items-end sm:justify-between sm:gap-4 sm:py-6 md:px-6 lg:px-8">
-          <div className="min-w-0">
+        <div className="mx-auto flex w-full max-w-[var(--max-width-content,1600px)] items-start justify-between gap-3 px-4 py-5 sm:items-end sm:gap-4 sm:py-6 md:px-6 lg:px-8">
+          <div className="min-w-0 flex-1">
             <h1
               ref={resultsHeadingRef}
               className="text-xl font-bold tracking-tight break-words text-[var(--color-ink)] sm:text-2xl md:text-[1.75rem]"
@@ -579,13 +579,13 @@ export function DiscoveryListView({ onSwitchToMap, initialQuery = '' }: Discover
         </div>
       </div>
 
-      <div className="mx-auto flex w-full max-w-[1600px] gap-0 px-0 md:gap-6 md:px-6 lg:px-8">
+      <div className="mx-auto flex w-full min-w-0 max-w-[var(--max-width-content,1600px)] gap-0 px-0 md:gap-6 md:px-6 lg:px-8">
         <aside className="sticky top-0 hidden h-[calc(100dvh-4.5rem)] w-[260px] shrink-0 self-start overflow-y-auto py-6 lg:block">
           {filterPanel}
         </aside>
 
-        <section className="min-w-0 flex-1 px-4 py-5 md:px-0 md:py-6">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+        <section className="min-w-0 flex-1 overflow-x-clip px-4 py-5 md:px-0 md:py-6">
+          <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-center">
             <label className="relative min-w-0 flex-1">
               <Search
                 className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-[var(--color-muted)]"
@@ -612,7 +612,7 @@ export function DiscoveryListView({ onSwitchToMap, initialQuery = '' }: Discover
               ) : null}
             </label>
 
-            <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
+            <div className="flex w-full min-w-0 flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
               <Button
                 type="button"
                 variant="outline"

@@ -90,3 +90,70 @@ export async function uploadImageFiles(files: File[], folder?: string): Promise<
   }
   return uploaded;
 }
+
+/** Register Cloudinary public_ids as pending until a DB commit succeeds. */
+export async function registerPendingUploads(publicIds: string[]): Promise<void> {
+  const ids = [...new Set(publicIds.map((id) => id.trim()).filter(Boolean))];
+  if (ids.length === 0) return;
+  const response = await fetch('/api/cloudinary/pending', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action: 'register', publicIds: ids }),
+  });
+  if (!response.ok) {
+    console.error('[cloudinary] pending register failed', await response.text());
+  }
+}
+
+/** Mark pending uploads as committed after DB persistence succeeds. */
+export async function commitPendingUploads(publicIds: string[]): Promise<void> {
+  const ids = [...new Set(publicIds.map((id) => id.trim()).filter(Boolean))];
+  if (ids.length === 0) return;
+  const response = await fetch('/api/cloudinary/pending', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action: 'commit', publicIds: ids }),
+  });
+  if (!response.ok) {
+    console.error('[cloudinary] pending commit failed', await response.text());
+  }
+}
+
+/**
+ * Best-effort server-side destroy for abandoned / replaced assets.
+ * Never throws — callers use this for compensation paths.
+ */
+export async function destroyCloudinaryAssets(
+  publicIds: string[],
+  options?: { requireUnreferenced?: boolean },
+): Promise<void> {
+  const ids = [...new Set(publicIds.map((id) => id.trim()).filter(Boolean))];
+  if (ids.length === 0) return;
+  try {
+    const response = await fetch('/api/cloudinary/destroy', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        publicIds: ids,
+        requireUnreferenced: options?.requireUnreferenced !== false,
+      }),
+    });
+    if (!response.ok) {
+      console.error('[cloudinary] destroy request failed', await response.text());
+    }
+  } catch (err) {
+    console.error('[cloudinary] destroy network error', err);
+  }
+}
+
+/**
+ * Upload files, register them as pending, and return public IDs for later commit/destroy.
+ */
+export async function uploadImageFilesTracked(
+  files: File[],
+  folder?: string,
+): Promise<UploadedImage[]> {
+  const uploaded = await uploadImageFiles(files, folder);
+  await registerPendingUploads(uploaded.map((image) => image.publicId));
+  return uploaded;
+}

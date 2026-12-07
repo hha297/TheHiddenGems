@@ -3,6 +3,7 @@ export type PublicUserSummary = {
   username: string;
   displayName: string;
   avatarUrl: string | null;
+  coverImageUrl?: string | null;
   bio?: string | null;
 };
 
@@ -42,6 +43,9 @@ export type NotificationType =
   | 'new_follower'
   | 'followed_place'
   | 'followed_contribution'
+  | 'contribution_liked'
+  | 'contribution_commented'
+  | 'place_contribution'
   | 'report_reviewed_action'
   | 'report_reviewed_no_action'
   | 'report_closed'

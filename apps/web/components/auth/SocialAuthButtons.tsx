@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Loader2 } from 'lucide-react';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { cn } from '@/lib/utils';
 
@@ -46,6 +47,7 @@ export function SocialAuthButtons({
       {showGoogle ? (
         <SocialButton
           label={t('continueWithGoogle')}
+          pendingLabel={t('oauthRedirectingGoogle')}
           pending={pending === 'google'}
           disabled={pending != null}
           emphasis={emphasis}
@@ -56,6 +58,7 @@ export function SocialAuthButtons({
       {showGitHub ? (
         <SocialButton
           label={t('continueWithGitHub')}
+          pendingLabel={t('oauthRedirectingGitHub')}
           pending={pending === 'github'}
           disabled={pending != null}
           emphasis={emphasis}
@@ -69,6 +72,7 @@ export function SocialAuthButtons({
 
 function SocialButton({
   label,
+  pendingLabel,
   icon,
   pending,
   disabled,
@@ -76,6 +80,7 @@ function SocialButton({
   onClick,
 }: {
   label: string;
+  pendingLabel: string;
   icon: React.ReactNode;
   pending: boolean;
   disabled: boolean;
@@ -87,6 +92,7 @@ function SocialButton({
       type="button"
       disabled={disabled}
       onClick={onClick}
+      aria-busy={pending || undefined}
       className={cn(
         'inline-flex h-11 w-full cursor-pointer items-center justify-center gap-2.5 rounded-[var(--radius-sm)] px-3 text-sm font-semibold transition',
         'focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]',
@@ -96,8 +102,12 @@ function SocialButton({
           : 'border border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-ink)] hover:border-[var(--color-border-strong)] hover:bg-[var(--color-surface-soft)]',
       )}
     >
-      {icon}
-      <span>{pending ? '…' : label}</span>
+      {pending ? (
+        <Loader2 className="h-[18px] w-[18px] shrink-0 animate-spin" aria-hidden />
+      ) : (
+        icon
+      )}
+      <span>{pending ? pendingLabel : label}</span>
     </button>
   );
 }

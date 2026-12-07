@@ -12,7 +12,6 @@ import {
   ChevronRight,
   CircleHelp,
   Compass,
-  FolderHeart,
   LogIn,
   LogOut,
   Mail,
@@ -81,7 +80,7 @@ export function AccountMenu() {
     <DropdownMenu.Root
       onOpenChange={(open) => {
         if (open && isAuthenticated) {
-          router.prefetch('/profile?tab=collections');
+          router.prefetch('/profile');
         }
       }}
     >
@@ -144,13 +143,6 @@ export function AccountMenu() {
                   onIntent={() => router.prefetch('/collections')}
                 >
                   {t('places:collectionsDiscoverTitle')}
-                </MenuLink>
-                <MenuLink
-                  href="/profile?tab=collections"
-                  icon={<FolderHeart className="h-4 w-4" />}
-                  onIntent={() => router.prefetch('/profile?tab=collections')}
-                >
-                  {t('auth:myCollections')}
                 </MenuLink>
                 <MenuLink href="/settings" icon={<Settings className="h-4 w-4" />}>
                   {t('common:settings')}

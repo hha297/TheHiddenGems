@@ -6,6 +6,7 @@ export type Profile = {
   displayName: string | null;
   bio: string | null;
   avatarUrl: string | null;
+  coverImageUrl: string | null;
   createdAt: ISODateString;
   updatedAt: ISODateString;
 };

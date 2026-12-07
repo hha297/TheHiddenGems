@@ -12,7 +12,10 @@ type RelatedPlacesCarouselProps = {
   className?: string;
 };
 
-/** Up to 3 wider cards visible; arrows + drag/swipe/wheel scroll. */
+/**
+ * Horizontal related-places rail.
+ * Clipped so absolute arrows / wide cards never spill into page chrome.
+ */
 export function RelatedPlacesCarousel({ places, className }: RelatedPlacesCarouselProps) {
   const { t } = useTranslation('common');
   const scrollerRef = useRef<HTMLUListElement | null>(null);
@@ -47,16 +50,15 @@ export function RelatedPlacesCarousel({ places, className }: RelatedPlacesCarous
     };
   }, [places.length, syncEdges]);
 
-  // Prefer horizontal browsing with the mouse wheel while hovered.
   useEffect(() => {
     const el = scrollerRef.current;
     if (!el) return;
     function onWheel(event: WheelEvent) {
       if (!el) return;
+      if (window.matchMedia('(max-width: 767px)').matches) return;
       const dominantX = Math.abs(event.deltaX) > Math.abs(event.deltaY);
       const delta = dominantX ? event.deltaX : event.deltaY;
       if (delta === 0) return;
-      // Only hijack vertical wheel when there is something to scroll sideways.
       if (!dominantX && el.scrollWidth <= el.clientWidth + 4) return;
       event.preventDefault();
       el.scrollLeft += delta;
@@ -68,12 +70,13 @@ export function RelatedPlacesCarousel({ places, className }: RelatedPlacesCarous
   function scrollByPage(direction: -1 | 1) {
     const el = scrollerRef.current;
     if (!el) return;
-    const delta = Math.max(el.clientWidth * 0.92, 240) * direction;
+    const delta = Math.max(el.clientWidth * 0.85, 200) * direction;
     el.scrollBy({ left: delta, behavior: 'smooth' });
   }
 
   function onPointerDown(event: React.PointerEvent<HTMLUListElement>) {
     if (event.button !== 0) return;
+    if (event.pointerType === 'touch') return;
     const el = scrollerRef.current;
     if (!el) return;
     dragRef.current = {
@@ -103,7 +106,6 @@ export function RelatedPlacesCarousel({ places, className }: RelatedPlacesCarous
     if (el?.hasPointerCapture(event.pointerId)) {
       el.releasePointerCapture(event.pointerId);
     }
-    // Block the click that follows a drag so cards don't open accidentally.
     if (drag.moved) {
       const blockClick = (clickEvent: MouseEvent) => {
         clickEvent.preventDefault();
@@ -119,16 +121,8 @@ export function RelatedPlacesCarousel({ places, className }: RelatedPlacesCarous
   if (places.length === 0) return null;
 
   return (
-    <div className={cn('relative overflow-visible', className)}>
-      <div
-        className={cn(
-          'relative overflow-visible',
-          canPrev &&
-            'before:pointer-events-none before:absolute before:inset-y-0 before:left-0 before:z-10 before:w-10 before:bg-gradient-to-r before:from-[var(--color-canvas)] before:to-transparent before:content-[""] sm:before:w-14',
-          canNext &&
-            'after:pointer-events-none after:absolute after:inset-y-0 after:right-0 after:z-10 after:w-10 after:bg-gradient-to-l after:from-[var(--color-canvas)] after:to-transparent after:content-[""] sm:after:w-14',
-        )}
-      >
+    <div className={cn('relative min-w-0', className)}>
+      <div className="min-w-0 overflow-x-clip">
         <ul
           ref={scrollerRef}
           onPointerDown={onPointerDown}
@@ -136,9 +130,8 @@ export function RelatedPlacesCarousel({ places, className }: RelatedPlacesCarous
           onPointerUp={endDrag}
           onPointerCancel={endDrag}
           className={cn(
-            'flex touch-pan-x gap-4 overflow-x-auto scroll-smooth pb-1 select-none',
+            'flex min-w-0 touch-pan-x snap-x snap-mandatory gap-2.5 overflow-x-auto overscroll-x-contain scroll-smooth pb-1 select-none md:gap-3',
             '[scrollbar-width:none] [&::-webkit-scrollbar]:hidden',
-            'snap-x snap-mandatory',
             dragging ? 'cursor-grabbing' : 'cursor-grab',
           )}
         >
@@ -146,49 +139,48 @@ export function RelatedPlacesCarousel({ places, className }: RelatedPlacesCarous
             <li
               key={place.id}
               className={cn(
-                'shrink-0 snap-start',
-                // 1 / 2 / 3 visible — wider cards than the old 4-up grid.
-                'w-[min(100%,18.5rem)] sm:w-[calc((100%-1rem)/2)] lg:w-[calc((100%-2rem)/3)]',
+                'min-w-0 shrink-0 snap-start',
+                'w-[11.25rem] sm:w-[13rem] md:w-[min(16.5rem,calc((100%-0.75rem)/2))] lg:w-[min(17.5rem,calc((100%-1.5rem)/3))]',
               )}
             >
               <PlaceCard variant="compact" place={place} />
             </li>
           ))}
         </ul>
-
-        {places.length > 1 ? (
-          <>
-            <Button
-              type="button"
-              variant="secondary"
-              size="icon"
-              className={cn(
-                'absolute top-1/2 left-0 z-20 h-12 w-12 -translate-x-1/3 -translate-y-1/2 rounded-full border border-[var(--color-border)] bg-[var(--color-surface)]/95 shadow-[var(--shadow-medium)] backdrop-blur-sm sm:h-14 sm:w-14 sm:-translate-x-1/2',
-                !canPrev && 'pointer-events-none opacity-0',
-              )}
-              disabled={!canPrev}
-              aria-label={t('previous')}
-              onClick={() => scrollByPage(-1)}
-            >
-              <ChevronLeft className="h-6 w-6 sm:h-7 sm:w-7" />
-            </Button>
-            <Button
-              type="button"
-              variant="secondary"
-              size="icon"
-              className={cn(
-                'absolute top-1/2 right-0 z-20 h-12 w-12 translate-x-1/3 -translate-y-1/2 rounded-full border border-[var(--color-border)] bg-[var(--color-surface)]/95 shadow-[var(--shadow-medium)] backdrop-blur-sm sm:h-14 sm:w-14 sm:translate-x-1/2',
-                !canNext && 'pointer-events-none opacity-0',
-              )}
-              disabled={!canNext}
-              aria-label={t('next')}
-              onClick={() => scrollByPage(1)}
-            >
-              <ChevronRight className="h-6 w-6 sm:h-7 sm:w-7" />
-            </Button>
-          </>
-        ) : null}
       </div>
+
+      {places.length > 1 ? (
+        <>
+          <Button
+            type="button"
+            variant="secondary"
+            size="icon"
+            className={cn(
+              'absolute top-1/2 left-0 z-10 inline-flex size-10 -translate-x-1/3 -translate-y-1/2 rounded-full border border-[var(--color-border)] bg-[var(--color-surface)]/95 p-0 shadow-[var(--shadow-medium)] backdrop-blur-sm sm:size-11',
+              !canPrev && 'pointer-events-none opacity-0',
+            )}
+            disabled={!canPrev}
+            aria-label={t('previous')}
+            onClick={() => scrollByPage(-1)}
+          >
+            <ChevronLeft className="size-5" />
+          </Button>
+          <Button
+            type="button"
+            variant="secondary"
+            size="icon"
+            className={cn(
+              'absolute top-1/2 right-0 z-10 inline-flex size-10 translate-x-1/3 -translate-y-1/2 rounded-full border border-[var(--color-border)] bg-[var(--color-surface)]/95 p-0 shadow-[var(--shadow-medium)] backdrop-blur-sm sm:size-11',
+              !canNext && 'pointer-events-none opacity-0',
+            )}
+            disabled={!canNext}
+            aria-label={t('next')}
+            onClick={() => scrollByPage(1)}
+          >
+            <ChevronRight className="size-5" />
+          </Button>
+        </>
+      ) : null}
     </div>
   );
 }

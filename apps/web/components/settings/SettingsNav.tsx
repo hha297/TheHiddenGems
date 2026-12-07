@@ -8,7 +8,10 @@ export type SettingsSectionId =
   | 'social'
   | 'notifications'
   | 'appearance'
-  | 'data';
+  | 'map'
+  | 'content'
+  | 'data'
+  | 'help';
 
 type Props = {
   sections: { id: SettingsSectionId; label: string }[];

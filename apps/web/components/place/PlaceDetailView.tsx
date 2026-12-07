@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
+  ArrowLeft,
   Bookmark,
   Car,
   Flag,
@@ -50,7 +51,8 @@ import { getCategoryIcon } from '@/lib/category-icons';
 import { formatPlaceLocationLine } from '@/lib/format-place-location';
 import { formatRelativeTime } from '@/lib/format-relative-time';
 import { prefetchCategoryMarkerImages } from '@/lib/map-category-markers';
-import { buildMapFocusHref, placeDetailToMapSummary } from '@/lib/map-focus';
+import { ShareMenu } from '@/components/share/ShareMenu';
+import { buildAbsoluteMapFocusShareUrl, buildMapFocusHref, placeDetailToMapSummary } from '@/lib/map-focus';
 import {
   buildExternalMapsUrl,
   deleteOwnComment,
@@ -421,24 +423,8 @@ export function PlaceDetailView({ initial, mapboxToken }: PlaceDetailViewProps) 
     setSaveOpen(true);
   }
 
-  async function handleShare() {
-    const url = typeof window !== 'undefined' ? window.location.href : '';
-    try {
-      if (navigator.share) {
-        await navigator.share({ title: data.name, url });
-        return;
-      }
-      await navigator.clipboard.writeText(url);
-      pushToast({ tone: 'success', title: t('places:linkCopied') });
-    } catch {
-      try {
-        await navigator.clipboard.writeText(url);
-        pushToast({ tone: 'success', title: t('places:linkCopied') });
-      } catch {
-        pushToast({ tone: 'error', title: t('places:actionFailed') });
-      }
-    }
-  }
+  const shareUrl =
+    typeof window !== 'undefined' ? buildAbsoluteMapFocusShareUrl(data.id) : '';
 
   function onPickPhotos(files: FileList | null) {
     if (!files) return;
@@ -599,10 +585,23 @@ export function PlaceDetailView({ initial, mapboxToken }: PlaceDetailViewProps) 
   }
 
   return (
-    <div className="min-h-screen bg-[var(--color-canvas)]">
+    <div className="min-h-screen overflow-x-clip bg-[var(--color-canvas)]">
       <SiteHeader contextLabel={data.name} />
 
-      <main className="mx-auto max-w-[1180px] px-4 pt-5 pb-[calc(7rem+env(safe-area-inset-bottom))] sm:px-6 sm:pt-7 lg:px-8 lg:pb-20">
+      <main className="mx-auto w-full min-w-0 max-w-[1180px] overflow-x-clip px-4 pt-3 pb-[calc(7.5rem+env(safe-area-inset-bottom))] sm:px-6 sm:pt-5 lg:px-8 lg:pb-20">
+        <div className="mb-3 sm:mb-4">
+          <Link
+            href="/?view=list"
+            className={cn(
+              iconLabelStartClass,
+              'inline-flex h-9 items-center gap-1.5 rounded-[var(--radius-sm)] px-1.5 text-sm font-semibold text-[var(--color-muted)] transition hover:bg-[var(--color-surface-soft)] hover:text-[var(--color-ink)] focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]',
+            )}
+          >
+            <ArrowLeft className="h-4 w-4" aria-hidden />
+            {t('places:backToList')}
+          </Link>
+        </div>
+
         {/* Hero */}
         <section className="animate-[place-fade-up_0.4s_ease-out]">
           <PlaceGallery
@@ -627,7 +626,7 @@ export function PlaceDetailView({ initial, mapboxToken }: PlaceDetailViewProps) 
         ) : null}
 
         {/* Identity */}
-        <section className="mt-7 animate-[place-fade-up_0.45s_ease-out] sm:mt-9">
+        <section className="mt-4 animate-[place-fade-up_0.45s_ease-out] sm:mt-6">
           <div className="flex flex-wrap items-center gap-2">
             {category ? (
               <span
@@ -809,10 +808,12 @@ export function PlaceDetailView({ initial, mapboxToken }: PlaceDetailViewProps) 
                 <Bookmark className={cn(data.savedByMe && 'fill-current')} />
                 <span>{data.savedByMe ? t('places:saved') : t('places:save')}</span>
               </Button>
-              <Button variant="outline" size="sm" className="h-10 px-4" onClick={() => void handleShare()}>
-                <Share2 />
-                <span>{t('places:share')}</span>
-              </Button>
+              <ShareMenu title={data.name} url={shareUrl || buildAbsoluteMapFocusShareUrl(data.id)}>
+                <Button variant="outline" size="sm" className="h-10 px-4" type="button">
+                  <Share2 />
+                  <span>{t('places:share')}</span>
+                </Button>
+              </ShareMenu>
             </div>
           </div>
         </section>
@@ -1375,20 +1376,20 @@ export function PlaceDetailView({ initial, mapboxToken }: PlaceDetailViewProps) 
         ) : null}
 
         {data.related.length > 0 ? (
-          <section className="mt-16 border-t border-[var(--color-border)]/80 pt-12">
-            <div className="flex flex-wrap items-end justify-between gap-3">
-              <h2 className="text-2xl font-semibold tracking-tight text-[var(--color-ink)]">
+          <section className="mt-8 border-t border-[var(--color-border)]/80 pt-6 sm:mt-10 sm:pt-8">
+            <div className="flex flex-wrap items-end justify-between gap-2">
+              <h2 className="text-xl font-semibold tracking-tight text-[var(--color-ink)] sm:text-2xl">
                 {t('places:discoverMore')}
               </h2>
               <Link
                 href={`/places/${data.slug}/related`}
-                className="inline-flex h-10 items-center rounded-[var(--radius-sm)] bg-[var(--color-primary)] px-3.5 text-sm font-semibold text-[var(--color-on-primary)] transition hover:bg-[var(--color-primary-hover)] focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]"
+                className="inline-flex h-9 items-center px-1 text-sm font-semibold text-[var(--color-primary)] transition hover:text-[var(--color-primary-hover)] hover:underline focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]"
               >
                 {t('places:seeAll')}
               </Link>
             </div>
             <RelatedPlacesCarousel
-              className="mt-6"
+              className="mt-3 -mx-1 sm:mt-4 sm:mx-0"
               places={data.related.map((place) => ({
                 id: place.id,
                 slug: place.slug,
@@ -1405,14 +1406,14 @@ export function PlaceDetailView({ initial, mapboxToken }: PlaceDetailViewProps) 
         ) : null}
       </main>
 
-      <div className="fixed inset-x-0 bottom-0 z-40 border-t border-[var(--color-border)]/80 bg-[var(--color-surface)]/95 px-3 pt-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] backdrop-blur-md lg:hidden">
-        <div className="mx-auto grid max-w-lg grid-cols-3 gap-1.5 sm:gap-2">
+      <div className="fixed inset-x-0 bottom-0 z-[60] border-t border-[var(--color-border)]/80 bg-[var(--color-surface)]/95 px-3 pt-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] backdrop-blur-md lg:hidden">
+        <div className="mx-auto grid w-full max-w-lg grid-cols-3 gap-1.5 sm:gap-2">
           <Button
             variant={data.likedByMe ? 'primary' : 'outline'}
             className="h-11 min-w-0 px-2"
             onClick={() => void handleLikePlace()}
           >
-            <Heart className={cn(data.likedByMe && 'fill-current')} />
+            <Heart className={cn('h-4 w-4 shrink-0', data.likedByMe && 'fill-current')} />
             <span className="truncate text-xs sm:text-sm">
               {data.likeCount > 0 ? data.likeCount : t('places:like')}
             </span>
@@ -1422,15 +1423,17 @@ export function PlaceDetailView({ initial, mapboxToken }: PlaceDetailViewProps) 
             className="h-11 min-w-0 px-2"
             onClick={() => handleSavePlace()}
           >
-            <Bookmark className={cn(data.savedByMe && 'fill-current')} />
+            <Bookmark className={cn('h-4 w-4 shrink-0', data.savedByMe && 'fill-current')} />
             <span className="truncate text-xs sm:text-sm">
               {data.savedByMe ? t('places:saved') : t('places:save')}
             </span>
           </Button>
-          <Button variant="outline" className="h-11 min-w-0 px-2" onClick={() => void handleShare()}>
-            <Share2 />
-            <span className="truncate text-xs sm:text-sm">{t('places:share')}</span>
-          </Button>
+          <ShareMenu title={data.name} url={shareUrl || buildAbsoluteMapFocusShareUrl(data.id)}>
+            <Button variant="outline" className="h-11 min-w-0 px-2" type="button">
+              <Share2 className="h-4 w-4 shrink-0" />
+              <span className="truncate text-xs sm:text-sm">{t('places:share')}</span>
+            </Button>
+          </ShareMenu>
         </div>
       </div>
 

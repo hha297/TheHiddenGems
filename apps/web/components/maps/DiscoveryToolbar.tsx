@@ -19,7 +19,7 @@ import { SearchableSelect } from '@/components/ui/searchable-select';
 import { fetchCities, fetchRegions, prefetchCities, prefetchRegions } from '@/lib/geo/client';
 import { geoProvider } from '@/lib/geo';
 import type { GeoCity, GeoRegion } from '@/lib/geo/types';
-import { getCategoryIcon } from '@/lib/category-icons';
+import { CategoryMarkerIcon } from '@/components/maps/CategoryMarkerIcon';
 import { MAP_OVERLAY } from '@/lib/map-overlay';
 import { cn } from '@/lib/utils';
 
@@ -97,8 +97,6 @@ export function DiscoveryToolbar({
 
   const selectedCategory =
     activeCategories.length === 1 ? getCategoryBySlug(activeCategories[0]!) : null;
-  const SelectedIcon =
-    (selectedCategory ? getCategoryIcon(selectedCategory.icon) : null) ?? LayoutGrid;
 
   const categoryTriggerLabel = allPlacesActive
     ? t('navigation:allPlaces')
@@ -374,43 +372,36 @@ export function DiscoveryToolbar({
               allPlacesActive ? floatingChipIdle : floatingChipActive,
             )}
           >
-            <SelectedIcon className="shrink-0 opacity-80" aria-hidden />
+            {selectedCategory ? (
+              <CategoryMarkerIcon slug={selectedCategory.slug} size={20} selected />
+            ) : (
+              <LayoutGrid className="shrink-0 opacity-80" aria-hidden />
+            )}
             <span className="min-w-0 truncate">{categoryTriggerLabel}</span>
             <ChevronDown className="ml-auto shrink-0 opacity-70" aria-hidden />
           </button>
 
-          <Popover.Root open={filtersOpen} onOpenChange={openFilters}>
-            <Popover.Trigger asChild>
-              <button
-                type="button"
-                aria-label={t('navigation:filters')}
-                className={cn(
-                  floatingBtnBase,
-                  'shrink-0 px-2.5',
-                  advancedActiveCount > 0 ? floatingChipActive : floatingChipIdle,
-                )}
-              >
-                <Filter aria-hidden />
-                {advancedActiveCount > 0 ? (
-                  <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-[var(--color-surface)] px-1 text-xs font-semibold">
-                    {advancedActiveCount}
-                  </span>
-                ) : (
-                  <span className="hidden min-[380px]:inline">{t('navigation:filters')}</span>
-                )}
-              </button>
-            </Popover.Trigger>
-            <Popover.Portal>
-              <Popover.Content
-                align="start"
-                sideOffset={8}
-                collisionPadding={12}
-                className="z-[60] w-[min(100vw-1.5rem,22rem)] rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface)] p-4 shadow-[var(--shadow-medium)]"
-              >
-                {filtersPanel}
-              </Popover.Content>
-            </Popover.Portal>
-          </Popover.Root>
+          <button
+            type="button"
+            aria-label={t('navigation:filters')}
+            aria-haspopup="dialog"
+            aria-expanded={filtersOpen}
+            onClick={() => openFilters(true)}
+            className={cn(
+              floatingBtnBase,
+              'shrink-0 px-2.5',
+              advancedActiveCount > 0 ? floatingChipActive : floatingChipIdle,
+            )}
+          >
+            <Filter aria-hidden />
+            {advancedActiveCount > 0 ? (
+              <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-[var(--color-surface)] px-1 text-xs font-semibold">
+                {advancedActiveCount}
+              </span>
+            ) : (
+              <span className="hidden min-[380px]:inline">{t('navigation:filters')}</span>
+            )}
+          </button>
 
           <BottomSheet
             open={categorySheetOpen}
@@ -439,7 +430,6 @@ export function DiscoveryToolbar({
               {PLACE_CATEGORIES.map((category) => {
                 const active =
                   activeCategories.length === 1 && activeCategories[0] === category.slug;
-                const Icon = getCategoryIcon(category.icon);
                 return (
                   <button
                     key={category.slug}
@@ -452,7 +442,7 @@ export function DiscoveryToolbar({
                         : 'border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-body)] hover:border-[var(--color-border-strong)] hover:bg-[var(--color-surface-soft)]',
                     )}
                   >
-                    {Icon ? <Icon className="h-5 w-5 opacity-90" aria-hidden /> : null}
+                    <CategoryMarkerIcon slug={category.slug} size={36} selected={active} />
                     <span className="text-[12px] font-semibold leading-tight">
                       {t(`categories:${category.labelKey}`)}
                     </span>
@@ -460,6 +450,16 @@ export function DiscoveryToolbar({
                 );
               })}
             </div>
+          </BottomSheet>
+
+          <BottomSheet
+            open={filtersOpen}
+            onOpenChange={openFilters}
+            title={t('navigation:filters')}
+            closeLabel={t('common:close')}
+            desktopMaxWidthClassName="md:mx-auto md:max-w-md"
+          >
+            <div className="pb-3">{filtersPanel}</div>
           </BottomSheet>
         </div>
       ) : (
@@ -476,7 +476,6 @@ export function DiscoveryToolbar({
 
             {popular.map((category) => {
               const active = activeCategories.includes(category.slug);
-              const Icon = getCategoryIcon(category.icon);
               return (
                 <button
                   key={category.slug}
@@ -486,24 +485,10 @@ export function DiscoveryToolbar({
                     tabBase,
                     !active &&
                       'border-[var(--color-border)]/80 bg-[var(--color-surface)] text-[var(--color-body)] hover:border-[var(--color-border-strong)] hover:text-[var(--color-ink)]',
+                    active && 'border-[var(--color-primary)] bg-[var(--color-primary-soft)] text-[var(--color-primary)]',
                   )}
-                  style={
-                    active
-                      ? {
-                          borderColor: category.color,
-                          backgroundColor: `color-mix(in srgb, ${category.color} 16%, var(--color-surface))`,
-                          color: category.color,
-                        }
-                      : undefined
-                  }
                 >
-                  <span
-                    className="inline-flex size-5 shrink-0 items-center justify-center rounded-[5px] p-1 text-white"
-                    style={{ backgroundColor: category.color }}
-                    aria-hidden
-                  >
-                    {Icon ? <Icon className="size-3 opacity-95" strokeWidth={2.35} /> : null}
-                  </span>
+                  <CategoryMarkerIcon slug={category.slug} size={18} selected={active} />
                   <span>{t(`categories:${category.labelKey}`)}</span>
                 </button>
               );
@@ -537,7 +522,6 @@ export function DiscoveryToolbar({
                   <div className="flex flex-col gap-1.5">
                   {moreCategories.map((category) => {
                     const active = activeCategories.includes(category.slug);
-                    const Icon = getCategoryIcon(category.icon);
                     return (
                       <button
                         key={category.slug}
@@ -547,26 +531,11 @@ export function DiscoveryToolbar({
                           iconLabelClass,
                           'h-auto w-full cursor-pointer justify-start gap-2.5 rounded-[var(--radius-sm)] border px-3 py-2.5 text-left text-sm',
                           active
-                            ? 'shadow-[var(--shadow-low)]'
+                            ? 'border-[var(--color-primary)] bg-[var(--color-primary-soft)] text-[var(--color-primary)] shadow-[var(--shadow-low)]'
                             : 'border-transparent text-[var(--color-body)] hover:bg-[var(--color-surface-soft)] hover:text-[var(--color-ink)]',
                         )}
-                        style={
-                          active
-                            ? {
-                                borderColor: category.color,
-                                backgroundColor: `color-mix(in srgb, ${category.color} 16%, var(--color-surface))`,
-                                color: category.color,
-                              }
-                            : undefined
-                        }
                       >
-                        <span
-                          className="inline-flex size-6 shrink-0 items-center justify-center rounded-[6px] text-white"
-                          style={{ backgroundColor: category.color }}
-                          aria-hidden
-                        >
-                          {Icon ? <Icon className="size-3.5 opacity-95" /> : null}
-                        </span>
+                        <CategoryMarkerIcon slug={category.slug} size={24} selected={active} />
                         <span className={cn('font-medium', !active && 'text-[var(--color-ink)]')}>
                           {t(`categories:${category.labelKey}`)}
                         </span>
@@ -580,32 +549,22 @@ export function DiscoveryToolbar({
           </div>
 
           <div className="flex shrink-0 items-center gap-2">
-            <Popover.Root open={filtersOpen} onOpenChange={openFilters}>
-              <Popover.Trigger asChild>
-                <button
-                  type="button"
-                  aria-label={t('navigation:filters')}
-                  className={cn(tabBase, advancedActiveCount > 0 ? tabActive : tabIdle)}
-                >
-                  <Filter aria-hidden />
-                  <span>{t('navigation:filters')}</span>
-                  {advancedActiveCount > 0 ? (
-                    <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-[var(--radius-xs)] bg-[var(--color-on-primary)]/15 px-1 text-[11px] font-semibold">
-                      {advancedActiveCount}
-                    </span>
-                  ) : null}
-                </button>
-              </Popover.Trigger>
-              <Popover.Portal>
-                <Popover.Content
-                  align="end"
-                  sideOffset={8}
-                  className="z-[60] w-[min(100vw-1.5rem,22rem)] rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface)] p-4 shadow-[var(--shadow-medium)]"
-                >
-                  {filtersPanel}
-                </Popover.Content>
-              </Popover.Portal>
-            </Popover.Root>
+            <button
+              type="button"
+              aria-label={t('navigation:filters')}
+              aria-haspopup="dialog"
+              aria-expanded={filtersOpen}
+              onClick={() => openFilters(true)}
+              className={cn(tabBase, advancedActiveCount > 0 ? tabActive : tabIdle)}
+            >
+              <Filter aria-hidden />
+              <span>{t('navigation:filters')}</span>
+              {advancedActiveCount > 0 ? (
+                <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-[var(--radius-xs)] bg-[var(--color-on-primary)]/15 px-1 text-[11px] font-semibold">
+                  {advancedActiveCount}
+                </span>
+              ) : null}
+            </button>
 
             {(activeCategories.length > 0 || advancedActiveCount > 0) && (
               <button
@@ -621,6 +580,16 @@ export function DiscoveryToolbar({
               </button>
             )}
           </div>
+
+          <BottomSheet
+            open={filtersOpen}
+            onOpenChange={openFilters}
+            title={t('navigation:filters')}
+            closeLabel={t('common:close')}
+            desktopMaxWidthClassName="md:mx-auto md:max-w-md"
+          >
+            <div className="pb-3">{filtersPanel}</div>
+          </BottomSheet>
         </div>
       )}
     </div>

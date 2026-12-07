@@ -12,15 +12,16 @@
   --color-accent-soft: #edf5df;
   --color-accent-warm: #c9784e;
 
-  /* Surfaces */
-  --color-canvas: #f3f2ea;
+  /* Surfaces — cooler neutrals for light mode */
+  --color-canvas: #f5f6f3;
   --color-surface: #ffffff;
-  --color-surface-soft: #e9eae1;
-  --color-surface-muted: #e5e8dd;
+  --color-surface-soft: #eef0ec;
+  --color-surface-muted: #e6e8e3;
   --color-surface-dark: #242820;
-  --color-border: #d9dcd1;
-  --color-border-strong: #b9bfb2;
+  --color-border: #d5d8d1;
+  --color-border-strong: #b4b9af;
   --color-overlay: rgba(20, 28, 22, 0.48);
+  --max-width-content: 1600px;
 
   /* Text */
   --color-ink: #242820;

@@ -11,6 +11,7 @@ import {
   type ContributeAction,
 } from '@/components/layout/ContributeMenu';
 import { SearchField, type SearchHit } from '@/components/layout/SearchField';
+import { AppContentContainer } from '@/components/layout/AppContentContainer';
 import { Button } from '@/components/ui/button';
 import { useAppChrome } from '@/components/providers/AppProviders';
 
@@ -36,7 +37,7 @@ export function AppNavbar({
 
   return (
     <header className="z-[40] border-b border-[var(--color-border)] bg-[var(--color-surface)]">
-      <div className="relative mx-auto flex max-w-[1600px] flex-nowrap items-center gap-2 px-3 py-2 md:gap-3 md:px-5">
+      <AppContentContainer className="relative flex flex-nowrap items-center gap-2 px-3 py-2 md:gap-3 md:px-5">
         {/* Left — brand (icon-only on mobile) */}
         <BrandMark
           priority
@@ -96,7 +97,7 @@ export function AppNavbar({
 
           <AccountMenu />
         </div>
-      </div>
+      </AppContentContainer>
     </header>
   );
 }

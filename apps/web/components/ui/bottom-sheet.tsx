@@ -21,13 +21,19 @@ type BottomSheetProps = {
   /** Accessible label for the close control */
   closeLabel: string;
   className?: string;
+  /**
+   * Desktop: constrain width and center the sheet (still slides from bottom).
+   * Mobile always uses full width.
+   */
+  desktopMaxWidthClassName?: string;
 };
 
 const DISMISS_DRAG_PX = 88;
 
 /**
  * Mobile-first bottom sheet built on Radix Dialog.
- * Supports overlay dismiss, close button, and drag-down on the handle.
+ * Supports overlay dismiss, close button, Escape, and drag-down on the handle.
+ * On md+ screens the panel is centered with a sensible max width.
  */
 export function BottomSheet({
   open,
@@ -37,6 +43,7 @@ export function BottomSheet({
   children,
   closeLabel,
   className,
+  desktopMaxWidthClassName = 'md:mx-auto md:max-w-lg md:rounded-t-[var(--radius-xl)]',
 }: BottomSheetProps) {
   const [dragY, setDragY] = useState(0);
   const [dragging, setDragging] = useState(false);
@@ -88,16 +95,22 @@ export function BottomSheet({
         />
         <Dialog.Content
           className={cn(
-            'fixed inset-x-0 bottom-0 z-[81] flex max-h-[min(88dvh,40rem)] flex-col',
+            'fixed inset-x-0 bottom-0 z-[81] flex w-full max-h-[min(88dvh,40rem)] flex-col',
             'rounded-t-[var(--radius-xl)] border border-[var(--color-border)] border-b-0',
             'bg-[var(--color-surface)] shadow-[var(--shadow-high)]',
             'pb-[max(0.75rem,env(safe-area-inset-bottom))] outline-none',
             'data-[state=open]:animate-[sheet-slide-in_220ms_cubic-bezier(0.22,1,0.36,1)]',
             'data-[state=closed]:animate-[sheet-slide-out_160ms_ease-in]',
+            'md:max-h-[min(72dvh,36rem)]',
+            desktopMaxWidthClassName,
             className,
           )}
           style={dragY ? { transform: `translateY(${dragY}px)` } : undefined}
           onCloseAutoFocus={(event) => event.preventDefault()}
+          onInteractOutside={(event) => {
+            // Allow dismiss; map under overlay should not receive clicks while open.
+            void event;
+          }}
         >
           <div
             className="flex cursor-grab touch-none flex-col items-center pt-2.5 pb-1 active:cursor-grabbing"

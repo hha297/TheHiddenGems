@@ -17,22 +17,23 @@ import {
   FolderHeart,
   Filter,
   LocateFixed,
-  RotateCcw,
   Search,
   X,
 } from 'lucide-react';
 import { CollectionCard } from '@/components/collections/CollectionCard';
+import { AppContentContainer } from '@/components/layout/AppContentContainer';
 import { SiteHeader } from '@/components/layout/SiteHeader';
 import { PublicFooter } from '@/components/marketing/PublicFooter';
 import { Button } from '@/components/ui/button';
 import { CountryFlag } from '@/components/ui/country-flag';
 import { iconLabelClass } from '@/components/ui/icon-label';
+import { SearchableSelect } from '@/components/ui/searchable-select';
 import { Select } from '@/components/ui/select';
+import { Skeleton } from '@/components/ui/skeleton';
 import { track } from '@/lib/analytics';
 import {
   BROWSE_COLLECTIONS_SORT_OPTIONS,
   browseCollections,
-  fetchCollectionCountryFacets,
   fetchFeaturedCollections,
   type BrowseCollectionsSort,
   type CollectionDiscoveryCard,
@@ -43,10 +44,16 @@ import {
   type CollectionDiscoveryThemeId,
 } from '@/lib/collection-discovery-themes';
 import { getCategoryIcon } from '@/lib/category-icons';
+import { formatCountryName } from '@/lib/format-place-location';
+import { geoProvider } from '@/lib/geo';
 import { cn } from '@/lib/utils';
 
 const PAGE_SIZE = 24;
 const NEAR_RADIUS_M = 75000;
+
+/** Fills the row: one card expands; many cards share space evenly. */
+const CARD_GRID =
+  'grid grid-cols-1 gap-5 sm:grid-cols-[repeat(auto-fit,minmax(min(100%,18rem),1fr))]';
 
 type SectionKey = 'featured' | 'trending' | 'recent' | 'explore';
 
@@ -68,12 +75,13 @@ function parseMinPlaces(raw: string | null): number | null {
 }
 
 export function CollectionsDiscoveryView() {
-  const { t } = useTranslation(['places', 'auth', 'common', 'navigation']);
+  const { t, i18n } = useTranslation(['places', 'auth', 'common', 'navigation']);
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const requestIdRef = useRef(0);
   const openedTracked = useRef(false);
+  const locale = i18n.language || 'en';
 
   const q = searchParams.get('q') ?? '';
   const themeId = searchParams.get('theme') as CollectionDiscoveryThemeId | null;
@@ -94,7 +102,6 @@ export function CollectionsDiscoveryView() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [filtersOpen, setFiltersOpen] = useState(false);
-  const [countries, setCountries] = useState<Array<{ code: string; count: number }>>([]);
   const [nearCoords, setNearCoords] = useState<{ lat: number; lng: number } | null>(null);
   const [nearError, setNearError] = useState<string | null>(null);
   const [locating, setLocating] = useState(false);
@@ -140,21 +147,6 @@ export function CollectionsDiscoveryView() {
     }, 320);
     return () => window.clearTimeout(handle);
   }, [searchInput, q, updateParams]);
-
-  useEffect(() => {
-    let cancelled = false;
-    async function loadFacets() {
-      const facets = await fetchCollectionCountryFacets({
-        q: q || undefined,
-        categories: theme?.categorySlugs,
-      });
-      if (!cancelled) setCountries(facets);
-    }
-    void loadFacets();
-    return () => {
-      cancelled = true;
-    };
-  }, [q, theme]);
 
   useEffect(() => {
     if (!near) {
@@ -252,7 +244,12 @@ export function CollectionsDiscoveryView() {
   const activeFilterCount = [country, locality, minPlaces, near || null].filter(Boolean).length;
 
   const chips = useMemo(() => {
-    const items: Array<{ id: string; label: string; onRemove: () => void }> = [];
+    const items: Array<{
+      id: string;
+      label: string;
+      code?: string;
+      onRemove: () => void;
+    }> = [];
     if (theme) {
       items.push({
         id: 'theme',
@@ -266,7 +263,8 @@ export function CollectionsDiscoveryView() {
     if (country) {
       items.push({
         id: 'country',
-        label: country,
+        label: formatCountryName(country, locale) ?? country,
+        code: country,
         onRemove: () => updateParams({ country: null }),
       });
     }
@@ -292,7 +290,31 @@ export function CollectionsDiscoveryView() {
       });
     }
     return items;
-  }, [theme, country, locality, minPlaces, near, t, updateParams]);
+  }, [theme, country, locality, minPlaces, near, t, updateParams, locale]);
+
+  const countryOptions = useMemo(() => {
+    return geoProvider
+      .listCountries()
+      .filter((entry) => entry.isIso)
+      .map((entry) => {
+        const name = formatCountryName(entry.code, locale) ?? entry.name;
+        return {
+          value: entry.code,
+          label: name,
+          keywords: [
+            entry.code,
+            entry.name,
+            entry.officialName,
+            name,
+            ...(entry.aliases ?? []),
+          ]
+            .filter(Boolean)
+            .join(' '),
+          leading: <CountryFlag code={entry.code} title={name} />,
+        };
+      })
+      .sort((a, b) => a.label.localeCompare(b.label, locale));
+  }, [locale]);
 
   function onSearchSubmit(event: FormEvent) {
     event.preventDefault();
@@ -329,26 +351,38 @@ export function CollectionsDiscoveryView() {
     options?: { featuredLayout?: boolean },
   ) {
     if (items.length === 0) return null;
+    const featuredLead = Boolean(options?.featuredLayout && items[0]);
+    const rest = featuredLead ? items.slice(1) : items;
+
     return (
       <section key={key} className="space-y-5">
-        <h2 className="text-xl font-semibold tracking-tight text-[var(--color-ink)]">{title}</h2>
-        <div
-          className={cn(
-            'grid gap-5',
-            options?.featuredLayout
-              ? 'grid-cols-1'
-              : 'grid-cols-1 sm:grid-cols-2 xl:grid-cols-3',
-          )}
-        >
-          {items.map((collection, index) => (
-            <CollectionCard
-              key={`${key}-${collection.id}`}
-              collection={collection}
-              featured={Boolean(options?.featuredLayout && index === 0)}
-              onSavedChange={markSaved}
-            />
-          ))}
+        <div className="flex items-end justify-between gap-3 border-b border-[var(--color-border)] pb-3">
+          <h2 className="text-lg font-semibold tracking-tight text-[var(--color-ink)] sm:text-xl">
+            {title}
+          </h2>
+          <span className="text-xs tabular-nums text-[var(--color-muted)]">{items.length}</span>
         </div>
+
+        {featuredLead ? (
+          <CollectionCard
+            collection={items[0]!}
+            featured
+            onSavedChange={markSaved}
+            className="w-full"
+          />
+        ) : null}
+
+        {rest.length > 0 ? (
+          <div className={CARD_GRID}>
+            {rest.map((collection) => (
+              <CollectionCard
+                key={`${key}-${collection.id}`}
+                collection={collection}
+                onSavedChange={markSaved}
+              />
+            ))}
+          </div>
+        ) : null}
       </section>
     );
   }
@@ -360,223 +394,266 @@ export function CollectionsDiscoveryView() {
     <div className="flex min-h-dvh flex-col bg-[var(--color-canvas)] text-[var(--color-ink)]">
       <SiteHeader contextLabel={t('places:collectionsDiscoverTitle')} />
 
-      <main className="mx-auto flex w-full max-w-[1120px] flex-1 flex-col px-4 pt-8 pb-16 sm:px-6 lg:px-8">
-        {/* Intro */}
-        <header className="mb-8 max-w-2xl">
-          <div className="flex flex-wrap items-baseline gap-x-4 gap-y-2">
-            <h1 className="text-[2rem] leading-tight tracking-tight text-[var(--color-ink)] sm:text-[2.35rem]">
-              {t('places:collectionsDiscoverTitle')}
-            </h1>
+      <AppContentContainer
+        as="main"
+        className="flex flex-1 flex-col px-4 pt-8 pb-16 sm:px-6 lg:px-8"
+      >
+        {/* Hero — one composition */}
+        <header className="mb-8 space-y-5">
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div className="min-w-0 max-w-2xl space-y-3">
+              <p className="text-[11px] font-semibold tracking-[0.12em] text-[var(--color-primary)] uppercase">
+                {t('places:collectionsDiscoverEyebrow', { defaultValue: 'Curated discoveries' })}
+              </p>
+              <h1 className="text-3xl leading-[1.08] font-semibold tracking-tight text-[var(--color-ink)] sm:text-4xl">
+                {t('places:collectionsDiscoverTitle')}
+              </h1>
+              <p className="text-[15px] leading-relaxed text-[var(--color-body)] sm:text-base">
+                {t('places:collectionsDiscoverSubtitle')}
+              </p>
+            </div>
             <Link
               href="/profile?tab=collections"
               className={cn(
                 iconLabelClass,
-                'text-sm font-semibold text-[var(--color-primary)] hover:underline',
+                'shrink-0 rounded-[var(--radius-sm)] border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-sm font-semibold text-[var(--color-primary)] transition hover:border-[var(--color-border-strong)] hover:bg-[var(--color-surface-soft)]',
               )}
             >
               <FolderHeart className="h-4 w-4" />
               {t('auth:myCollections')}
             </Link>
           </div>
-          <p className="mt-3 text-[15px] leading-relaxed text-[var(--color-muted)] sm:text-base">
-            {t('places:collectionsDiscoverSubtitle')}
-          </p>
-        </header>
 
-        {/* Search + controls — one aligned stack */}
-        <form onSubmit={onSearchSubmit} className="mb-6 space-y-3" role="search">
-          <label className="relative block">
-            <span className="sr-only">{t('places:collectionsSearchPlaceholder')}</span>
-            <Search className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-[var(--color-muted)]" />
-            <input
-              value={searchInput}
-              onChange={(event) => setSearchInput(event.target.value)}
-              placeholder={t('places:collectionsSearchPlaceholder')}
-              className="h-12 w-full rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface)] pr-11 pl-11 text-sm text-[var(--color-ink)] outline-none transition placeholder:text-[var(--color-muted)] focus-visible:border-[var(--color-primary)] focus-visible:shadow-[var(--focus-ring)]"
-            />
-            {searchInput ? (
-              <button
-                type="button"
-                className="absolute top-1/2 right-2.5 inline-flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-[var(--radius-sm)] text-[var(--color-muted)] hover:bg-[var(--color-surface-muted)] hover:text-[var(--color-ink)]"
-                aria-label={t('common:clear')}
-                onClick={() => {
-                  setSearchInput('');
-                  updateParams({ q: null });
-                }}
-              >
-                <X className="h-4 w-4" />
-              </button>
-            ) : null}
-          </label>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="min-w-[11rem] flex-1 sm:max-w-[14rem] sm:flex-none">
-              <Select
-                value={sort}
-                onValueChange={(value) => {
-                  track('collection_filter_applied', { filter: 'sort', value });
-                  updateParams({ sort: value === 'recommended' ? null : value });
-                }}
-                aria-label={t('places:collectionsSortLabel')}
-                options={BROWSE_COLLECTIONS_SORT_OPTIONS.map((option) => ({
-                  value: option.value,
-                  label: t(`places:${option.labelKey}`),
-                }))}
+          {/* Search + themes + filters as one linked control surface */}
+          <form
+            onSubmit={onSearchSubmit}
+            className="overflow-hidden rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-surface)] shadow-[var(--shadow-low)]"
+            role="search"
+          >
+            <label className="relative block border-b border-[var(--color-border)]">
+              <span className="sr-only">{t('places:collectionsSearchPlaceholder')}</span>
+              <Search className="pointer-events-none absolute top-1/2 left-4 h-4 w-4 -translate-y-1/2 text-[var(--color-muted)]" />
+              <input
+                value={searchInput}
+                onChange={(event) => setSearchInput(event.target.value)}
+                placeholder={t('places:collectionsSearchPlaceholder')}
+                className="h-14 w-full bg-transparent pr-12 pl-12 text-sm text-[var(--color-ink)] outline-none placeholder:text-[var(--color-muted)]"
               />
-            </div>
-
-            <Button
-              type="button"
-              variant="outline"
-              className={cn(iconLabelClass, 'h-11')}
-              aria-expanded={filtersOpen}
-              onClick={() => setFiltersOpen((open) => !open)}
-            >
-              <Filter className="h-4 w-4" />
-              {t('navigation:filters')}
-              {activeFilterCount > 0 ? (
-                <span className="rounded-full bg-[var(--color-primary)] px-1.5 text-[10px] font-bold text-[var(--color-on-primary)]">
-                  {activeFilterCount}
-                </span>
-              ) : null}
-            </Button>
-
-            <Button
-              type="button"
-              variant={near ? 'primary' : 'outline'}
-              className={cn(iconLabelClass, 'h-11')}
-              disabled={locating}
-              onClick={() => {
-                track('collection_filter_applied', { filter: 'near', value: near ? null : '1' });
-                updateParams({ near: near ? null : '1' });
-              }}
-            >
-              <LocateFixed className="h-4 w-4" />
-              {t('places:collectionsNearYou')}
-            </Button>
-          </div>
-
-          {filtersOpen ? (
-            <div className="grid gap-4 rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface)] p-4 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
-              <label className="space-y-1.5 text-sm">
-                <span className="font-medium text-[var(--color-body)]">
-                  {t('places:collectionsFilterCountry')}
-                </span>
-                <Select
-                  value={country ?? 'any'}
-                  onValueChange={(value) => {
-                    const next = value === 'any' ? null : value;
-                    track('collection_filter_applied', { filter: 'country', value: next });
-                    updateParams({ country: next });
+              {searchInput ? (
+                <button
+                  type="button"
+                  className="absolute top-1/2 right-3 inline-flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-[var(--radius-sm)] text-[var(--color-muted)] hover:bg-[var(--color-surface-muted)] hover:text-[var(--color-ink)]"
+                  aria-label={t('common:clear')}
+                  onClick={() => {
+                    setSearchInput('');
+                    updateParams({ q: null });
                   }}
-                  options={[
-                    { value: 'any', label: t('places:collectionsAnyCountry') },
-                    ...countries.map((item) => ({
-                      value: item.code,
-                      label: `${item.code} (${item.count})`,
-                    })),
-                  ]}
-                />
-              </label>
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              ) : null}
+            </label>
 
-              <label className="space-y-1.5 text-sm">
-                <span className="font-medium text-[var(--color-body)]">
-                  {t('places:collectionsFilterMinPlaces')}
-                </span>
+            <div className="flex flex-wrap items-center gap-2 border-b border-[var(--color-border)] px-3 py-3 sm:px-4">
+              <div className="w-full min-w-[12rem] sm:w-[14rem] sm:flex-none">
                 <Select
-                  value={minPlaces ? String(minPlaces) : 'any'}
-                  onValueChange={(value) =>
-                    updateParams({ minPlaces: value === 'any' ? null : value })
-                  }
-                  options={[
-                    { value: 'any', label: t('places:collectionsAnySize') },
-                    { value: '3', label: t('places:collectionsMinPlacesChip', { count: 3 }) },
-                    { value: '5', label: t('places:collectionsMinPlacesChip', { count: 5 }) },
-                    { value: '10', label: t('places:collectionsMinPlacesChip', { count: 10 }) },
-                  ]}
+                  value={sort}
+                  onValueChange={(value) => {
+                    track('collection_filter_applied', { filter: 'sort', value });
+                    updateParams({ sort: value === 'recommended' ? null : value });
+                  }}
+                  aria-label={t('places:collectionsSortLabel')}
+                  options={BROWSE_COLLECTIONS_SORT_OPTIONS.map((option) => ({
+                    value: option.value,
+                    label: t(`places:${option.labelKey}`),
+                  }))}
                 />
-              </label>
+              </div>
 
               <Button
                 type="button"
-                variant="ghost"
-                className={cn(iconLabelClass, 'justify-self-start')}
-                onClick={clearAllFilters}
+                variant="outline"
+                className="h-11 gap-2"
+                aria-expanded={filtersOpen}
+                onClick={() => setFiltersOpen((open) => !open)}
               >
-                <RotateCcw className="h-4 w-4" />
-                {t('common:clearAll')}
+                <span className={cn(iconLabelClass, 'gap-1.5')}>
+                  <Filter className="h-4 w-4" />
+                  <span>{t('navigation:filters')}</span>
+                </span>
+                {activeFilterCount > 0 ? (
+                  <span
+                    className="inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-[var(--color-accent)] px-1.5 text-[11px] font-bold leading-none text-[var(--color-ink)] tabular-nums no-underline"
+                    aria-hidden
+                  >
+                    {activeFilterCount}
+                  </span>
+                ) : null}
+              </Button>
+
+              <Button
+                type="button"
+                variant={near ? 'primary' : 'outline'}
+                className={cn(iconLabelClass, 'h-11')}
+                disabled={locating}
+                onClick={() => {
+                  track('collection_filter_applied', { filter: 'near', value: near ? null : '1' });
+                  updateParams({ near: near ? null : '1' });
+                }}
+              >
+                <LocateFixed className="h-4 w-4" />
+                {t('places:collectionsNearYou')}
               </Button>
             </div>
-          ) : null}
 
-          {chips.length > 0 ? (
-            <div className="flex flex-wrap gap-2">
-              {chips.map((chip) => (
-                <button
-                  key={chip.id}
-                  type="button"
-                  onClick={chip.onRemove}
+            {filtersOpen ? (
+              <div className="relative border-b border-[var(--color-border)] bg-[var(--color-surface-soft)]/60 px-3 py-4 sm:px-4">
+                {activeFilterCount > 0 ? (
+                  <button
+                    type="button"
+                    onClick={clearAllFilters}
+                    className="absolute top-3 right-3 inline-flex h-8 w-8 items-center justify-center rounded-[var(--radius-sm)] text-[var(--color-muted)] transition hover:bg-[var(--color-surface-muted)] hover:text-[var(--color-ink)] sm:top-4 sm:right-4"
+                    aria-label={t('common:clearAll')}
+                    title={t('common:clearAll')}
+                  >
+                    <X className="h-4 w-4" aria-hidden />
+                  </button>
+                ) : null}
+
+                <div
                   className={cn(
-                    iconLabelClass,
-                    'h-8 rounded-full border border-[var(--color-border)] bg-[var(--color-surface)] px-3 text-xs font-medium text-[var(--color-ink)] hover:border-[var(--color-border-strong)]',
+                    'grid grid-cols-1 items-start gap-4 sm:grid-cols-2',
+                    activeFilterCount > 0 && 'pr-10',
                   )}
                 >
-                  {chip.id === 'country' ? (
-                    <CountryFlag code={chip.label} className="h-3 w-4" />
-                  ) : null}
-                  {chip.label}
-                  <X className="h-3 w-3 opacity-60" aria-hidden />
-                </button>
-              ))}
+                  <div className="grid min-w-0 grid-rows-[1.25rem_2.75rem] gap-1.5">
+                    <p className="text-sm leading-5 font-medium text-[var(--color-body)]">
+                      {t('places:collectionsFilterCountry')}
+                    </p>
+                    <SearchableSelect
+                      value={country ?? ''}
+                      onValueChange={(value) => {
+                        const next = value || null;
+                        track('collection_filter_applied', { filter: 'country', value: next });
+                        updateParams({ country: next });
+                      }}
+                      placeholder={t('places:collectionsAnyCountry')}
+                      searchPlaceholder={t('places:browseSearchCountry')}
+                      emptyText={t('places:browseNoCountryMatches')}
+                      aria-label={t('places:collectionsFilterCountry')}
+                      className="h-11 w-full"
+                      options={[
+                        {
+                          value: '',
+                          label: t('places:collectionsAnyCountry'),
+                        },
+                        ...countryOptions,
+                      ]}
+                    />
+                  </div>
+
+                  <div className="grid min-w-0 grid-rows-[1.25rem_2.75rem] gap-1.5">
+                    <p className="text-sm leading-5 font-medium text-[var(--color-body)]">
+                      {t('places:collectionsFilterMinPlaces')}
+                    </p>
+                    <Select
+                      value={minPlaces ? String(minPlaces) : 'any'}
+                      onValueChange={(value) =>
+                        updateParams({ minPlaces: value === 'any' ? null : value })
+                      }
+                      className="h-11 w-full"
+                      options={[
+                        { value: 'any', label: t('places:collectionsAnySize') },
+                        { value: '3', label: t('places:collectionsSizeSmall') },
+                        { value: '5', label: t('places:collectionsSizeMedium') },
+                        { value: '10', label: t('places:collectionsSizeLarge') },
+                      ]}
+                    />
+                  </div>
+                </div>
+              </div>
+            ) : null}
+
+            {/* Themes — wrap, no horizontal overflow scrollbar */}
+            <div className="space-y-3 px-3 py-4 sm:px-4">
+              <div className="flex items-baseline justify-between gap-3">
+                <h2 className="text-xs font-semibold tracking-[0.08em] text-[var(--color-muted)] uppercase">
+                  {t('places:collectionsExploreThemes')}
+                </h2>
+                {theme ? (
+                  <button
+                    type="button"
+                    className="text-xs font-medium text-[var(--color-primary)] hover:underline"
+                    onClick={() => updateParams({ theme: null })}
+                  >
+                    {t('common:clear')}
+                  </button>
+                ) : null}
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {COLLECTION_DISCOVERY_THEMES.map((item) => {
+                  const Icon = getCategoryIcon(item.icon);
+                  const active = theme?.id === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      title={t(`places:${item.descriptionKey}`)}
+                      onClick={() => {
+                        track('collection_filter_applied', {
+                          filter: 'theme',
+                          value: active ? null : item.id,
+                        });
+                        updateParams({ theme: active ? null : item.id });
+                      }}
+                      className={cn(
+                        iconLabelClass,
+                        'h-9 rounded-[var(--radius-sm)] border px-3 text-sm transition',
+                        active
+                          ? 'border-[var(--color-primary)] bg-[var(--color-primary)] text-[var(--color-on-primary)]'
+                          : 'border-[var(--color-border)] bg-[var(--color-canvas)] text-[var(--color-body)] hover:border-[var(--color-border-strong)] hover:bg-[var(--color-surface-soft)] hover:text-[var(--color-ink)]',
+                      )}
+                    >
+                      {Icon ? <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden /> : null}
+                      {t(`places:${item.labelKey}`)}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
-          ) : null}
 
-          {nearError ? (
-            <p className="text-sm text-[var(--color-danger)]" role="status">
-              {nearError}
-            </p>
-          ) : null}
-        </form>
+            {chips.length > 0 ? (
+              <div className="flex flex-wrap gap-2 border-t border-[var(--color-border)] bg-[var(--color-surface-soft)]/50 px-3 py-3 sm:px-4">
+                {chips.map((chip) => (
+                  <button
+                    key={chip.id}
+                    type="button"
+                    onClick={chip.onRemove}
+                    className={cn(
+                      iconLabelClass,
+                      'h-8 rounded-[var(--radius-sm)] border border-[var(--color-border)] bg-[var(--color-surface)] px-3 text-xs font-medium text-[var(--color-ink)] hover:border-[var(--color-border-strong)]',
+                    )}
+                  >
+                    {chip.id === 'country' && chip.code ? (
+                      <CountryFlag code={chip.code} className="h-3 w-4" />
+                    ) : null}
+                    {chip.label}
+                    <X className="h-3 w-3 opacity-60" aria-hidden />
+                  </button>
+                ))}
+              </div>
+            ) : null}
 
-        {/* Themes — compact horizontal chips */}
-        <section className="mb-10">
-          <h2 className="mb-3 text-xs font-semibold tracking-[0.08em] text-[var(--color-muted)] uppercase">
-            {t('places:collectionsExploreThemes')}
-          </h2>
-          <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1 [scrollbar-width:thin]">
-            {COLLECTION_DISCOVERY_THEMES.map((item) => {
-              const Icon = getCategoryIcon(item.icon);
-              const active = theme?.id === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  title={t(`places:${item.descriptionKey}`)}
-                  onClick={() => {
-                    track('collection_filter_applied', {
-                      filter: 'theme',
-                      value: active ? null : item.id,
-                    });
-                    updateParams({ theme: active ? null : item.id });
-                  }}
-                  className={cn(
-                    iconLabelClass,
-                    'h-10 shrink-0 rounded-full border px-3.5 text-sm transition',
-                    active
-                      ? 'border-[var(--color-primary)] bg-[var(--color-primary)] text-[var(--color-on-primary)]'
-                      : 'border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-body)] hover:border-[var(--color-border-strong)] hover:text-[var(--color-ink)]',
-                  )}
-                >
-                  {Icon ? <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden /> : null}
-                  {t(`places:${item.labelKey}`)}
-                </button>
-              );
-            })}
-          </div>
-        </section>
+            {nearError ? (
+              <p className="border-t border-[var(--color-border)] px-4 py-3 text-sm text-[var(--color-danger)]" role="status">
+                {nearError}
+              </p>
+            ) : null}
+          </form>
+        </header>
 
         {/* Results */}
-        <div className="flex-1 space-y-12">
+        <div className="flex-1 space-y-14">
           {!hasActiveQuery ? (
             <>
               {loading && !homeHasContent ? <DiscoverySkeleton /> : null}
@@ -597,8 +674,8 @@ export function CollectionsDiscoveryView() {
             </>
           ) : (
             <section className="space-y-5">
-              <div className="flex items-baseline justify-between gap-3">
-                <h2 className="text-xl font-semibold tracking-tight text-[var(--color-ink)]">
+              <div className="flex items-end justify-between gap-3 border-b border-[var(--color-border)] pb-3">
+                <h2 className="text-lg font-semibold tracking-tight text-[var(--color-ink)] sm:text-xl">
                   {t('places:collectionsResultsHeading')}
                 </h2>
                 <p className="text-sm text-[var(--color-muted)]">
@@ -618,7 +695,7 @@ export function CollectionsDiscoveryView() {
                   body={t('places:collectionsNoResultsBody')}
                 />
               ) : (
-                <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 xl:grid-cols-3">
+                <div className={CARD_GRID}>
                   {collections.map((collection) => (
                     <CollectionCard
                       key={collection.id}
@@ -659,7 +736,7 @@ export function CollectionsDiscoveryView() {
             </section>
           )}
         </div>
-      </main>
+      </AppContentContainer>
 
       <PublicFooter />
     </div>
@@ -668,7 +745,7 @@ export function CollectionsDiscoveryView() {
 
 function EmptyDiscovery({ title, body }: { title: string; body: string }) {
   return (
-    <div className="rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-surface)] px-6 py-14 text-center">
+    <div className="rounded-[var(--radius-lg)] border border-dashed border-[var(--color-border)] bg-[var(--color-surface)]/70 px-6 py-16 text-center">
       <h3 className="text-lg font-semibold text-[var(--color-ink)]">{title}</h3>
       <p className="mx-auto mt-2 max-w-md text-sm leading-relaxed text-[var(--color-muted)]">
         {body}
@@ -679,17 +756,17 @@ function EmptyDiscovery({ title, body }: { title: string; body: string }) {
 
 function DiscoverySkeleton() {
   return (
-    <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 xl:grid-cols-3" aria-hidden>
+    <div className={CARD_GRID} aria-busy aria-label="Loading">
       {Array.from({ length: 6 }).map((_, index) => (
         <div
           key={index}
-          className="overflow-hidden rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-surface)]"
+          className="overflow-hidden rounded-[var(--radius-xl)] border border-[var(--color-border)] bg-[var(--color-surface)]"
         >
-          <div className="h-40 animate-pulse bg-[var(--color-surface-muted)]" />
+          <Skeleton waveIndex={index} className="aspect-[16/10] w-full rounded-none" />
           <div className="space-y-3 p-4">
-            <div className="h-4 w-3/4 animate-pulse rounded bg-[var(--color-surface-muted)]" />
-            <div className="h-3 w-full animate-pulse rounded bg-[var(--color-surface-muted)]" />
-            <div className="h-3 w-1/2 animate-pulse rounded bg-[var(--color-surface-muted)]" />
+            <Skeleton waveIndex={index + 1} className="h-4 w-3/4" />
+            <Skeleton waveIndex={index + 2} className="h-3 w-full" />
+            <Skeleton waveIndex={index + 3} className="h-3 w-1/2" />
           </div>
         </div>
       ))}

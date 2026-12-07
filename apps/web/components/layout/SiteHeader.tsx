@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { Moon, Sun } from 'lucide-react';
 import { BrandMark } from '@/components/brand/BrandMark';
 import { AccountMenu } from '@/components/layout/AccountMenu';
+import { AppContentContainer } from '@/components/layout/AppContentContainer';
 import { LocaleSwitcher } from '@/components/layout/LocaleSwitcher';
 import { NotificationBell } from '@/components/social/NotificationBell';
 import { Button } from '@/components/ui/button';
@@ -24,7 +25,7 @@ export function SiteHeader({ contextLabel }: SiteHeaderProps) {
 
   return (
     <header className="sticky top-0 z-[50] border-b border-[var(--color-border)]/70 bg-[var(--color-surface)]/85 backdrop-blur-md">
-      <div className="mx-auto flex h-14 max-w-[1200px] items-center justify-between gap-3 px-4 sm:px-6 lg:px-8">
+      <AppContentContainer className="flex h-14 items-center justify-between gap-3 px-4 sm:px-6 lg:px-8">
         <div className="flex min-w-0 items-center gap-3">
           <BrandMark priority wordmarkClassName="hidden sm:inline" />
           {contextLabel ? (
@@ -60,7 +61,7 @@ export function SiteHeader({ contextLabel }: SiteHeaderProps) {
           <NotificationBell />
           <AccountMenu />
         </div>
-      </div>
+      </AppContentContainer>
     </header>
   );
 }

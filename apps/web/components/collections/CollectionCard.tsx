@@ -151,8 +151,8 @@ export function CollectionCard({
     <>
       <article
         className={cn(
-          'group relative overflow-hidden rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-surface)] shadow-[var(--shadow-soft)] transition hover:border-[var(--color-border-strong)] hover:shadow-[var(--shadow-medium)]',
-          featured ? 'md:grid md:grid-cols-[1.15fr_1fr]' : 'flex flex-col',
+          'group relative h-full overflow-hidden rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-surface)] transition duration-200 hover:border-[var(--color-border-strong)] hover:shadow-[var(--shadow-medium)]',
+          featured ? 'md:grid md:grid-cols-[1.35fr_1fr]' : 'flex flex-col',
           className,
         )}
       >
@@ -163,16 +163,23 @@ export function CollectionCard({
           onClick={() => track('collection_opened', { collection_id: collection.id, source: 'card' })}
         />
 
-        <div className={cn('relative overflow-hidden', featured ? 'md:min-h-full' : null)}>
+        <div className={cn('relative overflow-hidden', featured ? 'md:min-h-full' : 'aspect-[16/10]')}>
           <CollectionCover collection={collection} featured={featured} />
+          <div
+            className="pointer-events-none absolute inset-x-0 bottom-0 h-1/3 bg-gradient-to-t from-black/35 to-transparent md:hidden"
+            aria-hidden
+          />
         </div>
 
-        <div className={cn('relative z-[1] flex flex-1 flex-col gap-3 p-4', featured ? 'md:p-6' : null)}>
-          <div className="space-y-1.5">
+        <div className={cn('relative z-[1] flex flex-1 flex-col gap-3.5 p-4 sm:p-5', featured ? 'md:p-7' : null)}>
+          <div className="space-y-2">
+            <p className="text-[11px] font-semibold tracking-[0.08em] text-[var(--color-primary)] uppercase">
+              {t('places:collectionPlaceCount', { count: collection.placeCount })}
+            </p>
             <h3
               className={cn(
-                'font-semibold text-[var(--color-ink)]',
-                featured ? 'text-xl md:text-2xl' : 'text-base',
+                'font-semibold tracking-tight text-[var(--color-ink)]',
+                featured ? 'text-xl md:text-2xl' : 'text-lg',
               )}
             >
               <Link
@@ -197,17 +204,16 @@ export function CollectionCard({
             ) : null}
           </div>
 
-          <div className="mt-auto flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[var(--color-muted)]">
-            <span>
-              {t('places:collectionPlaceCount', { count: collection.placeCount })}
-            </span>
-            {geo ? (
+          {geo ? (
+            <div className="mt-auto flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[var(--color-muted)]">
               <span className="inline-flex items-center gap-1">
-                <MapPin className="h-3 w-3" aria-hidden />
+                <MapPin className="h-3.5 w-3.5" aria-hidden />
                 {geo}
               </span>
-            ) : null}
-          </div>
+            </div>
+          ) : (
+            <div className="mt-auto" />
+          )}
 
           <div className="flex items-center justify-between gap-3 border-t border-[var(--color-border)]/70 pt-3">
             {collection.ownerUsername ? (
