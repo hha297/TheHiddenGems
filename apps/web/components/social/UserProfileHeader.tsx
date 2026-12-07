@@ -1,5 +1,6 @@
 'use client';
 
+import Image from 'next/image';
 import { useTranslation } from 'react-i18next';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { Flag, MoreHorizontal, ShieldBan, ShieldOff } from 'lucide-react';
@@ -7,8 +8,25 @@ import { FollowButton } from '@/components/social/FollowButton';
 import { Button } from '@/components/ui/button';
 import { iconLabelClass } from '@/components/ui/icon-label';
 import { UserAvatar } from '@/components/ui/user-avatar';
+import { coverObjectPosition, parseCoverFocal } from '@/lib/cover-focal';
 import type { PublicProfile } from '@/lib/social/types';
 import { cn } from '@/lib/utils';
+
+function CoverImage({ url }: { url: string }) {
+  const { src, focal } = parseCoverFocal(url);
+  if (!src) return null;
+  return (
+    <Image
+      src={src}
+      alt=""
+      fill
+      className="object-cover"
+      style={{ objectPosition: coverObjectPosition(focal) }}
+      sizes="(max-width: 768px) 100vw, 720px"
+      priority
+    />
+  );
+}
 
 const profileActionBtnClass = cn(
   iconLabelClass,
@@ -17,6 +35,11 @@ const profileActionBtnClass = cn(
 
 const menuItemClass =
   'flex cursor-pointer items-center gap-2 rounded-[var(--radius-sm)] px-3 py-2.5 text-sm outline-none data-[highlighted]:bg-[var(--color-surface-soft)]';
+
+const defaultCoverStyle = {
+  background:
+    'radial-gradient(ellipse at 20% 30%, rgba(168,217,108,0.35), transparent 55%), radial-gradient(ellipse at 85% 70%, rgba(23,76,60,0.5), transparent 50%), linear-gradient(135deg, #174C3C 0%, #242820 100%)',
+} as const;
 
 type UserProfileHeaderProps = {
   profile: PublicProfile;
@@ -51,29 +74,32 @@ export function UserProfileHeader({
     : null;
 
   const showOverflow = Boolean(onBlockClick || onReportClick);
+  const coverUrl = profile.coverImageUrl?.trim() || null;
 
   return (
-    <header className={cn('flex flex-col gap-5 sm:flex-row sm:items-start', className)}>
-      <UserAvatar
-        name={profile.displayName}
-        imageUrl={profile.avatarUrl}
-        size="lg"
-        className="h-20 w-20 shrink-0 text-xl sm:h-24 sm:w-24"
-      />
+    <header className={cn('overflow-hidden rounded-[var(--radius-lg)] border border-[var(--color-border)]', className)}>
+      <div className="relative aspect-[3/1] min-h-[7rem] w-full overflow-hidden bg-[var(--color-surface-soft)] sm:min-h-[9rem]">
+        {coverUrl ? (
+          <CoverImage url={coverUrl} />
+        ) : (
+          <div className="absolute inset-0" style={defaultCoverStyle} aria-hidden />
+        )}
+        <div
+          className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/25 to-transparent"
+          aria-hidden
+        />
+      </div>
 
-      <div className="min-w-0 flex-1 space-y-4">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="min-w-0">
-            <h1 className="truncate text-xl font-semibold text-[var(--color-ink)] sm:text-2xl">
-              {profile.displayName}
-            </h1>
-            <p className="mt-0.5 text-sm text-[var(--color-muted)]">@{profile.username}</p>
-            {joinedLabel ? (
-              <p className="mt-1 text-xs text-[var(--color-subtle)]">{joinedLabel}</p>
-            ) : null}
-          </div>
+      <div className="relative px-4 pb-5 pt-0 sm:px-6">
+        <div className="-mt-10 flex flex-col gap-5 sm:-mt-12 sm:flex-row sm:items-end sm:justify-between">
+          <UserAvatar
+            name={profile.displayName}
+            imageUrl={profile.avatarUrl}
+            size="lg"
+            className="h-20 w-20 shrink-0 border-4 border-[var(--color-surface)] text-xl ring-0 sm:h-24 sm:w-24"
+          />
 
-          <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:flex-wrap sm:items-center">
+          <div className="flex w-full flex-col gap-2 sm:mb-1 sm:w-auto sm:flex-row sm:flex-wrap sm:items-center">
             {profile.isOwnProfile ? (
               <Button type="button" variant="outline" size="sm" onClick={onEditClick}>
                 {t('social:editProfile')}
@@ -141,32 +167,44 @@ export function UserProfileHeader({
           </div>
         </div>
 
-        {profile.bio ? (
-          <p className="max-w-prose text-sm leading-relaxed text-[var(--color-body)]">{profile.bio}</p>
-        ) : null}
-
-        <dl className="flex flex-wrap gap-x-6 gap-y-2 text-sm">
-          <div>
-            <dt className="sr-only">{t('social:places')}</dt>
-            <dd className="font-semibold text-[var(--color-ink)]">
-              {t('social:placesCount', { count: profile.placesCount })}
-            </dd>
+        <div className="mt-4 min-w-0 flex-1 space-y-4">
+          <div className="min-w-0">
+            <h1 className="truncate text-xl font-semibold text-[var(--color-ink)] sm:text-2xl">
+              {profile.displayName}
+            </h1>
+            <p className="mt-0.5 text-sm text-[var(--color-muted)]">@{profile.username}</p>
+            {joinedLabel ? (
+              <p className="mt-1 text-xs text-[var(--color-subtle)]">{joinedLabel}</p>
+            ) : null}
           </div>
-          <button
-            type="button"
-            className="text-left font-semibold text-[var(--color-ink)] hover:text-[var(--color-primary)]"
-            onClick={onFollowersClick}
-          >
-            {t('social:followerCount', { count: profile.followersCount })}
-          </button>
-          <button
-            type="button"
-            className="text-left font-semibold text-[var(--color-ink)] hover:text-[var(--color-primary)]"
-            onClick={onFollowingClick}
-          >
-            {t('social:followingCountLabel', { count: profile.followingCount })}
-          </button>
-        </dl>
+
+          {profile.bio ? (
+            <p className="max-w-prose text-sm leading-relaxed text-[var(--color-body)]">{profile.bio}</p>
+          ) : null}
+
+          <dl className="flex flex-wrap gap-x-6 gap-y-2 text-sm">
+            <div>
+              <dt className="sr-only">{t('social:places')}</dt>
+              <dd className="font-semibold text-[var(--color-ink)]">
+                {t('social:placesCount', { count: profile.placesCount })}
+              </dd>
+            </div>
+            <button
+              type="button"
+              className="text-left font-semibold text-[var(--color-ink)] hover:text-[var(--color-primary)]"
+              onClick={onFollowersClick}
+            >
+              {t('social:followerCount', { count: profile.followersCount })}
+            </button>
+            <button
+              type="button"
+              className="text-left font-semibold text-[var(--color-ink)] hover:text-[var(--color-primary)]"
+              onClick={onFollowingClick}
+            >
+              {t('social:followingCountLabel', { count: profile.followingCount })}
+            </button>
+          </dl>
+        </div>
       </div>
     </header>
   );

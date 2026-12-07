@@ -22,7 +22,8 @@ export const layout = {
   pageGutterTablet: 32,
   pageGutterDesktop: 40,
   contentMaxReading: 760,
-  contentMaxStandard: 1280,
+  /** Aligns with AppNavbar chrome — shared app + marketing max width. */
+  contentMaxStandard: 1600,
   cardPaddingMobile: 16,
   cardPaddingDesktop: 24,
   touchTargetMin: 44,

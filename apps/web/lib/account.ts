@@ -331,6 +331,7 @@ export type AccountProfile = {
   displayName: string | null;
   bio: string | null;
   avatarUrl: string | null;
+  coverImageUrl: string | null;
 };
 
 export async function fetchAccountProfile(): Promise<AccountProfile | null> {
@@ -342,7 +343,7 @@ export async function fetchAccountProfile(): Promise<AccountProfile | null> {
 
   const { data } = await supabase
     .from('profiles')
-    .select('id, username, display_name, bio, avatar_url')
+    .select('id, username, display_name, bio, avatar_url, cover_image_url')
     .eq('id', user.id)
     .maybeSingle();
   if (!data) return null;
@@ -353,6 +354,7 @@ export async function fetchAccountProfile(): Promise<AccountProfile | null> {
     displayName: (data.display_name as string | null) ?? null,
     bio: (data.bio as string | null) ?? null,
     avatarUrl: (data.avatar_url as string | null) ?? null,
+    coverImageUrl: (data.cover_image_url as string | null) ?? null,
   };
 }
 
@@ -360,6 +362,7 @@ export async function updateAccountProfile(input: {
   displayName?: string;
   bio?: string | null;
   avatarUrl?: string | null;
+  coverImageUrl?: string | null;
   username?: string;
 }): Promise<{ ok: true } | { ok: false; message: string }> {
   const supabase = createClient();
@@ -377,6 +380,9 @@ export async function updateAccountProfile(input: {
   }
   if (input.avatarUrl !== undefined) {
     patch.avatar_url = input.avatarUrl;
+  }
+  if (input.coverImageUrl !== undefined) {
+    patch.cover_image_url = input.coverImageUrl;
   }
   if (typeof input.username === 'string') {
     const username = input.username.trim().toLowerCase();

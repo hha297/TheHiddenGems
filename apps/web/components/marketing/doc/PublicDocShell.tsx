@@ -33,7 +33,7 @@ export function PublicDocShell({ content, translationNotice, children }: PublicD
   return (
     <PublicPageLayout>
       <div className="border-b border-[var(--color-border)]/70 bg-[var(--color-surface)]">
-        <div className="mx-auto max-w-[1320px] px-4 py-10 sm:px-6 lg:px-8 lg:py-14">
+        <div className="mx-auto max-w-[var(--max-width-content,1600px)] px-4 py-10 sm:px-6 lg:px-8 lg:py-14">
           <nav aria-label="Breadcrumb" className="text-xs text-[var(--color-muted)]">
             <Link href="/" className="hover:text-[var(--color-primary)]">
               {t('marketing:navExplore')}
@@ -69,7 +69,7 @@ export function PublicDocShell({ content, translationNotice, children }: PublicD
         </div>
       </div>
 
-      <div className="mx-auto grid max-w-[1320px] gap-10 px-4 py-10 sm:px-6 lg:grid-cols-[minmax(240px,300px)_minmax(0,1fr)] lg:gap-16 lg:px-8 lg:py-14">
+      <div className="mx-auto grid max-w-[var(--max-width-content,1600px)] gap-10 px-4 py-10 sm:px-6 lg:grid-cols-[minmax(240px,300px)_minmax(0,1fr)] lg:gap-16 lg:px-8 lg:py-14">
         <aside className="lg:sticky lg:top-24 lg:self-start">
           <p className="mb-3 text-xs font-semibold tracking-[0.08em] text-[var(--color-muted)] uppercase">
             {t('marketing:onThisPage')}

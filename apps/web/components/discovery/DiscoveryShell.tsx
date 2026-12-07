@@ -68,10 +68,11 @@ import {
 import {
   mapFocusFlyPadding,
   mapFocusPreviewPadding,
+  mapInspectSpotPadding,
   readMapFocusPlaceId,
   stripMapFocusParams,
 } from '@/lib/map-focus';
-import { LocateUserError, POI_INSPECT_ZOOM } from '@/lib/map-interactions';
+import { LocateUserError, poiInspectZoom } from '@/lib/map-interactions';
 import { MAP_OVERLAY } from '@/lib/map-overlay';
 import {
   clearQuickAddDraft,
@@ -1021,19 +1022,31 @@ export function DiscoveryShell({ mapboxToken }: DiscoveryShellProps) {
   );
 
   const inspectMapSpot = useCallback(
-    async (coordinates: Coordinates, featureName?: string | null) => {
+    async (
+      coordinates: Coordinates,
+      featureName?: string | null,
+      properties?: Record<string, unknown> | null,
+    ) => {
       const flyToSpot = (target: Coordinates) => {
         const map = mapRef.current;
         if (!map?.isReady()) return;
-        const currentZoom = map.getZoom() ?? POI_INSPECT_ZOOM;
-        // Pick should never zoom out (max-zoom → 16.5 felt like a yank-back).
-        // Only ease in when the camera is still too far out to read the spot.
-        const nextZoom =
-          currentZoom < POI_INSPECT_ZOOM ? POI_INSPECT_ZOOM : currentZoom;
-        const zoomingIn = nextZoom > currentZoom + 0.05;
+        const viewportWidth =
+          typeof window !== 'undefined' ? window.innerWidth : 1280;
+        const narrow = viewportWidth < 768;
+        const targetZoom = poiInspectZoom(viewportWidth);
+        const currentZoom = map.getZoom() ?? targetZoom;
+        // Desktop: only zoom in (never zoom out mid-browse).
+        // Mobile: settle at a milder zoom + bottom padding so the sheet leaves the pin visible.
+        const nextZoom = narrow
+          ? targetZoom
+          : currentZoom < targetZoom
+            ? targetZoom
+            : currentZoom;
+        const zoomDelta = Math.abs(nextZoom - currentZoom);
         map.flyTo(target, {
           zoom: nextZoom,
-          duration: zoomingIn ? 750 : 420,
+          duration: zoomDelta > 0.05 ? 750 : 420,
+          padding: mapInspectSpotPadding(viewportWidth),
         });
       };
 
@@ -1067,6 +1080,7 @@ export function DiscoveryShell({ mapboxToken }: DiscoveryShellProps) {
           locality: cached.locality,
           region: cached.region,
           countryCode: cached.countryCode,
+          properties: properties ?? null,
           loading: false,
         });
         setTempPin({
@@ -1083,6 +1097,7 @@ export function DiscoveryShell({ mapboxToken }: DiscoveryShellProps) {
       setInspectSpot({
         coordinates,
         featureName: featureName ?? null,
+        properties: properties ?? null,
         loading: true,
       });
       setTempPin({
@@ -1103,6 +1118,7 @@ export function DiscoveryShell({ mapboxToken }: DiscoveryShellProps) {
           locality: result.locality,
           region: result.region,
           countryCode: result.countryCode,
+          properties: properties ?? null,
           loading: false,
         });
         setTempPin({
@@ -1145,7 +1161,11 @@ export function DiscoveryShell({ mapboxToken }: DiscoveryShellProps) {
   );
 
   const handleBackgroundClick = useCallback(
-    (payload: { coordinates: Coordinates; featureName?: string | null }) => {
+    (payload: {
+      coordinates: Coordinates;
+      featureName?: string | null;
+      properties?: Record<string, unknown> | null;
+    }) => {
       if (quickOpen && draftDirty) {
         setConfirmMove(payload);
         return;
@@ -1160,7 +1180,7 @@ export function DiscoveryShell({ mapboxToken }: DiscoveryShellProps) {
       }
       selectionPinnedRef.current = false;
       placeCardHoverRef.current = false;
-      void inspectMapSpot(payload.coordinates, payload.featureName);
+      void inspectMapSpot(payload.coordinates, payload.featureName, payload.properties);
     },
     // closeQuickAdd is stable enough via render; inspect is the main dependency
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1511,10 +1531,12 @@ export function DiscoveryShell({ mapboxToken }: DiscoveryShellProps) {
       />
 
       {viewMode === 'list' ? (
-        <DiscoveryListView
-          initialQuery={searchQuery}
-          onSwitchToMap={() => setDiscoveryView('map')}
-        />
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+          <DiscoveryListView
+            initialQuery={searchQuery}
+            onSwitchToMap={() => setDiscoveryView('map')}
+          />
+        </div>
       ) : null}
 
       <div

@@ -1,9 +1,10 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import * as Popover from '@radix-ui/react-popover';
 import {
+  Check,
   Globe2,
   Layers,
   LocateFixed,
@@ -21,6 +22,7 @@ import { DEFAULT_MAPBOX_STYLES } from '@hiddengems/api/mapbox';
 import type { MapStyleId } from '@hiddengems/types';
 import type { MapProjectionMode } from '@/components/maps/DiscoveryMap';
 import { ViewModeToggle } from '@/components/maps/ViewModeToggle';
+import { BottomSheet } from '@/components/ui/bottom-sheet';
 import { Button } from '@/components/ui/button';
 import { MAP_OVERLAY } from '@/lib/map-overlay';
 import { cn } from '@/lib/utils';
@@ -81,9 +83,82 @@ export function MapControls({
   viewMode,
   onViewModeChange,
 }: MapControlsProps) {
-  const { t } = useTranslation('map');
-  const [open, setOpen] = useState(false);
+  const { t } = useTranslation(['map', 'common']);
+  const [styleOpen, setStyleOpen] = useState(false);
+  const [mdUp, setMdUp] = useState(false);
   const isGlobe = projection === 'globe';
+
+  useEffect(() => {
+    const media = window.matchMedia('(min-width: 768px)');
+    const sync = () => {
+      setMdUp(media.matches);
+      // Avoid leaving a sheet/popover open across breakpoint swaps.
+      setStyleOpen(false);
+    };
+    sync();
+    media.addEventListener('change', sync);
+    return () => media.removeEventListener('change', sync);
+  }, []);
+
+  function selectStyle(id: MapStyleId) {
+    onStyleChange(id);
+    setStyleOpen(false);
+  }
+
+  const styleList = (
+    <div className="flex flex-col gap-1.5">
+      {(Object.keys(DEFAULT_MAPBOX_STYLES) as MapStyleId[]).map((id) => {
+        const style = DEFAULT_MAPBOX_STYLES[id];
+        const preview = STYLE_PREVIEWS[id];
+        const PreviewIcon = preview.icon;
+        const active = id === styleId;
+        return (
+          <button
+            key={id}
+            type="button"
+            onClick={() => selectStyle(id)}
+            className={cn(
+              'flex min-h-14 cursor-pointer items-center gap-3 rounded-[var(--radius-md)] border px-3 py-2.5 text-left transition',
+              active
+                ? 'border-[var(--color-primary)] bg-[var(--color-primary-soft)] text-[var(--color-primary)]'
+                : 'border-[var(--color-border)] bg-[var(--color-surface)] hover:bg-[var(--color-surface-soft)]',
+            )}
+          >
+            <span
+              className={cn(
+                'inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-[0.75rem] p-[2px] shadow-[var(--shadow-low)]',
+                active ? 'bg-[var(--color-primary)]' : 'bg-black/15',
+              )}
+              aria-hidden
+            >
+              <span
+                className={cn(
+                  'inline-flex h-full w-full items-center justify-center rounded-[0.6rem]',
+                  preview.tileClass,
+                )}
+              >
+                <PreviewIcon className={cn('h-5 w-5', preview.iconClass)} strokeWidth={2.1} />
+              </span>
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block text-sm font-semibold text-[var(--color-ink)]">
+                {t(style.labelKey)}
+              </span>
+              <span className="mt-0.5 block text-xs leading-snug text-[var(--color-muted)]">
+                {t(style.descriptionKey)}
+              </span>
+            </span>
+            {active ? (
+              <Check className="h-4 w-4 shrink-0 text-[var(--color-primary)]" aria-hidden />
+            ) : null}
+          </button>
+        );
+      })}
+    </div>
+  );
+
+  const layersButtonClass =
+    'pointer-events-auto cursor-pointer border border-[var(--color-border)] bg-[var(--color-surface)] shadow-[var(--shadow-medium)]';
 
   return (
     <div className={MAP_OVERLAY.controls}>
@@ -149,78 +224,59 @@ export function MapControls({
         {isGlobe ? <Globe2 className="h-4 w-4" /> : <MapIcon className="h-4 w-4" />}
       </Button>
 
-      <Popover.Root open={open} onOpenChange={setOpen}>
-        <Popover.Trigger asChild>
+      {mdUp ? (
+        <Popover.Root open={styleOpen} onOpenChange={setStyleOpen}>
+          <Popover.Trigger asChild>
+            <Button
+              variant="secondary"
+              size="icon"
+              className={layersButtonClass}
+              aria-label={t('layers')}
+              aria-haspopup="dialog"
+              aria-expanded={styleOpen}
+            >
+              <Layers className="h-4 w-4" />
+            </Button>
+          </Popover.Trigger>
+          <Popover.Portal>
+            <Popover.Content
+              side="left"
+              align="start"
+              sideOffset={10}
+              collisionPadding={12}
+              className="z-[60] w-[min(20rem,calc(100vw-5rem))] rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-surface)] p-3 shadow-[var(--shadow-high)] outline-none"
+            >
+              <p className="mb-2 px-0.5 text-sm font-semibold text-[var(--color-ink)]">
+                {t('layers')}
+              </p>
+              {styleList}
+            </Popover.Content>
+          </Popover.Portal>
+        </Popover.Root>
+      ) : (
+        <>
           <Button
             variant="secondary"
             size="icon"
-            className="pointer-events-auto cursor-pointer border border-[var(--color-border)] bg-[var(--color-surface)] shadow-[var(--shadow-medium)]"
+            className={layersButtonClass}
             aria-label={t('layers')}
+            aria-haspopup="dialog"
+            aria-expanded={styleOpen}
+            onClick={() => setStyleOpen(true)}
           >
             <Layers className="h-4 w-4" />
           </Button>
-        </Popover.Trigger>
-        <Popover.Portal>
-          <Popover.Content
-            side="left"
-            align="start"
-            sideOffset={10}
-            collisionPadding={12}
-            className="z-[60] w-[min(17.5rem,calc(100vw-2rem))] rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface)] p-2 shadow-[var(--shadow-medium)]"
+
+          <BottomSheet
+            open={styleOpen}
+            onOpenChange={setStyleOpen}
+            title={t('layers')}
+            closeLabel={t('common:close')}
           >
-            <p className="px-2 pt-1 pb-2 text-xs font-semibold tracking-wide text-[var(--color-muted)] uppercase">
-              {t('layers')}
-            </p>
-            <div className="flex flex-col gap-1">
-              {(Object.keys(DEFAULT_MAPBOX_STYLES) as MapStyleId[]).map((id) => {
-                const style = DEFAULT_MAPBOX_STYLES[id];
-                const preview = STYLE_PREVIEWS[id];
-                const PreviewIcon = preview.icon;
-                const active = id === styleId;
-                return (
-                  <button
-                    key={id}
-                    type="button"
-                    onClick={() => {
-                      onStyleChange(id);
-                      setOpen(false);
-                    }}
-                    className={cn(
-                      'flex cursor-pointer items-center gap-3 rounded-[var(--radius-sm)] px-2 py-2 text-left transition',
-                      active
-                        ? 'bg-[var(--color-primary-soft)] text-[var(--color-primary)]'
-                        : 'hover:bg-[var(--color-surface-soft)]',
-                    )}
-                  >
-                    <span
-                      className={cn(
-                        'inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-[0.75rem] p-[2px] shadow-[var(--shadow-low)]',
-                        active ? 'bg-[var(--color-primary)]' : 'bg-black/15',
-                      )}
-                      aria-hidden
-                    >
-                      <span
-                        className={cn(
-                          'inline-flex h-full w-full items-center justify-center rounded-[0.6rem]',
-                          preview.tileClass,
-                        )}
-                      >
-                        <PreviewIcon className={cn('h-5 w-5', preview.iconClass)} strokeWidth={2.1} />
-                      </span>
-                    </span>
-                    <span className="min-w-0">
-                      <span className="block text-sm font-semibold">{t(style.labelKey)}</span>
-                      <span className="mt-0.5 block text-xs leading-snug text-[var(--color-muted)]">
-                        {t(style.descriptionKey)}
-                      </span>
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          </Popover.Content>
-        </Popover.Portal>
-      </Popover.Root>
+            <div className="pb-3">{styleList}</div>
+          </BottomSheet>
+        </>
+      )}
     </div>
   );
 }

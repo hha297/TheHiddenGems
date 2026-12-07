@@ -30,7 +30,7 @@ export function AccountShell({
         <div className="mb-8 min-w-0">
           <h1 className="text-2xl font-semibold text-[var(--color-ink)]">{title}</h1>
           {description ? (
-            <p className="mt-1.5 max-w-2xl text-sm leading-relaxed text-[var(--color-muted)]">
+            <p className="mt-1.5 text-sm leading-relaxed text-[var(--color-muted)]">
               {description}
             </p>
           ) : null}

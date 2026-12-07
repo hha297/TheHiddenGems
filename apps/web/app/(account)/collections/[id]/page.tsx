@@ -63,7 +63,14 @@ import {
   type AccountCollection,
 } from '@/lib/account';
 import { buildAuthHref } from '@/lib/auth/redirect';
-import { uploadImageFile } from '@/lib/cloudinary-upload';
+import {
+  assertImageFile,
+  commitPendingUploads,
+  destroyCloudinaryAssets,
+  registerPendingUploads,
+  uploadImageFile,
+} from '@/lib/cloudinary-upload';
+import { extractCloudinaryPublicId } from '@/lib/cloudinary-public-id';
 import { formatPlaceLocationLine } from '@/lib/format-place-location';
 import { cn } from '@/lib/utils';
 
@@ -110,7 +117,9 @@ export default function CollectionDetailPage() {
   const [deleting, setDeleting] = useState(false);
   const [savingCollection, setSavingCollection] = useState(false);
   const [authGateOpen, setAuthGateOpen] = useState(false);
-  const [uploadingCover, setUploadingCover] = useState(false);
+  const [pendingCoverFile, setPendingCoverFile] = useState<File | null>(null);
+  const [coverRemoved, setCoverRemoved] = useState(false);
+  const coverPreviewRef = useRef<string | null>(null);
   const [reordering, setReordering] = useState(false);
   const [dragPlaceId, setDragPlaceId] = useState<string | null>(null);
   const [visibilitySaving, setVisibilitySaving] = useState(false);
@@ -216,22 +225,83 @@ export default function CollectionDetailPage() {
     void load();
   }, [load]);
 
+  useEffect(() => {
+    return () => {
+      if (coverPreviewRef.current?.startsWith('blob:')) {
+        URL.revokeObjectURL(coverPreviewRef.current);
+      }
+    };
+  }, []);
+
+  function revokeCoverPreview() {
+    if (coverPreviewRef.current?.startsWith('blob:')) {
+      URL.revokeObjectURL(coverPreviewRef.current);
+    }
+    coverPreviewRef.current = null;
+  }
+
+  function resetCoverDraft(from: string | null | undefined) {
+    revokeCoverPreview();
+    setPendingCoverFile(null);
+    setCoverRemoved(false);
+    setCoverImageUrl(from ?? null);
+  }
+
+  function cancelEditing() {
+    if (!collection) return;
+    setName(collection.name);
+    setDescription(collection.description ?? '');
+    setVisibility(collection.visibility);
+    setIconKey(collection.iconKey);
+    setColorKey(collection.colorKey);
+    resetCoverDraft(collection.coverImageUrl);
+    setEditing(false);
+  }
+
   async function handleSaveMeta() {
-    if (!collection || !collection.isOwner || collection.isDefault || saving) return;
+    if (!collection || !collection.isOwner || collection.isDefault || saving || !user) return;
     setSaving(true);
+    const previousCoverId = extractCloudinaryPublicId(collection.coverImageUrl);
+    const uploadedPublicIds: string[] = [];
     try {
+      let nextCoverUrl = coverRemoved ? null : collection.coverImageUrl;
+      if (pendingCoverFile) {
+        const uploaded = await uploadImageFile(
+          pendingCoverFile,
+          `hiddengems/${user.id}/collections`,
+        );
+        uploadedPublicIds.push(uploaded.publicId);
+        await registerPendingUploads(uploadedPublicIds);
+        nextCoverUrl = uploaded.secureUrl;
+      } else if (!coverRemoved && coverImageUrl?.startsWith('blob:')) {
+        nextCoverUrl = collection.coverImageUrl;
+      } else if (!coverRemoved) {
+        nextCoverUrl = coverImageUrl;
+      }
+
       await updateCollectionMeta(collection.id, {
         name,
         description,
         visibility,
         iconKey,
         colorKey,
-        coverImageUrl,
+        coverImageUrl: nextCoverUrl,
       });
+
+      await commitPendingUploads(uploadedPublicIds);
+
+      if ((pendingCoverFile || coverRemoved) && previousCoverId) {
+        void destroyCloudinaryAssets([previousCoverId], { requireUnreferenced: true });
+      }
+
+      revokeCoverPreview();
+      setPendingCoverFile(null);
+      setCoverRemoved(false);
       setEditing(false);
       pushToast({ tone: 'success', title: t('places:collectionUpdated') });
       await load();
     } catch {
+      await destroyCloudinaryAssets(uploadedPublicIds, { requireUnreferenced: true });
       pushToast({ tone: 'error', title: t('auth:saveFailed') });
     } finally {
       setSaving(false);
@@ -507,21 +577,20 @@ export default function CollectionDetailPage() {
     }
   }
 
-  async function handleCoverUpload(file: File | null) {
+  function handleCoverSelect(file: File | null) {
     if (!file || !user || !collection?.isOwner) return;
-    setUploadingCover(true);
     try {
-      const uploaded = await uploadImageFile(file, `hiddengems/${user.id}/collections`);
-      setCoverImageUrl(uploaded.secureUrl);
-      if (!editing) {
-        await updateCollectionMeta(collection.id, { coverImageUrl: uploaded.secureUrl });
-        await load();
-      }
+      assertImageFile(file);
     } catch {
       pushToast({ tone: 'error', title: t('places:actionFailed') });
-    } finally {
-      setUploadingCover(false);
+      return;
     }
+    revokeCoverPreview();
+    const preview = URL.createObjectURL(file);
+    coverPreviewRef.current = preview;
+    setPendingCoverFile(file);
+    setCoverRemoved(false);
+    setCoverImageUrl(preview);
   }
 
   const title = collection
@@ -561,14 +630,20 @@ export default function CollectionDetailPage() {
         <div className="overflow-hidden rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface)]">
           <div className="relative aspect-[21/9] min-h-[10rem] bg-[var(--color-surface-muted)]">
             {heroImage ? (
-              <Image
-                src={heroImage}
-                alt=""
-                fill
-                className="object-cover"
-                sizes="(max-width: 768px) 100vw, 960px"
-                unoptimized
-              />
+              heroImage.startsWith('blob:') ? (
+                // Local deferred-upload preview — next/image does not accept blob: URLs.
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={heroImage} alt="" className="absolute inset-0 h-full w-full object-cover" />
+              ) : (
+                <Image
+                  src={heroImage}
+                  alt=""
+                  fill
+                  className="object-cover"
+                  sizes="(max-width: 768px) 100vw, 960px"
+                  unoptimized
+                />
+              )
             ) : (
               <div
                 className="absolute inset-0 flex items-center justify-center"
@@ -616,24 +691,29 @@ export default function CollectionDetailPage() {
                   <label className="inline-flex cursor-pointer items-center gap-2 text-sm text-[var(--color-ink)]">
                     <input
                       type="file"
-                      accept="image/*"
+                      accept="image/jpeg,image/png,image/webp,image/gif"
                       className="sr-only"
-                      disabled={uploadingCover}
+                      disabled={saving}
                       onChange={(e) => {
-                        const file = e.target.files?.[0] ?? null;
-                        void handleCoverUpload(file);
+                        handleCoverSelect(e.target.files?.[0] ?? null);
                         e.target.value = '';
                       }}
                     />
                     <span className="rounded-[var(--radius-sm)] border border-[var(--color-border)] px-3 py-1.5">
-                      {uploadingCover ? t('common:loading') : t('places:collectionCoverUpload')}
+                      {t('places:collectionCoverUpload')}
                     </span>
                   </label>
                   {coverImageUrl ? (
                     <button
                       type="button"
                       className="cursor-pointer text-sm text-[var(--color-muted)] underline"
-                      onClick={() => setCoverImageUrl(null)}
+                      disabled={saving}
+                      onClick={() => {
+                        revokeCoverPreview();
+                        setPendingCoverFile(null);
+                        setCoverRemoved(true);
+                        setCoverImageUrl(null);
+                      }}
                     >
                       {t('places:collectionCoverRemove')}
                     </button>
@@ -648,7 +728,13 @@ export default function CollectionDetailPage() {
                   >
                     {saving ? t('common:loading') : t('common:save')}
                   </Button>
-                  <Button type="button" size="sm" variant="ghost" onClick={() => setEditing(false)}>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    disabled={saving}
+                    onClick={cancelEditing}
+                  >
                     {t('common:cancel')}
                   </Button>
                 </div>

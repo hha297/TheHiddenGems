@@ -37,21 +37,27 @@ import {
   fetchPublicCollectionsForUser,
   fetchPublicContributionsForUser,
 } from '@/lib/social/profile-content';
-import { fetchPublicPlacesForUser, fetchPublicProfileByUsername } from '@/lib/social/profile';
+import {
+  fetchPublicPlacesForUser,
+  fetchPublicProfileById,
+  fetchPublicProfileByUsername,
+} from '@/lib/social/profile';
 import type { PublicProfile } from '@/lib/social/types';
 import { cn } from '@/lib/utils';
 
 export type ProfileTab = 'places' | 'contributions' | 'saved' | 'collections';
 
 type ProfileViewProps = {
-  username: string;
+  username?: string | null;
+  /** Prefer id for own profile — avoids username lookup races. */
+  userId?: string | null;
 };
 
 function isProfileTab(value: string | null): value is ProfileTab {
   return value === 'places' || value === 'contributions' || value === 'saved' || value === 'collections';
 }
 
-export function ProfileView({ username }: ProfileViewProps) {
+export function ProfileView({ username = null, userId = null }: ProfileViewProps) {
   const { t, i18n } = useTranslation(['social', 'common', 'auth', 'places']);
   const router = useRouter();
   const pathname = usePathname();
@@ -114,7 +120,11 @@ export function ProfileView({ username }: ProfileViewProps) {
   );
 
   const loadProfile = useCallback(async () => {
-    const data = await fetchPublicProfileByUsername(username);
+    const data = userId
+      ? await fetchPublicProfileById(userId)
+      : username
+        ? await fetchPublicProfileByUsername(username)
+        : null;
     setProfile(data);
     if (data && !data.isOwnProfile) {
       setPublicCollectionCount(await countPublicCollectionsForUser(data.id));
@@ -122,7 +132,7 @@ export function ProfileView({ username }: ProfileViewProps) {
       setPublicCollectionCount(0);
     }
     return data;
-  }, [username]);
+  }, [username, userId]);
 
   const loadPlaces = useCallback(async (userId: string, append: boolean) => {
     setPlacesLoading(true);
@@ -223,8 +233,8 @@ export function ProfileView({ username }: ProfileViewProps) {
     return () => {
       cancelled = true;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- username change
-  }, [username]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- identity change
+  }, [username, userId]);
 
   useEffect(() => {
     collectionsWarmedRef.current = false;
@@ -795,6 +805,7 @@ export function ProfileView({ username }: ProfileViewProps) {
             username: profile.username,
             bio: profile.bio ?? '',
             avatarUrl: profile.avatarUrl,
+            coverImageUrl: profile.coverImageUrl ?? null,
           }}
           onSaved={(next) => {
             const usernameChanged = next.username !== profile.username;
@@ -806,6 +817,7 @@ export function ProfileView({ username }: ProfileViewProps) {
                     username: next.username,
                     bio: next.bio || null,
                     avatarUrl: next.avatarUrl,
+                    coverImageUrl: next.coverImageUrl,
                   }
                 : prev,
             );

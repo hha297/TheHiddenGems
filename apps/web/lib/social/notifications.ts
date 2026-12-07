@@ -5,6 +5,9 @@ import type { NotificationItem } from '@/lib/social/types';
 export type NotificationPreferences = {
   newFollowers: boolean;
   followedActivity: boolean;
+  contributionLikes: boolean;
+  contributionComments: boolean;
+  placeContributions: boolean;
 };
 
 function mapNotificationRow(
@@ -125,24 +128,41 @@ export async function getNotificationPreferences(): Promise<NotificationPreferen
     data: { user },
   } = await supabase.auth.getUser();
   if (!user) {
-    return { newFollowers: true, followedActivity: true };
+    return {
+      newFollowers: true,
+      followedActivity: true,
+      contributionLikes: true,
+      contributionComments: true,
+      placeContributions: true,
+    };
   }
 
   const { data, error } = await supabase
     .from('notification_preferences')
-    .select('new_followers, followed_activity')
+    .select(
+      'new_followers, followed_activity, contribution_likes, contribution_comments, place_contributions',
+    )
     .eq('user_id', user.id)
     .maybeSingle();
 
   if (error) throw new Error(error.message || 'Failed to load preferences');
 
   if (!data) {
-    return { newFollowers: true, followedActivity: true };
+    return {
+      newFollowers: true,
+      followedActivity: true,
+      contributionLikes: true,
+      contributionComments: true,
+      placeContributions: true,
+    };
   }
 
   return {
     newFollowers: data.new_followers as boolean,
     followedActivity: data.followed_activity as boolean,
+    contributionLikes: (data.contribution_likes as boolean | null) ?? true,
+    contributionComments: (data.contribution_comments as boolean | null) ?? true,
+    placeContributions: (data.place_contributions as boolean | null) ?? true,
   };
 }
 
@@ -159,6 +179,9 @@ export async function updateNotificationPreferences(
   const next = {
     new_followers: prefs.newFollowers ?? current.newFollowers,
     followed_activity: prefs.followedActivity ?? current.followedActivity,
+    contribution_likes: prefs.contributionLikes ?? current.contributionLikes,
+    contribution_comments: prefs.contributionComments ?? current.contributionComments,
+    place_contributions: prefs.placeContributions ?? current.placeContributions,
     updated_at: new Date().toISOString(),
   };
 

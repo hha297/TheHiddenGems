@@ -15,11 +15,14 @@ import {
 } from '@hiddengems/api/mapbox';
 import type { Coordinates, MapMarker, MapStyleId, MapViewport } from '@hiddengems/types';
 import {
+  applyBasemapBuildingHighlightColors,
+  applyHoverTheme,
+  bindStandardBuildingHover,
   clearHoverFeature,
   configureStandardBasemapPois,
   ensureHoverLayers,
   ensureInteractionHitLayers,
-  featureIdentity,
+  hoverColorsForAppTheme,
   getCurrentPositionOnce,
   isAlreadyNearLocation,
   isMapStyleReady,
@@ -27,16 +30,17 @@ import {
   MAP_MAX_ZOOM,
   mapLabelsMatch,
   pickClickFeature,
-  pickHoverFeature,
   queryGeolocationPermission,
   readLastUserLocation,
   resolveUserLocation,
   routeColorsForAppTheme,
   safeGetSource,
   safeQueryRenderedFeatures,
-  setHoverFeature,
   styleNeedsHitOverlay,
+  syncDensePoiLabels,
+  syncHoverAtPoint,
   syncUserLocation,
+  unbindStandardBuildingHover,
   writeLastUserLocation,
   writeLocationOptIn,
   zoomForAccuracy,
@@ -143,11 +147,13 @@ type DiscoveryMapProps = {
   onBackgroundClick?: (payload: {
     coordinates: Coordinates;
     featureName?: string | null;
+    properties?: Record<string, unknown> | null;
   }) => void;
   /** Debounced empty-map hover — used to warm reverse-geocode before click. */
   onSpotHover?: (payload: {
     coordinates: Coordinates;
     featureName?: string | null;
+    properties?: Record<string, unknown> | null;
   } | null) => void;
   onMarkerClick?: (markerId: string) => void;
   /** Community place marker hover — `null` when the pointer leaves markers. */
@@ -571,6 +577,7 @@ export const DiscoveryMap = forwardRef<DiscoveryMapHandle, DiscoveryMapProps>(fu
           ? zoomForAccuracy(cachedLocation.accuracyMeters, 14)
           : WORLD_CAMERA.zoom;
 
+        const buildingPaint = hoverColorsForAppTheme(themeRef.current);
         const map = new mapboxgl.Map({
           container: containerRef.current,
           style: config.styles[styleId].styleUri,
@@ -579,6 +586,15 @@ export const DiscoveryMap = forwardRef<DiscoveryMapHandle, DiscoveryMapProps>(fu
           maxZoom: MAP_MAX_ZOOM,
           attributionControl: true,
           projection: projectionRef.current,
+          // Theme building highlight at init (light forest / dark lime). Color-only —
+          // do not toggle POI/label configs here (those force full basemap rebuilds).
+          config: {
+            basemap: {
+              show3dLandmarks: false,
+              colorBuildingHighlight: buildingPaint.highlight,
+              colorBuildingSelect: buildingPaint.select,
+            },
+          },
         });
 
         if (process.env.NODE_ENV !== 'production') {
@@ -605,7 +621,10 @@ export const DiscoveryMap = forwardRef<DiscoveryMapHandle, DiscoveryMapProps>(fu
           // Hit overlays (Standard/Satellite) → hover → markers → user location.
           configureStandardBasemapPois(map, styleIdRef.current);
           ensureInteractionHitLayers(map, styleIdRef.current);
-          ensureHoverLayers(map, styleIdRef.current);
+          ensureHoverLayers(map, styleIdRef.current, themeRef.current);
+          // Full 3D building tint via Standard buildings featureset.
+          unbindStandardBuildingHover(map);
+          bindStandardBuildingHover(map, styleIdRef.current, themeRef.current);
           clearHoverFeature(map);
           hoverIdRef.current = null;
           // Synchronous source/layer ensure — do not wait on icon registration.
@@ -630,6 +649,7 @@ export const DiscoveryMap = forwardRef<DiscoveryMapHandle, DiscoveryMapProps>(fu
           syncTempPin(map, temporaryPinRef.current);
           syncRouteSegments(map, routeSegmentsRef.current, styleIdRef.current, themeRef.current);
           syncUserLocation(map, userLocationRef.current, styleIdRef.current);
+          syncDensePoiLabels(map, styleIdRef.current);
           if (styleIdRef.current === 'outdoors' && config.styles.outdoors.terrainExaggeration) {
             if (!safeGetSource(map, 'mapbox-dem')) {
               map.addSource('mapbox-dem', {
@@ -744,9 +764,22 @@ export const DiscoveryMap = forwardRef<DiscoveryMapHandle, DiscoveryMapProps>(fu
           onCameraMoveRef.current?.();
         });
 
+        let lastDensePoiKey = '';
+        const refreshDensePois = () => {
+          const center = map.getCenter();
+          const key = `${styleIdRef.current}|${map.getZoom().toFixed(2)}|${center.lng.toFixed(4)}|${center.lat.toFixed(4)}`;
+          if (key === lastDensePoiKey) return;
+          lastDensePoiKey = key;
+          syncDensePoiLabels(map, styleIdRef.current);
+        };
+
         map.on('moveend', () => {
           emitMapViewport(map, onViewportChangeRef.current);
+          refreshDensePois();
         });
+        map.on('zoomend', refreshDensePois);
+        // Tiles often finish after zoomend — one more pass when the map goes idle.
+        map.on('idle', refreshDensePois);
 
         map.on('mousemove', (event: MapMouseEvent) => {
           if (hoverRafRef.current != null) cancelAnimationFrame(hoverRafRef.current);
@@ -787,6 +820,7 @@ export const DiscoveryMap = forwardRef<DiscoveryMapHandle, DiscoveryMapProps>(fu
               const hoverPoi = !isCluster
                 ? pickClickFeature(map, event.point, styleIdRef.current)
                 : null;
+              // Distinct basemap shop under the pointer beats a nearby community icon.
               const poiConflicts =
                 Boolean(hoverPoi?.name) && !mapLabelsMatch(hoverPoi?.name, placeLabel);
 
@@ -845,8 +879,11 @@ export const DiscoveryMap = forwardRef<DiscoveryMapHandle, DiscoveryMapProps>(fu
               },
             });
 
-            const feature = pickHoverFeature(map, event.point, styleIdRef.current);
-            if (!feature) {
+            // POI circle + building tint can stack — shops inside a mall stay clickable
+            // without clearing the green building hover.
+            const styleId = styleIdRef.current;
+            const identity = syncHoverAtPoint(map, event.point, styleId);
+            if (!identity) {
               if (hoverIdRef.current) {
                 clearHoverFeature(map);
                 hoverIdRef.current = null;
@@ -854,12 +891,7 @@ export const DiscoveryMap = forwardRef<DiscoveryMapHandle, DiscoveryMapProps>(fu
               map.getCanvas().style.cursor = '';
               return;
             }
-
-            const identity = featureIdentity(feature);
-            if (identity !== hoverIdRef.current) {
-              setHoverFeature(map, feature, styleIdRef.current);
-              hoverIdRef.current = identity;
-            }
+            hoverIdRef.current = identity;
             map.getCanvas().style.cursor = 'pointer';
           });
         });
@@ -933,6 +965,7 @@ export const DiscoveryMap = forwardRef<DiscoveryMapHandle, DiscoveryMapProps>(fu
           onBackgroundClickRef.current?.({
             coordinates: coords,
             featureName: clickFeature?.name ?? null,
+            properties: clickFeature?.properties ?? null,
           });
         });
 
@@ -1009,7 +1042,10 @@ export const DiscoveryMap = forwardRef<DiscoveryMapHandle, DiscoveryMapProps>(fu
         const win = window as Window & { __hgDiscoveryMap?: MapboxMap };
         if (win.__hgDiscoveryMap === mapRef.current) delete win.__hgDiscoveryMap;
       }
-      mapRef.current?.remove();
+      if (mapRef.current) {
+        unbindStandardBuildingHover(mapRef.current);
+        mapRef.current.remove();
+      }
       mapRef.current = null;
     };
     // styleId changes are handled in a dedicated effect to preserve camera
@@ -1021,6 +1057,19 @@ export const DiscoveryMap = forwardRef<DiscoveryMapHandle, DiscoveryMapProps>(fu
     if (!map || !ready) return;
     map.setProjection(projection);
   }, [projection, ready]);
+
+  // Keep building/feature hover colors aligned with app chrome primary (light/dark).
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !ready) return;
+    const apply = () => {
+      applyHoverTheme(map, theme);
+      applyBasemapBuildingHighlightColors(map, theme);
+      bindStandardBuildingHover(map, styleIdRef.current, theme);
+    };
+    if (isMapStyleReady(map)) apply();
+    else map.once('style.load', apply);
+  }, [theme, ready, mapEpoch, styleId]);
 
   const appliedStyleIdRef = useRef<MapStyleId | null>(null);
 
@@ -1085,7 +1134,9 @@ export const DiscoveryMap = forwardRef<DiscoveryMapHandle, DiscoveryMapProps>(fu
       // can asynchronously rebuild Standard and drop custom sources — stamp Places
       // immediately, then again on the next idle without requiring user interaction.
       ensureInteractionHitLayers(map, styleId);
-      ensureHoverLayers(map, styleId);
+      ensureHoverLayers(map, styleId, themeRef.current);
+      unbindStandardBuildingHover(map);
+      bindStandardBuildingHover(map, styleId, themeRef.current);
       clearHoverFeature(map);
       hoverIdRef.current = null;
 
@@ -1114,7 +1165,9 @@ export const DiscoveryMap = forwardRef<DiscoveryMapHandle, DiscoveryMapProps>(fu
       map.once('idle', () => {
         if (cancelled || !isMapStyleReady(map)) return;
         ensureInteractionHitLayers(map, styleId);
-        ensureHoverLayers(map, styleId);
+        ensureHoverLayers(map, styleId, themeRef.current);
+        unbindStandardBuildingHover(map);
+        bindStandardBuildingHover(map, styleId, themeRef.current);
         reinstallPlaces();
         syncRouteSegments(map, routeSegmentsRef.current, styleId, themeRef.current);
         syncTempPin(map, temporaryPinRef.current);

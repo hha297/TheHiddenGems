@@ -29,6 +29,21 @@ export function notificationCopy(
         }),
         body: t('notificationFollowedContribution', { name: actorName }),
       };
+    case 'contribution_liked':
+      return {
+        title: t('notificationContributionLikedTitle', { defaultValue: actorName }),
+        body: t('notificationContributionLiked', { name: actorName }),
+      };
+    case 'contribution_commented':
+      return {
+        title: t('notificationContributionCommentedTitle', { defaultValue: actorName }),
+        body: t('notificationContributionCommented', { name: actorName }),
+      };
+    case 'place_contribution':
+      return {
+        title: t('notificationPlaceContributionTitle', { defaultValue: actorName }),
+        body: t('notificationPlaceContribution', { name: actorName }),
+      };
     case 'report_resolved':
     case 'report_reviewed_action':
     case 'report_reviewed_no_action':

@@ -47,6 +47,14 @@ export function buildMapFocusHref(placeId: string): string {
   return `/?${MAP_FOCUS_PARAM}=${encodeURIComponent(id)}`;
 }
 
+/** Absolute URL for sharing a map focus deep-link (client-only). */
+export function buildAbsoluteMapFocusShareUrl(placeId: string): string {
+  if (typeof window === 'undefined') {
+    return buildMapFocusHref(placeId);
+  }
+  return `${window.location.origin}${buildMapFocusHref(placeId)}`;
+}
+
 export function readMapFocusPlaceId(searchParams: URLSearchParams): string | null {
   const focused = searchParams.get(MAP_FOCUS_PARAM)?.trim();
   if (focused) return focused;
@@ -82,14 +90,28 @@ export function mapFocusFlyPadding(viewportWidth: number): CameraPadding {
   };
 }
 
-/** After preview opens: offset so the pin isn’t covered by the card. */
+/** After preview opens: offset so the pin isn’t covered by the (centered) card. */
 export function mapFocusPreviewPadding(viewportWidth: number): CameraPadding {
   const narrow = viewportWidth < 768;
   return {
-    top: narrow ? 88 : 96,
-    bottom: narrow ? 220 : 56,
+    top: narrow ? 72 : 96,
+    bottom: narrow ? 340 : 56,
     left: narrow ? 24 : 48,
     right: narrow ? 24 : 380,
+  };
+}
+
+/**
+ * Spot / POI inspect — on mobile the card is centered, so bias the camera
+ * upward so the pin sits in the free map band above the modal.
+ */
+export function mapInspectSpotPadding(viewportWidth: number): CameraPadding {
+  const narrow = viewportWidth < 768;
+  return {
+    top: narrow ? 72 : 88,
+    bottom: narrow ? 340 : 80,
+    left: narrow ? 20 : 48,
+    right: narrow ? 56 : 72,
   };
 }
 

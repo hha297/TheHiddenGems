@@ -1,9 +1,13 @@
 'use client';
 
 import Link from 'next/link';
-import { Fragment, useEffect } from 'react';
+import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Moon, Sun } from 'lucide-react';
 import { BrandMark } from '@/components/brand/BrandMark';
+import { LocaleSwitcher } from '@/components/layout/LocaleSwitcher';
+import { useAppChrome } from '@/components/providers/AppProviders';
+import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 
 type AuthShellProps = {
@@ -28,6 +32,7 @@ const FOOTER_LINKS = [
  */
 export function AuthShell({ children, title, description, className }: AuthShellProps) {
   const { t } = useTranslation(['auth', 'common', 'marketing']);
+  const { locale, setLocale, theme, toggleTheme } = useAppChrome();
   const year = new Date().getFullYear();
 
   useEffect(() => {
@@ -97,8 +102,32 @@ export function AuthShell({ children, title, description, className }: AuthShell
 
         <main className="min-h-0 overflow-y-auto overscroll-contain bg-[var(--color-canvas)] px-4 py-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:px-8 sm:py-10 lg:px-10">
           <div className="flex min-h-full flex-col">
-            <div className="mb-6 flex shrink-0 items-center lg:hidden">
+            <div className="mb-4 hidden shrink-0 items-center justify-end gap-0.5 lg:flex">
+              <LocaleSwitcher locale={locale} onChange={setLocale} label={t('common:language')} />
+              <Button
+                variant="ghost"
+                size="icon"
+                aria-label={theme === 'light' ? t('common:themeDark') : t('common:themeLight')}
+                onClick={toggleTheme}
+                className="h-10 w-10 min-h-10 cursor-pointer"
+              >
+                {theme === 'light' ? <Moon className="h-4 w-4" /> : <Sun className="h-4 w-4" />}
+              </Button>
+            </div>
+            <div className="mb-6 flex shrink-0 items-center justify-between gap-2 lg:hidden">
               <BrandMark priority className="cursor-pointer" />
+              <div className="flex shrink-0 items-center gap-0.5">
+                <LocaleSwitcher locale={locale} onChange={setLocale} label={t('common:language')} size="sm" />
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  aria-label={theme === 'light' ? t('common:themeDark') : t('common:themeLight')}
+                  onClick={toggleTheme}
+                  className="h-9 w-9 min-h-9 cursor-pointer"
+                >
+                  {theme === 'light' ? <Moon className="h-4 w-4" /> : <Sun className="h-4 w-4" />}
+                </Button>
+              </div>
             </div>
 
             <div className={cn('mx-auto my-auto w-full max-w-md py-6', className)}>
@@ -113,23 +142,17 @@ export function AuthShell({ children, title, description, className }: AuthShell
 
             <div className="relative z-10 mt-auto flex w-full shrink-0 flex-col items-center gap-2 bg-[var(--color-canvas)] pt-8 text-xs text-[var(--color-muted)]">
               <nav
-                className="flex max-w-full flex-nowrap items-center justify-center gap-x-2 overflow-x-auto whitespace-nowrap [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+                className="flex w-full max-w-md flex-wrap items-center justify-center gap-x-1 gap-y-2 px-1"
                 aria-label="Site"
               >
-                {FOOTER_LINKS.map((link, index) => (
-                  <Fragment key={link.href}>
-                    {index > 0 ? (
-                      <span aria-hidden className="shrink-0 text-[var(--color-border-strong)]">
-                        ·
-                      </span>
-                    ) : null}
-                    <Link
-                      href={link.href}
-                      className="shrink-0 transition hover:text-[var(--color-ink)] focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]"
-                    >
-                      {t(`marketing:${link.key}`)}
-                    </Link>
-                  </Fragment>
+                {FOOTER_LINKS.map((link) => (
+                  <Link
+                    key={link.href}
+                    href={link.href}
+                    className="inline-flex min-h-10 items-center rounded-[var(--radius-sm)] px-2.5 py-2 text-center transition hover:bg-[var(--color-surface-soft)] hover:text-[var(--color-ink)] focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]"
+                  >
+                    {t(`marketing:${link.key}`)}
+                  </Link>
                 ))}
               </nav>
               <p className="lg:hidden">

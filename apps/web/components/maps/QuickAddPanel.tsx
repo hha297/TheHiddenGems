@@ -2,12 +2,17 @@
 
 import { useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ImagePlus, MapPin, X } from 'lucide-react';
-import { PLACE_CATEGORIES, type PlaceCategorySlug } from '@hiddengems/categories';
+import { ChevronDown, ImagePlus, MapPin, X } from 'lucide-react';
+import {
+  PLACE_CATEGORIES,
+  getCategoryBySlug,
+  type PlaceCategorySlug,
+} from '@hiddengems/categories';
 import type { TemporaryMapPin } from '@hiddengems/types';
 import { Button } from '@/components/ui/button';
+import { BottomSheet } from '@/components/ui/bottom-sheet';
 import { iconLabelStartClass } from '@/components/ui/icon-label';
-import { getCategoryIcon } from '@/lib/category-icons';
+import { CategoryMarkerIcon } from '@/components/maps/CategoryMarkerIcon';
 import { assertImageFile } from '@/lib/cloudinary-upload';
 import { focusFirstInvalidField } from '@/lib/focus-invalid-field';
 import { cn } from '@/lib/utils';
@@ -42,6 +47,7 @@ type QuickAddPanelProps = {
 };
 
 const MAX_PHOTOS = 6;
+const MOBILE_STEPS = 2;
 
 export function QuickAddPanel({
   open,
@@ -63,12 +69,17 @@ export function QuickAddPanel({
   const [nameError, setNameError] = useState<string | null>(null);
   const [categoryError, setCategoryError] = useState<string | null>(null);
   const [photoError, setPhotoError] = useState<string | null>(null);
+  const [categorySheetOpen, setCategorySheetOpen] = useState(false);
+  /** Mobile wizard only — desktop always shows the full form. */
+  const [mobileStep, setMobileStep] = useState<1 | 2>(1);
 
   useEffect(() => {
     if (!open) {
       setNameError(null);
       setCategoryError(null);
       setPhotoError(null);
+      setCategorySheetOpen(false);
+      setMobileStep(1);
     }
   }, [open]);
 
@@ -83,6 +94,9 @@ export function QuickAddPanel({
 
   if (!open || !pin) return null;
 
+  const selectedCategory = draft.categorySlug
+    ? getCategoryBySlug(draft.categorySlug)
+    : undefined;
   const resolvedLocation =
     pin.address?.trim() ||
     [pin.featureName, pin.locality, pin.region, pin.countryCode].filter(Boolean).join(', ');
@@ -91,6 +105,16 @@ export function QuickAddPanel({
     : geocodePending
       ? t('common:loading')
       : t('places:unnamedArea');
+
+  function validateStep1() {
+    if (!draft.categorySlug) {
+      setCategoryError(t('forms:selectCategory'));
+      focusFirstInvalidField(['quick-add-category']);
+      return false;
+    }
+    setCategoryError(null);
+    return true;
+  }
 
   function validate() {
     let ok = true;
@@ -105,7 +129,10 @@ export function QuickAddPanel({
       firstId ??= 'quick-add-category';
       ok = false;
     } else setCategoryError(null);
-    if (!ok) focusFirstInvalidField([firstId]);
+    if (!ok) {
+      if (firstId === 'quick-add-category') setMobileStep(1);
+      focusFirstInvalidField([firstId]);
+    }
     return ok;
   }
 
@@ -144,8 +171,11 @@ export function QuickAddPanel({
     onPhotosChange(photos.filter((photo) => photo.id !== id));
   }
 
+  const mobileSubtitle =
+    mobileStep === 1 ? t('places:quickAddStepPhotos') : t('places:quickAddStepDetails');
+
   return (
-    <div className="absolute inset-0 z-[55] flex min-h-0 flex-col items-center p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-[max(4.75rem,calc(env(safe-area-inset-top)+3.75rem))] sm:p-6 sm:pt-[max(5.25rem,calc(env(safe-area-inset-top)+4.25rem))]">
+    <div className="absolute inset-0 z-[55] flex min-h-0 items-center justify-center p-3 pb-[max(1rem,env(safe-area-inset-bottom))] pt-[max(1rem,env(safe-area-inset-top))] sm:p-6">
       <button
         type="button"
         aria-label={t('common:close')}
@@ -161,8 +191,7 @@ export function QuickAddPanel({
         aria-modal="true"
         aria-labelledby={titleId}
         className={cn(
-          // Fills the padded overlay so top/bottom gaps stay; columns scroll inside.
-          'relative z-[1] flex min-h-0 w-full max-w-[min(96vw,72rem)] flex-1 flex-col overflow-hidden',
+          'relative z-[1] flex max-h-[min(92dvh,52rem)] w-full max-w-[min(96vw,72rem)] flex-col overflow-hidden',
           'rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-surface)] shadow-[var(--shadow-medium)]',
         )}
       >
@@ -171,7 +200,17 @@ export function QuickAddPanel({
             <h2 id={titleId} className="text-lg font-semibold text-[var(--color-ink)] sm:text-xl">
               {t('places:quickAddTitle')}
             </h2>
-            <p className="mt-0.5 text-sm text-[var(--color-muted)]">{t('places:quickAddSubtitle')}</p>
+            <p className="mt-0.5 text-sm text-[var(--color-muted)] sm:hidden">
+              {t('places:quickAddStepIndicator', {
+                current: mobileStep,
+                total: MOBILE_STEPS,
+              })}
+              {' · '}
+              {mobileSubtitle}
+            </p>
+            <p className="mt-0.5 hidden text-sm text-[var(--color-muted)] sm:block">
+              {t('places:quickAddSubtitle')}
+            </p>
           </div>
           <Button
             variant="ghost"
@@ -185,8 +224,13 @@ export function QuickAddPanel({
         </div>
 
         <div className="grid min-h-0 flex-1 overflow-hidden lg:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)]">
-          {/* Left — photos, location, category */}
-          <section className="flex min-h-0 flex-col overflow-hidden border-b border-[var(--color-border)] lg:border-r lg:border-b-0">
+          {/* Step 1 on mobile / left column on desktop — photos + category */}
+          <section
+            className={cn(
+              'flex min-h-0 flex-col overflow-hidden border-b border-[var(--color-border)] lg:border-r lg:border-b-0',
+              mobileStep !== 1 && 'max-sm:hidden',
+            )}
+          >
             <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-4 py-4 sm:px-5">
               <div>
                 <div className="mb-2 flex items-center justify-between gap-2">
@@ -274,40 +318,117 @@ export function QuickAddPanel({
                 <span className="mb-1.5 block text-sm font-semibold text-[var(--color-ink)]">
                   {t('places:category')}
                 </span>
+
                 <div
                   id="quick-add-category"
                   tabIndex={-1}
-                  className="grid grid-cols-2 gap-1.5 rounded-[var(--radius-sm)] outline-none sm:grid-cols-3"
+                  className="outline-none"
                   data-invalid={categoryError ? 'true' : undefined}
                 >
-                  {PLACE_CATEGORIES.map((category) => {
-                    const Icon = getCategoryIcon(category.icon);
-                    const active = draft.categorySlug === category.slug;
-                    return (
-                      <button
-                        key={category.slug}
-                        type="button"
-                        disabled={saving}
-                        onClick={() =>
-                          onDraftChange({
-                            ...draft,
-                            categorySlug: category.slug,
-                          })
-                        }
-                        className={cn(
-                          iconLabelStartClass,
-                          'h-10 cursor-pointer gap-2 rounded-[var(--radius-sm)] border px-2.5 text-left text-xs font-semibold transition disabled:opacity-60',
-                          active
-                            ? 'border-[var(--color-primary)] bg-[var(--color-primary-soft)] text-[var(--color-primary)]'
-                            : 'border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-body)] hover:border-[var(--color-border-strong)]',
-                          categoryError && !active && 'border-[var(--color-danger)]/50',
-                        )}
-                      >
-                        {Icon ? <Icon aria-hidden /> : null}
-                        <span className="truncate">{t(`categories:${category.labelKey}`)}</span>
-                      </button>
-                    );
-                  })}
+                  <button
+                    type="button"
+                    disabled={saving}
+                    aria-haspopup="dialog"
+                    aria-expanded={categorySheetOpen}
+                    aria-invalid={Boolean(categoryError)}
+                    onClick={() => setCategorySheetOpen(true)}
+                    className={cn(
+                      iconLabelStartClass,
+                      'flex h-11 w-full cursor-pointer items-center gap-2.5 rounded-[var(--radius-sm)] border px-3 text-left text-sm font-semibold transition disabled:opacity-60 sm:hidden',
+                      'focus:border-[var(--color-primary)] focus:shadow-[var(--focus-ring)] focus:outline-none',
+                      categoryError
+                        ? 'border-[var(--color-danger)]'
+                        : 'border-[var(--color-border)] bg-[var(--color-surface)]',
+                      selectedCategory ? 'text-[var(--color-ink)]' : 'text-[var(--color-muted)]',
+                    )}
+                  >
+                    {selectedCategory ? (
+                      <CategoryMarkerIcon slug={selectedCategory.slug} size={20} selected />
+                    ) : null}
+                    <span className="min-w-0 flex-1 truncate">
+                      {selectedCategory
+                        ? t(`categories:${selectedCategory.labelKey}`)
+                        : t('forms:selectCategory')}
+                    </span>
+                    <ChevronDown className="h-4 w-4 shrink-0 opacity-70" aria-hidden />
+                  </button>
+
+                  <BottomSheet
+                    open={categorySheetOpen}
+                    onOpenChange={setCategorySheetOpen}
+                    title={t('places:category')}
+                    closeLabel={t('common:close')}
+                  >
+                    <ul className="space-y-1.5 pb-2">
+                      {PLACE_CATEGORIES.map((category) => {
+                        const active = draft.categorySlug === category.slug;
+                        return (
+                          <li key={category.slug}>
+                            <button
+                              type="button"
+                              disabled={saving}
+                              onClick={() => {
+                                onDraftChange({
+                                  ...draft,
+                                  categorySlug: category.slug,
+                                });
+                                setCategoryError(null);
+                                setCategorySheetOpen(false);
+                              }}
+                              className={cn(
+                                iconLabelStartClass,
+                                'flex h-12 w-full cursor-pointer items-center gap-3 rounded-[var(--radius-md)] border px-3 text-left text-sm font-semibold transition disabled:opacity-60',
+                                active
+                                  ? 'border-[var(--color-primary)] bg-[var(--color-primary-soft)] text-[var(--color-primary)]'
+                                  : 'border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-body)] hover:border-[var(--color-border-strong)] hover:bg-[var(--color-surface-soft)]',
+                              )}
+                            >
+                              <CategoryMarkerIcon
+                                slug={category.slug}
+                                size={24}
+                                selected={active}
+                              />
+                              <span className="min-w-0 flex-1 truncate">
+                                {t(`categories:${category.labelKey}`)}
+                              </span>
+                            </button>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </BottomSheet>
+
+                  <div className="hidden grid-cols-2 gap-2 rounded-[var(--radius-sm)] p-0.5 sm:grid sm:grid-cols-3">
+                    {PLACE_CATEGORIES.map((category) => {
+                      const active = draft.categorySlug === category.slug;
+                      return (
+                        <button
+                          key={category.slug}
+                          type="button"
+                          disabled={saving}
+                          onClick={() =>
+                            onDraftChange({
+                              ...draft,
+                              categorySlug: category.slug,
+                            })
+                          }
+                          className={cn(
+                            iconLabelStartClass,
+                            'h-10 cursor-pointer gap-2 rounded-[var(--radius-sm)] border px-2.5 text-left text-xs font-semibold transition disabled:opacity-60',
+                            active
+                              ? 'border-[var(--color-primary)] bg-[var(--color-primary-soft)] text-[var(--color-primary)]'
+                              : 'border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-body)] hover:border-[var(--color-border-strong)]',
+                            categoryError && !active && 'border-[var(--color-danger)]/50',
+                          )}
+                        >
+                          <CategoryMarkerIcon slug={category.slug} size={20} selected={active} />
+                          <span className="truncate">
+                            {t(`categories:${category.labelKey}`)}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
                 {categoryError ? (
                   <span className="mt-1 block text-xs text-[var(--color-danger)]">
@@ -318,8 +439,13 @@ export function QuickAddPanel({
             </div>
           </section>
 
-          {/* Right — location + name + story details */}
-          <section className="flex min-h-0 flex-col overflow-hidden">
+          {/* Step 2 on mobile / right column on desktop — location + details */}
+          <section
+            className={cn(
+              'flex min-h-0 flex-col overflow-hidden',
+              mobileStep !== 2 && 'max-sm:hidden',
+            )}
+          >
             <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-4 py-4 sm:px-5">
               <div className="flex gap-3 rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-canvas)] p-3">
                 <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-primary)]">
@@ -406,11 +532,45 @@ export function QuickAddPanel({
 
               {error ? <p className="text-sm text-[var(--color-danger)]">{error}</p> : null}
             </div>
+          </section>
+        </div>
 
-            <div className="relative z-10 flex shrink-0 flex-col-reverse gap-2 border-t border-[var(--color-border)] bg-[var(--color-surface)] px-4 py-3 sm:flex-row sm:px-5">
+        {/* Mobile step footer */}
+        <div className="relative z-10 flex shrink-0 flex-col gap-2 border-t border-[var(--color-border)] bg-[var(--color-surface)] px-4 py-3 sm:hidden">
+          {mobileStep === 1 ? (
+            <Button
+              className="w-full"
+              disabled={saving}
+              onClick={() => {
+                if (validateStep1()) setMobileStep(2);
+              }}
+            >
+              {t('common:continue')}
+            </Button>
+          ) : (
+            <>
+              <div className="flex gap-2">
+                <Button
+                  variant="outline"
+                  className="flex-1"
+                  disabled={saving}
+                  onClick={() => setMobileStep(1)}
+                >
+                  {t('common:previous')}
+                </Button>
+                <Button
+                  className="flex-1"
+                  disabled={saving}
+                  onClick={() => {
+                    if (validate()) onPublish();
+                  }}
+                >
+                  {saving ? t('common:loading') : t('places:publish')}
+                </Button>
+              </div>
               <Button
-                variant="outline"
-                className="flex-1"
+                variant="ghost"
+                className="w-full"
                 disabled={saving}
                 onClick={() => {
                   if (validate()) onSaveDraft();
@@ -418,17 +578,31 @@ export function QuickAddPanel({
               >
                 {t('places:saveDraft')}
               </Button>
-              <Button
-                className="flex-1"
-                disabled={saving}
-                onClick={() => {
-                  if (validate()) onPublish();
-                }}
-              >
-                {saving ? t('common:loading') : t('places:publish')}
-              </Button>
-            </div>
-          </section>
+            </>
+          )}
+        </div>
+
+        {/* Desktop footer */}
+        <div className="relative z-10 hidden shrink-0 gap-2 border-t border-[var(--color-border)] bg-[var(--color-surface)] px-5 py-3 sm:flex">
+          <Button
+            variant="outline"
+            className="flex-1"
+            disabled={saving}
+            onClick={() => {
+              if (validate()) onSaveDraft();
+            }}
+          >
+            {t('places:saveDraft')}
+          </Button>
+          <Button
+            className="flex-1"
+            disabled={saving}
+            onClick={() => {
+              if (validate()) onPublish();
+            }}
+          >
+            {saving ? t('common:loading') : t('places:publish')}
+          </Button>
         </div>
       </div>
     </div>

@@ -75,18 +75,16 @@ export function UserIdentity({
     }
 
     return (
-      <span className={sharedClass}>
-        <span
-          role="link"
-          tabIndex={0}
-          className="group inline-flex shrink-0 cursor-pointer"
-          onClick={go}
-          onKeyDown={(event) => {
-            if (event.key === 'Enter' || event.key === ' ') go(event);
-          }}
-        >
-          <UserAvatar name={displayName} imageUrl={avatarUrl} size={size === 'lg' ? 'lg' : size} />
-        </span>
+      <span
+        role="link"
+        tabIndex={0}
+        className={cn(sharedClass, 'group cursor-pointer')}
+        onClick={go}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter' || event.key === ' ') go(event);
+        }}
+      >
+        <UserAvatar name={displayName} imageUrl={avatarUrl} size={size === 'lg' ? 'lg' : size} />
         {meta}
       </span>
     );
