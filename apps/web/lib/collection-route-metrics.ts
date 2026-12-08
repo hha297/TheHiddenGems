@@ -146,7 +146,7 @@ export function formatDistanceKm(meters: number, locale = 'en'): string {
   ) + ' km';
 }
 
-export function formatDurationMinutes(seconds: number, locale = 'en'): string {
+export function formatDurationMinutes(seconds: number, _locale = 'en'): string {
   const mins = Math.max(1, Math.round(seconds / 60));
   if (mins < 60) return `${mins} min`;
   const h = Math.floor(mins / 60);

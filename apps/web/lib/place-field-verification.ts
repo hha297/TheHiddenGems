@@ -105,7 +105,7 @@ export async function loadPlaceFieldVerificationSummary(
     ]),
   );
 
-  let myStances = new Map<string, 'confirm' | 'disagree'>();
+  const myStances = new Map<string, 'confirm' | 'disagree'>();
   if (viewerId) {
     const { data: mine } = await supabase
       .from('place_field_confirmations')

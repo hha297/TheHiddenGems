@@ -2,6 +2,7 @@
 
 import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
+import type { Map as MapboxMap, Marker as MapboxMarker } from 'mapbox-gl';
 import { DEFAULT_MAPBOX_STYLES } from '@hiddengems/api/mapbox';
 import { colors } from '@hiddengems/design-tokens';
 import { cn } from '@/lib/utils';
@@ -27,8 +28,8 @@ export function VerifyLocationPicker({
 }: Props) {
   const { t } = useTranslation(['places']);
   const containerRef = useRef<HTMLDivElement | null>(null);
-  const mapRef = useRef<import('mapbox-gl').Map | null>(null);
-  const markerRef = useRef<import('mapbox-gl').Marker | null>(null);
+  const mapRef = useRef<MapboxMap | null>(null);
+  const markerRef = useRef<MapboxMarker | null>(null);
 
   useEffect(() => {
     if (!accessToken || !containerRef.current) return;

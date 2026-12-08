@@ -207,7 +207,7 @@ export function CollectionTripPanel({
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `${collectionTitle.replace(/[^\w\-]+/g, '_').slice(0, 40) || 'itinerary'}.txt`;
+    a.download = `${collectionTitle.replace(/[^\w-]+/g, '_').slice(0, 40) || 'itinerary'}.txt`;
     a.click();
     URL.revokeObjectURL(url);
     if (navigator.share) {
