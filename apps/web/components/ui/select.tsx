@@ -2,13 +2,14 @@
 
 import * as React from 'react';
 import * as SelectPrimitive from '@radix-ui/react-select';
-import { Check, ChevronDown, type LucideIcon } from 'lucide-react';
+import { Check, ChevronDown, type LucideProps } from 'lucide-react';
+import type { ComponentType } from 'react';
 import { cn } from '@/lib/utils';
 
 export type SelectOption = {
   value: string;
   label: string;
-  icon?: LucideIcon;
+  icon?: ComponentType<LucideProps>;
 };
 
 type SelectProps = {

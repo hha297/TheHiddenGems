@@ -50,6 +50,7 @@
   "suggestedPlacesCount": "{{count}} paikkaa",
   "activityAddedPlace": "lisäsi uuden paikan",
   "activitySharedContribution": "jakoi julkaisun paikassa {{place}}",
+  "activityPublishedCollection": "julkaisi julkisen kokoelman",
   "viewPlace": "Näytä paikka",
   "notifications": "Ilmoitukset",
   "notificationsEmptyTitle": "Olet ajan tasalla",

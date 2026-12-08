@@ -157,9 +157,32 @@ export async function GET(request: Request) {
       ownedCollectionPlaces = requireQuery('collection_places', collectionPlaces) ?? [];
     }
 
+    let itineraryDays: unknown[] = [];
+    let itineraryDayPlaces: unknown[] = [];
+    if (ownedCollectionIds.length > 0) {
+      const daysResult = await supabase
+        .from('collection_itinerary_days')
+        .select('id, collection_id, day_index, title, notes, travel_mode, created_at, updated_at')
+        .in('collection_id', ownedCollectionIds)
+        .order('day_index', { ascending: true });
+      itineraryDays = requireQuery('collection_itinerary_days', daysResult) ?? [];
+      const dayIds = itineraryDays
+        .map((row) => (row as { id?: string }).id)
+        .filter((id): id is string => Boolean(id));
+      if (dayIds.length > 0) {
+        const dayPlacesResult = await supabase
+          .from('collection_itinerary_day_places')
+          .select('day_id, place_id, sort_order, created_at')
+          .in('day_id', dayIds)
+          .order('sort_order', { ascending: true });
+        itineraryDayPlaces =
+          requireQuery('collection_itinerary_day_places', dayPlacesResult) ?? [];
+      }
+    }
+
     const payload = {
       exportedAt: new Date().toISOString(),
-      formatVersion: 3,
+      formatVersion: 4,
       account: {
         id: user.id,
         email: user.email ?? null,
@@ -174,6 +197,8 @@ export async function GET(request: Request) {
       comments: requireQuery('comments', comments) ?? [],
       collections: ownedCollections,
       collectionPlaces: ownedCollectionPlaces,
+      collectionItineraryDays: itineraryDays,
+      collectionItineraryDayPlaces: itineraryDayPlaces,
       savedPlaces: requireQuery('saved_places', saved) ?? [],
       savedCollections: requireQuery('saved_collections', savedCollections) ?? [],
       likes: requireQuery('likes', likes) ?? [],

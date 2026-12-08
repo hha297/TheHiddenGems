@@ -50,6 +50,7 @@
   "suggestedPlacesCount": "{{count}} places",
   "activityAddedPlace": "added a new place",
   "activitySharedContribution": "shared a contribution at {{place}}",
+  "activityPublishedCollection": "published a public collection",
   "viewPlace": "View place",
   "notifications": "Notifications",
   "notificationsEmptyTitle": "You're all caught up",

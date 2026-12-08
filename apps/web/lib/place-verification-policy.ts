@@ -17,6 +17,13 @@ export type FieldConfirmationStance = 'confirm' | 'disagree';
 export const COMMUNITY_CONFIRMATION_THRESHOLD = 5;
 export const OUTDATED_REPORT_THRESHOLD = 3;
 
+/**
+ * Rolling window for distinct outdated reporters (C3).
+ * 90 days ≈ seasonal visitor cadence without letting ancient reports keep Needs Review alive.
+ * Mirrored in SQL as `outdated_report_window_interval()` = interval '90 days'.
+ */
+export const OUTDATED_REPORT_WINDOW_DAYS = 90;
+
 export const OUTDATED_REASON_FIELD: Record<string, PlaceFieldKey | null> = {
   outdated_closed: 'operational',
   outdated_address: 'address',

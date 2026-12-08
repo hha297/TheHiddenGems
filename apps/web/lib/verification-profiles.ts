@@ -348,21 +348,19 @@ export function profileIdForPlaceType(
   return PLACE_TYPE_PROFILE[placeType as PlaceTypeSlug];
 }
 
+/**
+ * Resolve verification profile for a place.
+ *
+ * Legacy null `place_type` MUST NOT invent a type from category (A5/P6).
+ * SQL `place_verification_profile(null)` → `generic`; keep TS identical.
+ * Category remains browseable metadata only.
+ */
 export function verificationProfileForPlace(input: {
   placeType?: string | null;
   categorySlug?: string | null;
 }): VerificationProfile {
-  // If type missing, lightly bias from category without inventing a type.
-  if (!input.placeType) {
-    if (input.categorySlug === 'nature') return VERIFICATION_PROFILES.natural;
-    if (input.categorySlug === 'food-drink' || input.categorySlug === 'shops') {
-      return VERIFICATION_PROFILES.business;
-    }
-    if (input.categorySlug === 'attractions' || input.categorySlug === 'arts-culture') {
-      return VERIFICATION_PROFILES.attraction;
-    }
-    return VERIFICATION_PROFILES.generic;
-  }
+  void input.categorySlug;
+  if (!input.placeType) return VERIFICATION_PROFILES.generic;
   return VERIFICATION_PROFILES[profileIdForPlaceType(input.placeType)];
 }
 

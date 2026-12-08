@@ -164,7 +164,7 @@ export async function POST(request: Request) {
   const { data: place, error: placeError } = await admin
     .from('places')
     .select(
-      'id, slug, name, description, address_line, locality, region, country_code, updated_at, verification_status, created_by',
+      'id, slug, name, description, address_line, locality, region, country_code, updated_at, content_version, verification_status, created_by',
     )
     .eq('id', suggestion.place_id)
     .maybeSingle();
@@ -173,7 +173,17 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'place_not_found' }, { status: 404 });
   }
 
-  if (place.updated_at !== suggestion.base_updated_at) {
+  const baseVersion =
+    typeof suggestion.base_content_version === 'number'
+      ? suggestion.base_content_version
+      : null;
+  const liveVersion =
+    typeof place.content_version === 'number' ? place.content_version : null;
+  const versionConflict =
+    baseVersion != null && liveVersion != null && baseVersion !== liveVersion;
+  const timestampConflict = place.updated_at !== suggestion.base_updated_at;
+
+  if (versionConflict || timestampConflict) {
     await admin
       .from('place_edit_suggestions')
       .update({

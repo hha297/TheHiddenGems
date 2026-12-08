@@ -57,7 +57,7 @@ export async function POST(request: Request) {
   const { data: place, error: placeError } = await supabase
     .from('places')
     .select(
-      'id, slug, name, description, address_line, locality, region, country_code, status, moderation_status, created_by, updated_at',
+      'id, slug, name, description, address_line, locality, region, country_code, status, moderation_status, created_by, updated_at, content_version',
     )
     .eq('id', placeId)
     .maybeSingle();
@@ -106,6 +106,8 @@ export async function POST(request: Request) {
       proposed_changes: parsed.data,
       base_snapshot: snapshot,
       base_updated_at: place.updated_at,
+      base_content_version:
+        typeof place.content_version === 'number' ? place.content_version : 1,
     })
     .select('id, status, created_at')
     .maybeSingle();

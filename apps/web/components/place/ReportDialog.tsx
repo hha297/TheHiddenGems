@@ -60,7 +60,11 @@ export function ReportDialog({
       setError(
         err instanceof Error && err.message === 'report_target_not_reportable'
           ? t('places:reportNotAllowed')
-          : t('places:reportFailed'),
+          : err instanceof Error && err.message === 'report_duplicate'
+            ? t('places:reportDuplicate', {
+                defaultValue: 'You already reported this issue. We updated your report.',
+              })
+            : t('places:reportFailed'),
       );
     } finally {
       setPending(false);

@@ -14,6 +14,7 @@ import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Select } from '@/components/ui/select';
 import { useToast } from '@/components/ui/toast';
 import { getPlaceTypeIcon } from '@/lib/category-icons';
+import type { CoordinateVisibility } from '@/lib/coordinate-visibility';
 import { archiveOwnPlace, updateOwnPlace } from '@/lib/place-edit';
 import type { PlaceDetailData } from '@/lib/place-detail';
 
@@ -37,6 +38,15 @@ export function PlaceEditPanel({ place, onCancel, onSaved }: PlaceEditPanelProps
   const [addressLine, setAddressLine] = useState(place.addressLine ?? '');
   const [categorySlug, setCategorySlug] = useState(place.primaryCategorySlug ?? '');
   const [placeType, setPlaceType] = useState(place.placeType ?? '');
+  const [coordinateVisibility, setCoordinateVisibility] = useState<CoordinateVisibility>(
+    place.coordinateVisibility ?? 'exact',
+  );
+  const [approximateAreaName, setApproximateAreaName] = useState(
+    place.approximateAreaName ?? '',
+  );
+  const [publicLocationNote, setPublicLocationNote] = useState(
+    place.publicLocationNote ?? '',
+  );
   const [status, setStatus] = useState<'draft' | 'published'>(
     place.status === 'draft' ? 'draft' : 'published',
   );
@@ -61,6 +71,9 @@ export function PlaceEditPanel({ place, onCancel, onSaved }: PlaceEditPanelProps
       placeType: placeType || null,
       status,
       coordinates: place.coordinates,
+      coordinateVisibility,
+      approximateAreaName: approximateAreaName.trim() || null,
+      publicLocationNote: publicLocationNote.trim() || null,
     });
     setSaving(false);
     if (!result.ok) {
@@ -77,6 +90,9 @@ export function PlaceEditPanel({ place, onCancel, onSaved }: PlaceEditPanelProps
       primaryCategorySlug: categorySlug || null,
       placeType: placeType || null,
       status,
+      coordinateVisibility,
+      approximateAreaName: approximateAreaName.trim() || null,
+      publicLocationNote: publicLocationNote.trim() || null,
     });
     pushToast({ title: t('places:placeUpdated'), tone: 'success' });
     onCancel();
@@ -171,6 +187,71 @@ export function PlaceEditPanel({ place, onCancel, onSaved }: PlaceEditPanelProps
             ]}
           />
         </AuthField>
+
+        <AuthField
+          label={t('places:coordinateVisibility', { defaultValue: 'Map pin visibility' })}
+          htmlFor="edit-coordinate-visibility"
+        >
+          <Select
+            id="edit-coordinate-visibility"
+            value={coordinateVisibility}
+            onValueChange={(value) =>
+              setCoordinateVisibility(value as CoordinateVisibility)
+            }
+            aria-label={t('places:coordinateVisibility', {
+              defaultValue: 'Map pin visibility',
+            })}
+            options={[
+              {
+                value: 'exact',
+                label: t('places:coordinateVisibilityExact', { defaultValue: 'Exact pin' }),
+              },
+              {
+                value: 'approximate',
+                label: t('places:coordinateVisibilityApproximate', {
+                  defaultValue: 'Approximate area (~100m)',
+                }),
+              },
+              {
+                value: 'hidden',
+                label: t('places:coordinateVisibilityHidden', {
+                  defaultValue: 'Hidden from public map',
+                }),
+              },
+            ]}
+          />
+        </AuthField>
+
+        {coordinateVisibility !== 'exact' ? (
+          <>
+            <AuthField
+              label={t('places:approximateAreaName', { defaultValue: 'Approximate area name' })}
+              htmlFor="edit-approximate-area"
+            >
+              <input
+                id="edit-approximate-area"
+                className={authInputClassName}
+                value={approximateAreaName}
+                onChange={(event) => setApproximateAreaName(event.target.value)}
+                maxLength={120}
+              />
+            </AuthField>
+            <AuthField
+              label={t('places:publicLocationNote', {
+                defaultValue: 'Public access / area note',
+              })}
+              htmlFor="edit-public-location-note"
+            >
+              <textarea
+                id="edit-public-location-note"
+                className={`${authInputClassName} min-h-20 py-2`}
+                value={publicLocationNote}
+                onChange={(event) => setPublicLocationNote(event.target.value)}
+                maxLength={500}
+              />
+            </AuthField>
+          </>
+        ) : null}
 
         <div className="grid gap-4 sm:grid-cols-2">
           <AuthField label={t('places:editLocality')} htmlFor="edit-place-locality">

@@ -4,8 +4,8 @@ import type { ActivityFeedItem } from '@/lib/social/types';
 type FollowingFeedRow = {
   id: string;
   actor_id: string;
-  event_type: 'place_created' | 'post_created';
-  entity_type: 'place' | 'post';
+  event_type: 'place_created' | 'post_created' | 'collection_published';
+  entity_type: 'place' | 'post' | 'collection';
   entity_id: string;
   place_id: string | null;
   created_at: string;
@@ -18,6 +18,7 @@ type FollowingFeedRow = {
   place_region: string | null;
   place_country_code: string | null;
   cover_url: string | null;
+  collection_title?: string | null;
   total_count: number | string;
 };
 
@@ -52,6 +53,7 @@ function mapFeedRow(row: FollowingFeedRow): ActivityFeedItem | null {
       avatarUrl: row.actor_avatar_url?.trim() || null,
     },
     place,
+    collectionTitle: row.collection_title?.trim() || null,
   };
 }
 

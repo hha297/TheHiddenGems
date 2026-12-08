@@ -50,6 +50,7 @@
   "suggestedPlacesCount": "{{count}} platser",
   "activityAddedPlace": "lade till en ny plats",
   "activitySharedContribution": "delade ett bidrag på {{place}}",
+  "activityPublishedCollection": "publicerade en offentlig samling",
   "viewPlace": "Visa plats",
   "notifications": "Aviseringar",
   "notificationsEmptyTitle": "Du är ikapp",

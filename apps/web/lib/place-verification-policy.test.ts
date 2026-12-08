@@ -52,9 +52,16 @@ describe('place verification policy', () => {
     expect(applicableFieldsForPlace(place)).toContain('trail_condition');
   });
 
-  it('falls back to category-biased generic when place type missing', () => {
-    expect(profileForPlace({ categorySlug: 'nature' }).id).toBe('natural');
+  it('uses generic profile for legacy null place type (no category guess)', () => {
+    expect(profileForPlace({ categorySlug: 'nature' }).id).toBe('generic');
     expect(profileForPlace({ categorySlug: 'housing' }).id).toBe('generic');
+    expect(profileForPlace({ placeType: null, categorySlug: 'food-drink' }).id).toBe(
+      'generic',
+    );
+    expect(requiredFieldsForPlace({ categorySlug: 'nature' })).toEqual([
+      'existence',
+      'location',
+    ]);
   });
 
   it('needs 5 eligible confirms and does not verify on conflicts/reports', () => {

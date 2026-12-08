@@ -23,8 +23,8 @@ export type FollowListKind = 'followers' | 'following';
 export type ActivityFeedItem = {
   id: string;
   actorId: string;
-  eventType: 'place_created' | 'post_created';
-  entityType: 'place' | 'post';
+  eventType: 'place_created' | 'post_created' | 'collection_published';
+  entityType: 'place' | 'post' | 'collection';
   entityId: string;
   placeId: string | null;
   createdAt: string;
@@ -37,6 +37,7 @@ export type ActivityFeedItem = {
     countryCode: string | null;
     coverUrl: string | null;
   } | null;
+  collectionTitle?: string | null;
 };
 
 export type NotificationType =
