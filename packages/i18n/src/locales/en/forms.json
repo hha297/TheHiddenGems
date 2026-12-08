@@ -1,5 +1,7 @@
 {
   "required": "This field is required",
   "nameTooShort": "Name must be at least 2 characters",
-  "selectCategory": "Choose a category"
+  "selectCategory": "Choose a category",
+  "selectPlaceType": "Choose a place type",
+  "selectCategoryFirst": "Choose a category first"
 }

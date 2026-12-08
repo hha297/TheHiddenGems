@@ -13,6 +13,12 @@ const REASONS = [
   'inappropriate',
   'misleading',
   'privacy',
+  'outdated_closed',
+  'outdated_address',
+  'outdated_location',
+  'outdated_description',
+  'outdated_category',
+  'outdated_other',
   'other',
 ] as const;
 

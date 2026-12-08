@@ -93,6 +93,8 @@ async function enrichPlaceCards(
     country_code: string | null;
     region?: string | null;
     address_line?: string | null;
+    verification_status?: string | null;
+    has_pending_suggestion?: boolean | null;
   }>,
   options?: { savedByMe?: boolean; userId?: string | null },
 ): Promise<PlaceCardData[]> {
@@ -161,6 +163,13 @@ async function enrichPlaceCards(
     savedByMe: options?.savedByMe,
     likeCount: likeCountByPlace.get(row.id) ?? 0,
     likedByMe: likedByMe.has(row.id),
+    verificationStatus:
+      row.verification_status === 'verified' ||
+      row.verification_status === 'needs_review' ||
+      row.verification_status === 'unverified'
+        ? row.verification_status
+        : null,
+    hasPendingSuggestion: Boolean(row.has_pending_suggestion),
   }));
 }
 
@@ -234,7 +243,9 @@ export async function listPlacesInCollection(
   const ids = links.map((link) => link.place_id as string);
   const { data: places } = await supabase
     .from('places')
-    .select('id, slug, name, locality, country_code, region, address_line')
+    .select(
+      'id, slug, name, locality, country_code, region, address_line, verification_status, has_pending_suggestion',
+    )
     .in('id', ids);
   if (!places?.length) return [];
 

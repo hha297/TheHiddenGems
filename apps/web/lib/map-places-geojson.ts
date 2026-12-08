@@ -22,6 +22,7 @@ export function markersToGeoJSON(markers: MapMarker[]) {
         label: marker.label ?? '',
         categorySlug: marker.categorySlug ?? '',
         draft: marker.status === 'draft' ? 1 : 0,
+        verified: marker.verified ? 1 : 0,
       },
       geometry: {
         type: 'Point' as const,

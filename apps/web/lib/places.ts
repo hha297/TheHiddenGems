@@ -30,7 +30,17 @@ type PlaceRow = {
   status: PlaceSummary['status'];
   address_line?: string | null;
   region?: string | null;
+  verification_status?: string | null;
 };
+
+function toVerificationStatus(
+  value: string | null | undefined,
+): NonNullable<PlaceSummary['verificationStatus']> | null {
+  if (value === 'verified' || value === 'needs_review' || value === 'unverified') {
+    return value;
+  }
+  return null;
+}
 
 function hexToBytes(hex: string): Uint8Array | null {
   const clean = hex.replace(/^\\x/i, '').trim();
@@ -107,6 +117,7 @@ function toSummary(row: PlaceRow, categorySlug: string | null = null): PlaceSumm
     status: row.status,
     primaryCategorySlug: categorySlug,
     coverMediaUrl: null,
+    verificationStatus: toVerificationStatus(row.verification_status),
   };
 }
 
@@ -156,7 +167,7 @@ export async function fetchPlaceSummaryById(placeId: string): Promise<PlaceSumma
   const { data, error } = await supabase
     .from('places')
     .select(
-      'id, slug, name, location, locality, region, country_code, status',
+      'id, slug, name, location, locality, region, country_code, status, verification_status',
     )
     .eq('id', id)
     .maybeSingle();
@@ -202,6 +213,7 @@ type MarkerViewportRow = {
   status: PlaceSummary['status'];
   primary_category_slug: string | null;
   updated_at?: string;
+  verification_status?: string | null;
 };
 
 export type FetchPlacesInViewportOptions = {
@@ -231,6 +243,7 @@ function markerRowToSummary(row: MarkerViewportRow): PlaceSummary | null {
     status: row.status,
     primaryCategorySlug: row.primary_category_slug ?? null,
     coverMediaUrl: null,
+    verificationStatus: toVerificationStatus(row.verification_status),
   };
 }
 
@@ -404,6 +417,7 @@ export function filterPlaces(
 export type QuickAddSessionDraft = {
   name: string;
   categorySlug: string;
+  placeType?: string;
   description: string;
   story?: string;
   tip?: string;
@@ -490,7 +504,7 @@ export async function createPlaceFromDraft(
     return { ok: false, code: 'unauthenticated' };
   }
 
-  if (!draft.name.trim() || !draft.categorySlug) {
+  if (!draft.name.trim() || !draft.categorySlug || !draft.placeType) {
     return { ok: false, code: 'invalid' };
   }
 
@@ -586,6 +600,7 @@ export async function createPlaceFromDraft(
     p_post_title: draft.name.trim(),
     p_post_body: postBody,
     p_media: mediaPayload,
+    p_place_type: draft.placeType ?? null,
   });
 
   if (bundleError || !bundle) {

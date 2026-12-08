@@ -68,9 +68,22 @@ const ICON_PATHS: Record<string, string[]> = {
 };
 
 /** Bump when SVG artwork changes so Mapbox/cache cannot keep stale bitmaps. */
-export const MARKER_IMAGE_VERSION = 'v3';
+export const MARKER_IMAGE_VERSION = 'v4';
 
 export const DEFAULT_MARKER_IMAGE_ID = `hg-cat-${MARKER_IMAGE_VERSION}-default`;
+
+/** @deprecated Badge is baked into marker SVGs; kept for cleanup of old layers. */
+export const VERIFIED_MARKER_BADGE_IMAGE_ID = `hg-verified-badge-${MARKER_IMAGE_VERSION}`;
+
+/** Messenger-style verified disc stamped on the bottom-right of the pin. */
+function verifiedBadgeMarkup(): string {
+  // Badge center near the white ring / category fill edge.
+  return `<g>
+  <circle cx="48" cy="48" r="11.5" fill="#FFFFFF"/>
+  <circle cx="48" cy="48" r="8.75" fill="#A8D96C"/>
+  <path d="M43.2 48.1l2.7 2.7 6.1-6.2" fill="none" stroke="#174C3C" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+</g>`;
+}
 
 /** Screen-pixel radius for community marker hit testing (matches ~1.2× icon size). */
 export const COMMUNITY_MARKER_HIT_RADIUS_PX = 30;
@@ -102,11 +115,32 @@ function loadSvgImage(svg: string): Promise<HTMLImageElement> {
 }
 
 /**
+ * Toolbar / filter chip disc — category color + white glyph only.
+ * No white ring, halo, or forest outline (those are for map pins only).
+ */
+export function buildCategoryDiscSvg(color: string, iconName: string): string {
+  const paths = ICON_PATHS[iconName] ?? [];
+  const pathMarkup = paths.map((d) => `<path d="${d}" />`).join('');
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
+  <circle cx="32" cy="32" r="28" fill="${color}" />
+  <g transform="translate(20 20)" fill="none" stroke="#FFFFFF" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+    ${pathMarkup}
+  </g>
+</svg>`;
+}
+
+/**
  * Community marker disc — brand-framed so it reads as Hidden Gems content,
  * not a Mapbox basemap POI. Soft forest halo + thick white separation ring +
  * forest outline + category fill (+ lime ring when selected).
+ * Verified pins get a Messenger-style check stamped on the bottom-right rim.
  */
-export function buildMarkerSvg(color: string, iconName: string, selected = false): string {
+export function buildMarkerSvg(
+  color: string,
+  iconName: string,
+  selected = false,
+  verified = false,
+): string {
   const paths = ICON_PATHS[iconName] ?? [];
   const pathMarkup = paths.map((d) => `<path d="${d}" />`).join('');
   const selectedRing = selected
@@ -120,7 +154,15 @@ export function buildMarkerSvg(color: string, iconName: string, selected = false
   <g transform="translate(20 20)" fill="none" stroke="#FFFFFF" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
     ${pathMarkup}
   </g>
+  ${verified ? verifiedBadgeMarkup() : ''}
 </svg>`;
+}
+
+function markerImageSuffix(selected: boolean, verified: boolean): string {
+  if (selected && verified) return '-selected-verified';
+  if (verified) return '-verified';
+  if (selected) return '-selected';
+  return '';
 }
 
 /** Decoded marker bitmaps — warmed from Place Details before the map mounts. */
@@ -131,10 +173,11 @@ function cachedMarkerImage(
   color: string,
   iconName: string,
   selected = false,
+  verified = false,
 ): Promise<HTMLImageElement> {
   const existing = markerImageCache.get(id);
   if (existing) return existing;
-  const job = loadSvgImage(buildMarkerSvg(color, iconName, selected));
+  const job = loadSvgImage(buildMarkerSvg(color, iconName, selected, verified));
   markerImageCache.set(id, job);
   return job;
 }
@@ -146,24 +189,34 @@ function cachedMarkerImage(
 export function prefetchCategoryMarkerImages(categorySlug?: string | null): void {
   if (typeof window === 'undefined') return;
 
-  void cachedMarkerImage(DEFAULT_MARKER_IMAGE_ID, DEFAULT_CATEGORY_COLOR, 'Home', false);
-  void cachedMarkerImage(
-    `${DEFAULT_MARKER_IMAGE_ID}-selected`,
-    DEFAULT_CATEGORY_COLOR,
-    'Home',
-    true,
-  );
+  for (const selected of [false, true]) {
+    for (const verified of [false, true]) {
+      const suffix = markerImageSuffix(selected, verified);
+      void cachedMarkerImage(
+        `${DEFAULT_MARKER_IMAGE_ID}${suffix}`,
+        DEFAULT_CATEGORY_COLOR,
+        'Home',
+        selected,
+        verified,
+      );
+    }
+  }
 
   const category = categorySlug ? getCategoryBySlug(categorySlug) : null;
   const targets = category ? [category] : PLACE_CATEGORIES;
   for (const item of targets) {
-    void cachedMarkerImage(categoryMarkerImageId(item.slug), item.color, item.icon, false);
-    void cachedMarkerImage(
-      `${categoryMarkerImageId(item.slug)}-selected`,
-      item.color,
-      item.icon,
-      true,
-    );
+    for (const selected of [false, true]) {
+      for (const verified of [false, true]) {
+        const suffix = markerImageSuffix(selected, verified);
+        void cachedMarkerImage(
+          `${categoryMarkerImageId(item.slug)}${suffix}`,
+          item.color,
+          item.icon,
+          selected,
+          verified,
+        );
+      }
+    }
   }
 }
 
@@ -176,32 +229,48 @@ async function registerMarkerImage(
   color: string,
   iconName: string,
   selected = false,
+  verified = false,
 ): Promise<void> {
   if (map.hasImage(id)) return;
-  const image = await cachedMarkerImage(id, color, iconName, selected);
+  const image = await cachedMarkerImage(id, color, iconName, selected, verified);
   if (!map.hasImage(id)) {
     map.addImage(id, image, { pixelRatio: 2 });
   }
 }
 
-/** Resolve artwork for a community marker image id (incl. `-selected`). */
+/** Resolve artwork for a community marker image id (incl. selected/verified). */
 export function resolveCommunityMarkerArtwork(imageId: string): {
   color: string;
   iconName: string;
   selected: boolean;
+  verified: boolean;
 } | null {
   if (!isCommunityMarkerImageId(imageId)) return null;
-  const selected = imageId.endsWith('-selected');
-  const base = selected ? imageId.slice(0, -'-selected'.length) : imageId;
-  if (base === DEFAULT_MARKER_IMAGE_ID) {
-    return { color: DEFAULT_CATEGORY_COLOR, iconName: 'Home', selected };
+
+  let rest = imageId;
+  let selected = false;
+  let verified = false;
+  if (rest.endsWith('-selected-verified')) {
+    selected = true;
+    verified = true;
+    rest = rest.slice(0, -'-selected-verified'.length);
+  } else if (rest.endsWith('-verified')) {
+    verified = true;
+    rest = rest.slice(0, -'-verified'.length);
+  } else if (rest.endsWith('-selected')) {
+    selected = true;
+    rest = rest.slice(0, -'-selected'.length);
+  }
+
+  if (rest === DEFAULT_MARKER_IMAGE_ID) {
+    return { color: DEFAULT_CATEGORY_COLOR, iconName: 'Home', selected, verified };
   }
   const prefix = `hg-cat-${MARKER_IMAGE_VERSION}-`;
-  if (!base.startsWith(prefix)) return null;
-  const slug = base.slice(prefix.length);
+  if (!rest.startsWith(prefix)) return null;
+  const slug = rest.slice(prefix.length);
   const category = getCategoryBySlug(slug);
-  if (!category) return { color: DEFAULT_CATEGORY_COLOR, iconName: 'Home', selected };
-  return { color: category.color, iconName: category.icon, selected };
+  if (!category) return { color: DEFAULT_CATEGORY_COLOR, iconName: 'Home', selected, verified };
+  return { color: category.color, iconName: category.icon, selected, verified };
 }
 
 /**
@@ -220,6 +289,7 @@ export async function ensureCommunityMarkerImage(
       artwork.color,
       artwork.iconName,
       artwork.selected,
+      artwork.verified,
     );
     return map.hasImage(imageId);
   } catch (error) {
@@ -233,17 +303,43 @@ export async function ensureCommunityMarkerImage(
 export async function ensureCategoryMarkerImages(map: MapboxMap): Promise<void> {
   const jobs: Array<Promise<void>> = [];
 
-  const add = (id: string, color: string, iconName: string, selected = false) => {
+  const add = (
+    id: string,
+    color: string,
+    iconName: string,
+    selected = false,
+    verified = false,
+  ) => {
     if (map.hasImage(id)) return;
-    jobs.push(registerMarkerImage(map, id, color, iconName, selected));
+    jobs.push(registerMarkerImage(map, id, color, iconName, selected, verified));
   };
 
-  add(DEFAULT_MARKER_IMAGE_ID, DEFAULT_CATEGORY_COLOR, 'Home', false);
-  add(`${DEFAULT_MARKER_IMAGE_ID}-selected`, DEFAULT_CATEGORY_COLOR, 'Home', true);
+  for (const selected of [false, true]) {
+    for (const verified of [false, true]) {
+      const suffix = markerImageSuffix(selected, verified);
+      add(
+        `${DEFAULT_MARKER_IMAGE_ID}${suffix}`,
+        DEFAULT_CATEGORY_COLOR,
+        'Home',
+        selected,
+        verified,
+      );
+    }
+  }
 
   for (const category of PLACE_CATEGORIES) {
-    add(categoryMarkerImageId(category.slug), category.color, category.icon, false);
-    add(`${categoryMarkerImageId(category.slug)}-selected`, category.color, category.icon, true);
+    for (const selected of [false, true]) {
+      for (const verified of [false, true]) {
+        const suffix = markerImageSuffix(selected, verified);
+        add(
+          `${categoryMarkerImageId(category.slug)}${suffix}`,
+          category.color,
+          category.icon,
+          selected,
+          verified,
+        );
+      }
+    }
   }
 
   const results = await Promise.allSettled(jobs);
@@ -255,13 +351,26 @@ export async function ensureCategoryMarkerImages(map: MapboxMap): Promise<void> 
   }
 }
 
-/** Mapbox match expression: categorySlug → icon image id. */
-export function categoryIconImageExpression(selected = false): unknown[] {
-  const suffix = selected ? '-selected' : '';
+function categoryMatchExpression(suffix: string): unknown[] {
   const expr: unknown[] = ['match', ['get', 'categorySlug']];
   for (const category of PLACE_CATEGORIES) {
     expr.push(category.slug, `${categoryMarkerImageId(category.slug)}${suffix}`);
   }
   expr.push(`${DEFAULT_MARKER_IMAGE_ID}${suffix}`);
   return expr;
+}
+
+/**
+ * Mapbox expression: categorySlug + verified → icon image id.
+ * Verified badge is baked into the bitmap (Messenger-style corner check).
+ */
+export function categoryIconImageExpression(selected = false): unknown[] {
+  const plain = categoryMatchExpression(markerImageSuffix(selected, false));
+  const verified = categoryMatchExpression(markerImageSuffix(selected, true));
+  return [
+    'case',
+    ['==', ['to-number', ['get', 'verified']], 1],
+    verified,
+    plain,
+  ];
 }

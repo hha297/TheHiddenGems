@@ -3,6 +3,12 @@ import Link from 'next/link';
 import { Suspense } from 'react';
 import { PlaceDetailView } from '@/components/place/PlaceDetailView';
 import { fetchPlaceDetailBySlug } from '@/lib/place-detail';
+import {
+  fetchPlaceSeoBySlug,
+  isPlaceIndexable,
+  placeSeoDescription,
+} from '@/lib/seo-content';
+import { buildSocialMetadata, noIndexMetadata } from '@/lib/seo';
 
 type PlaceDetailPageProps = {
   params: Promise<{ slug: string }>;
@@ -20,19 +26,18 @@ export async function generateMetadata({
   }
 
   try {
-    const { createClient } = await import('@/lib/supabase/server');
-    const supabase = await createClient();
-    const { data } = await supabase
-      .from('places')
-      .select('name, locality, country_code')
-      .eq('slug', slug)
-      .maybeSingle();
-    if (!data?.name) return { title: 'Place' };
-    const location = [data.locality, data.country_code].filter(Boolean).join(', ');
-    return {
-      title: data.name,
-      description: location ? `${data.name} · ${location}` : data.name,
-    };
+    const place = await fetchPlaceSeoBySlug(slug);
+    if (!place) return noIndexMetadata('Place');
+
+    const indexable = isPlaceIndexable(place);
+    return buildSocialMetadata({
+      title: place.name,
+      description: placeSeoDescription(place),
+      path: `/places/${slug}`,
+      imageUrl: place.imageUrl,
+      type: 'article',
+      indexable,
+    });
   } catch {
     return { title: 'Place' };
   }

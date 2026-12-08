@@ -3,12 +3,17 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useTranslation } from 'react-i18next';
-import { PLACE_CATEGORIES } from '@hiddengems/categories';
+import {
+  PLACE_CATEGORIES,
+  isPlaceTypeCompatibleWithCategory,
+  placeTypesForCategory,
+} from '@hiddengems/categories';
 import { AuthField, authInputClassName } from '@/components/auth/auth-field';
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Select } from '@/components/ui/select';
 import { useToast } from '@/components/ui/toast';
+import { getPlaceTypeIcon } from '@/lib/category-icons';
 import { archiveOwnPlace, updateOwnPlace } from '@/lib/place-edit';
 import type { PlaceDetailData } from '@/lib/place-detail';
 
@@ -21,7 +26,7 @@ type PlaceEditPanelProps = {
 };
 
 export function PlaceEditPanel({ place, onCancel, onSaved }: PlaceEditPanelProps) {
-  const { t } = useTranslation(['places', 'common', 'categories', 'auth']);
+  const { t } = useTranslation(['places', 'placeTypes', 'common', 'categories', 'auth']);
   const { pushToast } = useToast();
   const router = useRouter();
   const [name, setName] = useState(place.name);
@@ -31,9 +36,11 @@ export function PlaceEditPanel({ place, onCancel, onSaved }: PlaceEditPanelProps
   const [countryCode, setCountryCode] = useState(place.countryCode ?? '');
   const [addressLine, setAddressLine] = useState(place.addressLine ?? '');
   const [categorySlug, setCategorySlug] = useState(place.primaryCategorySlug ?? '');
+  const [placeType, setPlaceType] = useState(place.placeType ?? '');
   const [status, setStatus] = useState<'draft' | 'published'>(
     place.status === 'draft' ? 'draft' : 'published',
   );
+  const availablePlaceTypes = placeTypesForCategory(categorySlug || null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [archiveConfirmOpen, setArchiveConfirmOpen] = useState(false);
@@ -51,6 +58,7 @@ export function PlaceEditPanel({ place, onCancel, onSaved }: PlaceEditPanelProps
       region,
       countryCode,
       categorySlug: categorySlug || null,
+      placeType: placeType || null,
       status,
       coordinates: place.coordinates,
     });
@@ -67,6 +75,7 @@ export function PlaceEditPanel({ place, onCancel, onSaved }: PlaceEditPanelProps
       region: region.trim() || null,
       countryCode: countryCode.trim().toUpperCase() || null,
       primaryCategorySlug: categorySlug || null,
+      placeType: placeType || null,
       status,
     });
     pushToast({ title: t('places:placeUpdated'), tone: 'success' });
@@ -122,15 +131,42 @@ export function PlaceEditPanel({ place, onCancel, onSaved }: PlaceEditPanelProps
           <Select
             id="edit-place-category"
             value={categorySlug || CLEAR_CATEGORY}
-            onValueChange={(value) =>
-              setCategorySlug(value === CLEAR_CATEGORY ? '' : value)
-            }
+            onValueChange={(value) => {
+              const next = value === CLEAR_CATEGORY ? '' : value;
+              setCategorySlug(next);
+              if (
+                placeType &&
+                next &&
+                !isPlaceTypeCompatibleWithCategory(placeType, next)
+              ) {
+                setPlaceType('');
+              }
+            }}
             aria-label={t('places:category')}
             options={[
               { value: CLEAR_CATEGORY, label: t('common:clear') },
               ...PLACE_CATEGORIES.map((category) => ({
                 value: category.slug,
                 label: t(`categories:${category.labelKey}`, { defaultValue: category.slug }),
+              })),
+            ]}
+          />
+        </AuthField>
+
+        <AuthField label={t('places:placeType')} htmlFor="edit-place-type">
+          <Select
+            id="edit-place-type"
+            value={placeType || CLEAR_CATEGORY}
+            onValueChange={(value) =>
+              setPlaceType(value === CLEAR_CATEGORY ? '' : value)
+            }
+            aria-label={t('places:placeType')}
+            options={[
+              { value: CLEAR_CATEGORY, label: t('common:clear') },
+              ...availablePlaceTypes.map((type) => ({
+                value: type.slug,
+                label: t(`placeTypes:${type.labelKey}`, { defaultValue: type.slug }),
+                icon: getPlaceTypeIcon(type.icon) ?? undefined,
               })),
             ]}
           />

@@ -30,6 +30,8 @@ function mapNotificationRow(
   if (typeof raw.publicExplanation === 'string') {
     payload.publicExplanation = raw.publicExplanation;
   }
+  if (typeof raw.placeName === 'string') payload.placeName = raw.placeName;
+  if (typeof raw.placeSlug === 'string') payload.placeSlug = raw.placeSlug;
 
   return {
     id: row.id,

@@ -91,7 +91,7 @@ const AUTH_RETURN_KEY = 'hiddengems.authReturn';
 
 export type AuthReturnContext = {
   path: string;
-  intent?: 'add-place' | 'save' | 'continue-create' | 'share-experience' | null;
+  intent?: 'add-place' | 'save' | 'continue-create' | 'share-experience' | 'suggest-edit' | null;
 };
 
 export function persistAuthReturn(ctx: AuthReturnContext) {

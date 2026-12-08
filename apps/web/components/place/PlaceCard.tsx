@@ -5,12 +5,14 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
+  BadgeCheck,
   Bookmark,
   Flag,
   Heart,
   MapPin,
   MoreHorizontal,
   Pencil,
+  PenLine,
   Share2,
   Trash2,
   Users,
@@ -59,6 +61,9 @@ export type PlaceCardData = {
   likedByMe?: boolean;
   savedByMe?: boolean;
   status?: 'draft' | 'published' | 'archived' | 'hidden' | null;
+  verificationStatus?: 'unverified' | 'verified' | 'needs_review' | null;
+  /** True when a community edit suggestion is awaiting review. */
+  hasPendingSuggestion?: boolean;
 };
 
 type PlaceCardProps = {
@@ -270,7 +275,7 @@ export function PlaceCard({
 
       <div
         className={cn(
-          'absolute inset-x-0 top-0 flex items-start justify-between gap-1.5',
+          'absolute inset-x-0 top-0 flex items-center justify-between gap-1.5',
           isCompact ? 'p-1.5' : 'gap-2 p-2.5 sm:p-3',
         )}
       >
@@ -280,8 +285,8 @@ export function PlaceCard({
               className={cn(
                 'pointer-events-none inline-flex max-w-full items-center gap-1 rounded-[var(--radius-sm)] font-semibold leading-none tracking-wide text-white shadow-[var(--shadow-low)] ring-1 ring-white/20 backdrop-blur-sm',
                 isCompact
-                  ? 'h-6 px-1.5 text-[0.65rem] [&_svg]:size-3'
-                  : 'h-7 px-2 text-xs [&_svg]:block [&_svg]:size-3.5 [&_svg]:shrink-0 [&_svg]:-translate-y-0.5 [&>span]:-translate-y-0.5',
+                  ? 'h-7 px-1.5 text-[0.65rem] [&_svg]:size-3.5'
+                  : 'h-7 gap-1 px-2 text-xs [&_svg]:size-3.5 [&_svg]:shrink-0',
               )}
               style={{ backgroundColor: categoryColor }}
               title={t(`categories:${category.labelKey}`)}
@@ -303,20 +308,38 @@ export function PlaceCard({
               {t('places:statusDraft')}
             </span>
           ) : null}
+          {place.hasPendingSuggestion ? (
+            <span
+              className="pointer-events-none inline-flex size-7 items-center justify-center rounded-full bg-black/55 text-white shadow-[var(--shadow-low)] ring-1 ring-white/25 backdrop-blur-sm"
+              title={t('places:pendingSuggestionBadge')}
+              aria-label={t('places:pendingSuggestionBadge')}
+            >
+              <PenLine className="size-3.5" aria-hidden />
+            </span>
+          ) : null}
         </div>
         {/* Compact rail cards: keep media clean — actions live on the place page. */}
         {!isCompact ? (
-          <div className="flex shrink-0 items-center gap-1.5">
+          <div className="flex h-7 shrink-0 items-center gap-1.5">
             {!isDraft ? (
               <>
-                <ActionIcon
-                  label={t('places:like')}
-                  active={liked}
-                  pulse={likePulse}
+                <button
+                  type="button"
+                  aria-label={`${t('places:like')}: ${likeCount}`}
                   onClick={handleLike}
+                  className={cn(
+                    'inline-flex h-7 shrink-0 items-center gap-1 rounded-full px-2',
+                    'bg-[var(--color-surface)]/94 text-[var(--color-ink)] shadow-[var(--shadow-low)] backdrop-blur-sm transition',
+                    'hover:scale-105 hover:bg-[var(--color-surface)]',
+                    liked && 'text-[var(--color-primary)]',
+                    likePulse && 'animate-[place-like_0.32s_ease-out]',
+                  )}
                 >
-                  <Heart className={cn('size-4', liked && 'fill-current')} />
-                </ActionIcon>
+                  <Heart className={cn('size-3.5', liked && 'fill-current')} aria-hidden />
+                  <span className="min-w-[0.75rem] text-xs font-semibold tabular-nums leading-none">
+                    {likeCount}
+                  </span>
+                </button>
                 <ActionIcon
                   label={saved ? t('places:saved') : t('places:save')}
                   active={saved}
@@ -324,7 +347,7 @@ export function PlaceCard({
                   onPointerEnter={warmSaveCollections}
                   onFocus={warmSaveCollections}
                 >
-                  <Bookmark className={cn('size-4', saved && 'fill-current')} />
+                  <Bookmark className={cn('size-3.5', saved && 'fill-current')} />
                 </ActionIcon>
               </>
             ) : null}
@@ -337,7 +360,7 @@ export function PlaceCard({
                   onClose();
                 }}
               >
-                <X className="size-4" />
+                <X className="size-3.5" />
               </ActionIcon>
             ) : null}
           </div>
@@ -424,12 +447,18 @@ export function PlaceCard({
   const body = (
     <div
       className={cn(
-        'flex flex-col',
+        'flex flex-1 flex-col',
         isCompact ? 'gap-1 p-3' : isMap ? 'gap-1.5 p-3.5' : 'gap-2.5 p-4',
       )}
     >
       <div className="min-w-0">
-        <div className={cn('flex items-start gap-2', isCompact && 'min-h-5')}>
+        {/* Fixed title band (2 lines) keeps address rows level across the grid. */}
+        <div
+          className={cn(
+            'flex items-start gap-2',
+            isCompact ? 'h-5' : 'h-[2.75rem]',
+          )}
+        >
           <h3
             className={cn(
               'min-w-0 flex-1 font-semibold tracking-tight text-[var(--color-ink)]',
@@ -438,43 +467,63 @@ export function PlaceCard({
                 : 'line-clamp-2 text-base leading-[1.375rem]',
             )}
           >
-            {place.name}
+            <span className="inline">
+              {place.name}
+              {place.verificationStatus === 'verified' ? (
+                <span
+                  className="ml-1 inline-flex translate-y-[0.1em] align-baseline text-[var(--color-primary)]"
+                  title={t('places:verificationVerified')}
+                  aria-label={t('places:verificationVerified')}
+                >
+                  <BadgeCheck
+                    className={cn(isCompact ? 'size-3.5' : 'size-4')}
+                    aria-hidden
+                  />
+                </span>
+              ) : null}
+            </span>
           </h3>
           {moreMenu}
         </div>
         {!isCompact || location ? (
-          <div className="mt-1.5 flex h-5 items-center justify-between gap-2">
-            {location ? (
-              <p
-                className={cn(
-                  iconLabelStartClass,
-                  'min-w-0 flex-1 gap-1 truncate text-sm text-[var(--color-muted)]',
-                )}
-              >
-                <MapPin className="opacity-70" aria-hidden />
-                <span className="truncate">{location}</span>
-              </p>
-            ) : (
-              <span className="min-w-0 flex-1" aria-hidden />
-            )}
-            {!isCompact && !isDraft ? (
-              <span
-                className={cn(
-                  'inline-flex shrink-0 items-center gap-1 text-sm font-medium',
-                  liked ? 'text-[var(--color-primary)]' : 'text-[var(--color-muted)]',
-                )}
-                aria-label={`${t('places:like')}: ${likeCount}`}
-              >
-                <Heart className={cn('h-3.5 w-3.5', liked && 'fill-current')} aria-hidden />
-                {likeCount}
-              </span>
-            ) : null}
-          </div>
+          isCompact ? (
+            <div className="mt-1.5 flex h-5 items-center gap-1.5">
+              {location ? (
+                <p
+                  className={cn(
+                    iconLabelStartClass,
+                    'min-w-0 flex-1 gap-1 truncate text-sm text-[var(--color-muted)]',
+                  )}
+                  title={location}
+                >
+                  <MapPin className="opacity-70" aria-hidden />
+                  <span className="truncate">{location}</span>
+                </p>
+              ) : null}
+            </div>
+          ) : (
+            <div className="mt-1.5 grid h-10 grid-cols-[1rem_minmax(0,1fr)] items-start gap-x-1.5">
+              {location ? (
+                <>
+                  <MapPin
+                    className="mt-0.5 size-3.5 shrink-0 text-[var(--color-muted)] opacity-70"
+                    aria-hidden
+                  />
+                  <p
+                    className="line-clamp-2 text-sm leading-5 text-[var(--color-muted)]"
+                    title={location}
+                  >
+                    {location}
+                  </p>
+                </>
+              ) : null}
+            </div>
+          )
         ) : null}
       </div>
 
       {!isCompact && (showAttribution || showContributions) ? (
-        <div className="flex items-center justify-between gap-2 border-t border-[var(--color-border)]/60 pt-3">
+        <div className="mt-auto flex items-center justify-between gap-2 border-t border-[var(--color-border)]/60 pt-3">
           {showAttribution && place.createdBy ? (
             place.createdBy.username ? (
               <UserIdentity
@@ -525,7 +574,7 @@ export function PlaceCard({
         </div>
       ) : null}
 
-      {footer}
+      {footer ? <div className="mt-auto">{footer}</div> : null}
     </div>
   );
 
@@ -629,7 +678,7 @@ function ActionIcon({
       onPointerEnter={onPointerEnter}
       onFocus={onFocus}
       className={cn(
-        'inline-flex size-9 shrink-0 aspect-square items-center justify-center rounded-full p-0',
+        'inline-flex size-7 shrink-0 aspect-square items-center justify-center rounded-full p-0',
         'bg-[var(--color-surface)]/94 text-[var(--color-ink)] shadow-[var(--shadow-low)] backdrop-blur-sm transition',
         'hover:scale-105 hover:bg-[var(--color-surface)]',
         active && 'text-[var(--color-primary)]',

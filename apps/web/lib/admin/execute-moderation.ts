@@ -14,6 +14,7 @@ import {
   type ReportAction,
   type ReportStatus,
 } from '@/lib/admin/moderation-lifecycle';
+import { notifyUser } from '@/lib/admin/notify';
 
 const TARGET_TABLE: Record<string, 'places' | 'posts' | 'comments'> = {
   place: 'places',
@@ -290,6 +291,27 @@ export async function finalizeReport(
           },
         })
         .eq('id', auditId);
+    }
+  }
+
+  // Also notify the content owner that a report on their content was reviewed
+  // (no reporter identity; independent from hide/restore messages).
+  if (input.action !== 'reviewing') {
+    const targetType = report.target_type as string;
+    const targetId = report.target_id as string;
+    if (targetType === 'place' || targetType === 'post' || targetType === 'comment') {
+      const table = TARGET_TABLE[targetType];
+      const owner = table ? await resolveContentOwner(admin, table, targetId) : null;
+      if (owner?.ownerId && owner.ownerId !== report.reporter_id) {
+        await notifyUser(admin, {
+          recipientId: owner.ownerId,
+          type: 'content_report_reviewed',
+          entityType: targetType,
+          entityId: targetId,
+          payload: {},
+          sourceEventId: auditId,
+        });
+      }
     }
   }
 

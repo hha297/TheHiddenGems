@@ -1,5 +1,7 @@
 {
   "required": "Trường này là bắt buộc",
   "nameTooShort": "Tên phải có ít nhất 2 ký tự",
-  "selectCategory": "Chọn một danh mục"
+  "selectCategory": "Chọn một danh mục",
+  "selectPlaceType": "Chọn loại địa điểm",
+  "selectCategoryFirst": "Hãy chọn danh mục trước"
 }

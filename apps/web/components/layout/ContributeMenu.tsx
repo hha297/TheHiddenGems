@@ -7,7 +7,7 @@ import { MapPin, MessageCircleText, PenLine, Plus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 
-export type ContributeAction = 'add-place' | 'share-experience';
+export type ContributeAction = 'add-place' | 'share-experience' | 'suggest-edit';
 
 type ContributeMenuProps = {
   onAction: (action: ContributeAction) => void;
@@ -64,8 +64,7 @@ export function ContributeMenu({ onAction, compact = false, className }: Contrib
             icon={<PenLine className="h-4 w-4" aria-hidden />}
             title={t('navigation:contributeSuggestEdit')}
             description={t('navigation:contributeSuggestEditHint')}
-            disabled
-            badge={t('navigation:comingSoon')}
+            onSelect={() => onAction('suggest-edit')}
           />
         </DropdownMenu.Content>
       </DropdownMenu.Portal>

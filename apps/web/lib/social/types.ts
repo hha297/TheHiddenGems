@@ -53,7 +53,18 @@ export type NotificationType =
   | 'report_dismissed'
   | 'content_hidden'
   | 'content_removed'
-  | 'content_restored';
+  | 'content_restored'
+  | 'place_suggestion_received'
+  | 'place_suggestion_approved'
+  | 'place_suggestion_rejected'
+  | 'place_suggestion_applied'
+  | 'place_suggestion_declined'
+  | 'place_suggestion_conflict'
+  | 'place_suggestion_admin_review'
+  | 'place_verified'
+  | 'place_verification_revoked'
+  | 'place_needs_review'
+  | 'content_report_reviewed';
 
 export type NotificationItem = {
   id: string;
@@ -68,5 +79,8 @@ export type NotificationItem = {
     message?: string;
     publicReason?: string;
     publicExplanation?: string;
+    placeName?: string;
+    placeSlug?: string;
+    reviewPath?: string;
   };
 };

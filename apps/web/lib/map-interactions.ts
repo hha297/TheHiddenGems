@@ -1,5 +1,5 @@
 import type { GeoJSONSource, Map as MapboxMap, MapboxGeoJSONFeature, PointLike } from 'mapbox-gl';
-import { colors, getTheme } from '@hiddengems/design-tokens';
+import { colors } from '@hiddengems/design-tokens';
 import type { Coordinates } from '@hiddengems/types';
 
 /** User-location overlay — forest green primary from DESIGN.MD. */
@@ -53,6 +53,14 @@ export const HOVER_EXTRUSION_LAYER = 'hg-hover-extrusion';
  */
 export const SAT_BUILDING_LAYER = 'hg-sat-3d-buildings';
 
+/**
+ * 3D building hover tint only.
+ * Light chrome → forest primary `#174C3C`; dark chrome → lime `#A8D96C`.
+ */
+export function buildingHoverColorForTheme(theme: 'light' | 'dark'): string {
+  return theme === 'dark' ? colors.accent : colors.primary;
+}
+
 /** App-chrome theme → map hover / building highlight colors (matches primary CTA). */
 export function hoverColorsForAppTheme(theme: 'light' | 'dark'): {
   highlight: string;
@@ -62,26 +70,25 @@ export function hoverColorsForAppTheme(theme: 'light' | 'dark'): {
   circle: string;
   circleStroke: string;
 } {
-  // Use semantic theme primary so dark stays lime and never snaps back to
-  // light-brand forest (#174C3C) after a style/ensure race.
-  const primary = getTheme(theme).color.primary;
+  // 3D buildings + geo hover share the same brand tint (light forest / dark lime).
+  const building = buildingHoverColorForTheme(theme);
   if (theme === 'dark') {
     return {
-      highlight: primary,
-      select: primary,
-      fill: primary,
-      line: primary,
-      circle: primary,
+      highlight: building,
+      select: building,
+      fill: building,
+      line: building,
+      circle: building,
       circleStroke: '#FFFFFF',
     };
   }
   return {
-    highlight: primary,
-    select: colors.accent,
-    fill: primary,
-    line: colors.accent,
-    circle: colors.accent,
-    circleStroke: primary,
+    highlight: building,
+    select: building,
+    fill: building,
+    line: building,
+    circle: building,
+    circleStroke: building,
   };
 }
 
@@ -1122,23 +1129,74 @@ export function applyHoverTheme(map: MapboxMap, theme: 'light' | 'dark') {
 }
 
 /**
- * Theme-colored 3D building highlight/select on Standard + Satellite.
- * Light chrome → forest primary; dark chrome → lime (semantic primary).
- * Color-only config — avoids the POI/label toggles that forced full rebuilds.
+ * Color-only stamp for Standard 3D building hover/select.
+ * Light → forest `#174C3C`; dark → lime `#A8D96C`.
+ * No gen/idle — safe to call from mousemove after satellite→standard (gray reset).
  */
-export function applyBasemapBuildingHighlightColors(
+export function stampBasemapBuildingHighlightColors(
   map: MapboxMap,
   theme: 'light' | 'dark',
 ) {
   if (!isMapStyleReady(map)) return;
-  const paint = hoverColorsForAppTheme(theme);
-  const stamped = map as MapboxMap & { __hgBuildingHighlightTheme?: 'light' | 'dark' };
+  const building = buildingHoverColorForTheme(theme);
+  const stamped = map as MapboxMap & {
+    __hgHoverTheme?: 'light' | 'dark';
+    __hgBuildingHighlightTheme?: 'light' | 'dark';
+  };
+  stamped.__hgHoverTheme = theme;
   try {
-    map.setConfigProperty('basemap', 'colorBuildingHighlight', paint.highlight);
-    map.setConfigProperty('basemap', 'colorBuildingSelect', paint.select);
+    map.setConfigProperty('basemap', 'colorBuildingHighlight', building);
+    map.setConfigProperty('basemap', 'colorBuildingSelect', building);
     stamped.__hgBuildingHighlightTheme = theme;
   } catch {
     /* style mid-swap / non-Standard basemap */
+  }
+}
+
+/**
+ * Theme-colored 3D building highlight/select on Standard.
+ * Color-only config — avoids the POI/label toggles that forced full rebuilds.
+ *
+ * After satellite → standard, Mapbox may briefly rebuild the basemap and snap
+ * highlight back to the default gray — optionally restamp on the next idle(s).
+ * Idle always re-reads `__hgHoverTheme` so a stale light restamp cannot wipe dark lime.
+ */
+export function applyBasemapBuildingHighlightColors(
+  map: MapboxMap,
+  theme: 'light' | 'dark',
+  opts?: { restampOnIdle?: boolean },
+) {
+  if (!isMapStyleReady(map)) return;
+  const stamped = map as MapboxMap & {
+    __hgHoverTheme?: 'light' | 'dark';
+    __hgBuildingHighlightTheme?: 'light' | 'dark';
+    __hgBuildingHighlightGen?: number;
+  };
+  // Stamp first so any in-flight idle callback picks up the latest chrome theme.
+  stamped.__hgHoverTheme = theme;
+  const gen = (stamped.__hgBuildingHighlightGen ?? 0) + 1;
+  stamped.__hgBuildingHighlightGen = gen;
+
+  const apply = () => {
+    if (!isMapStyleReady(map)) return;
+    // Drop stale idle from a previous theme/style pass.
+    if (stamped.__hgBuildingHighlightGen !== gen) return;
+    const liveTheme = stamped.__hgHoverTheme ?? theme;
+    stampBasemapBuildingHighlightColors(map, liveTheme);
+    // Re-assert active hover so Standard picks up the new tint immediately.
+    const hovered = (map as MapWithBuildingHover).__hgHoveredBuilding;
+    if (hovered) {
+      safeSetBuildingHighlight(map as MapWithBuildingHover, hovered, false);
+      safeSetBuildingHighlight(map as MapWithBuildingHover, hovered, true);
+    }
+  };
+  apply();
+  if (opts?.restampOnIdle) {
+    // Two idles: first after style.load, second after setConfigProperty rebuild.
+    map.once('idle', () => {
+      apply();
+      map.once('idle', apply);
+    });
   }
 }
 
@@ -1265,17 +1323,14 @@ export function setHoverFeature(map: MapboxMap, feature: HoverableFeature, style
   const source = safeGetSource(map, HOVER_SOURCE) as GeoJSONSource | undefined;
   if (!source) return;
 
-  // Standard featureset buildings: tint via feature-state only (no footprint geom).
+  // No footprint → featureset tint only (basemap colorBuildingHighlight).
   if (building && styleNeedsHitOverlay(styleId) && !feature.geometry) {
     source.setData({ type: 'FeatureCollection', features: [] });
     return;
   }
-  if (building && styleNeedsHitOverlay(styleId) && feature.geometry) {
-    // Keep featureset tint; skip duplicate geojson extrusion on Standard.
-    source.setData({ type: 'FeatureCollection', features: [] });
-    return;
-  }
 
+  // Our extrusion uses chrome theme paint (light forest / dark lime) so Standard
+  // hover cannot get stuck on a stale basemap highlight color.
   paintHoverGeoJson(map, feature, styleId, theme);
 }
 
@@ -1325,8 +1380,8 @@ export function syncHoverAtPoint(
 
   const stacked: HoverableFeature[] = [];
 
-  // Classic + satellite: paint the hovered footprint in GeoJSON (satellite = flat fill).
-  if (building?.geometry && !styleNeedsHitOverlay(styleId)) {
+  // Paint footprint when we have geometry — including Standard 3D (theme-colored extrusion).
+  if (building?.geometry) {
     stacked.push(building);
   }
 
@@ -1340,7 +1395,7 @@ export function syncHoverAtPoint(
   }
 
   if (building && styleNeedsHitOverlay(styleId)) {
-    // Standard featureset tint only — clear GeoJSON.
+    // Featureset hit without geometry — basemap highlight only.
     source.setData({ type: 'FeatureCollection', features: [] });
     return featureIdentity(building);
   }
@@ -1558,15 +1613,21 @@ export function clearStandardBuildingHover(map: MapboxMap) {
   m.__hgHoveredBuilding = null;
 }
 
-/** Apply featureset `highlight` so Standard/Satellite 3D buildings tint with theme colors. */
+/** Apply featureset `highlight` so Standard 3D buildings tint with theme colors. */
 function setStandardBuildingHighlight(
   map: MapboxMap,
   feature: FeaturesetFeature,
   styleId: string,
 ) {
-  // Standard featureset OR Satellite composite 3D layer.
-  if (!styleNeedsHitOverlay(styleId) && styleId !== 'satellite') return;
-  const m = map as MapWithBuildingHover;
+  // Standard featureset only.
+  if (!styleNeedsHitOverlay(styleId)) return;
+  const m = map as MapWithBuildingHover & {
+    __hgHoverTheme?: 'light' | 'dark';
+  };
+  const liveTheme = m.__hgHoverTheme ?? 'light';
+  // Color-only: Mapbox resets highlight to gray after satellite→standard even when
+  // our theme stamp still "matches" — restamp brand green/lime on each hover.
+  stampBasemapBuildingHighlightColors(map, liveTheme);
   const nextKey = buildingFeatureKey(feature);
   const prevKey = buildingFeatureKey(m.__hgHoveredBuilding);
   if (nextKey && nextKey === prevKey) {
@@ -1594,7 +1655,8 @@ export function bindStandardBuildingHover(
   applyHoverTheme(map, theme);
   ensureSatelliteBuildingHoverLayer(map, styleId, theme);
   if (styleNeedsHitOverlay(styleId)) {
-    applyBasemapBuildingHighlightColors(map, theme);
+    // Restamp on idle so a post-satellite Standard rebuild cannot leave gray hover.
+    applyBasemapBuildingHighlightColors(map, theme, { restampOnIdle: true });
   }
   const m = map as MapWithBuildingHover;
   m.__hgBuildingHoverBound = true;

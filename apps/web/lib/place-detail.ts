@@ -75,6 +75,9 @@ export type PlaceDetailData = {
   savedByMe: boolean;
   isOwner: boolean;
   related: RelatedPlaceCard[];
+  verificationStatus: 'unverified' | 'verified' | 'needs_review';
+  lastVerifiedAt: string | null;
+  placeType: string | null;
 };
 
 type ProfileRow = {
@@ -125,14 +128,17 @@ export async function fetchPlaceDetailBySlug(
   const { data: place, error } = await supabase
     .from('places')
     .select(
-      'id, slug, name, description, location, address_line, locality, region, country_code, status, created_by, updated_by, created_at, updated_at',
+      'id, slug, name, description, location, address_line, locality, region, country_code, status, created_by, updated_by, created_at, updated_at, verification_status, last_verified_at, place_type',
     )
     .eq('slug', slug)
     .maybeSingle();
 
   if (error || !place) {
-    // Retry without updated_by if migration not applied yet.
-    if (error?.message?.includes('updated_by')) {
+    // Retry without newer columns if migration not applied yet.
+    if (
+      error?.message?.includes('updated_by') ||
+      error?.message?.includes('verification_status')
+    ) {
       const { data: fallback } = await supabase
         .from('places')
         .select(
@@ -141,7 +147,16 @@ export async function fetchPlaceDetailBySlug(
         .eq('slug', slug)
         .maybeSingle();
       if (!fallback) return null;
-      return fetchPlaceDetailFromRow(supabase, { ...fallback, updated_by: null }, viewerId);
+      return fetchPlaceDetailFromRow(
+        supabase,
+        {
+          ...fallback,
+          updated_by: null,
+          verification_status: 'unverified',
+          last_verified_at: null,
+        },
+        viewerId,
+      );
     }
     return null;
   }
@@ -341,6 +356,12 @@ async function fetchPlaceDetailFromRow(
     savedByMe,
     isOwner: Boolean(viewerId && createdById === viewerId),
     related,
+    verificationStatus:
+      place.verification_status === 'verified' || place.verification_status === 'needs_review'
+        ? place.verification_status
+        : 'unverified',
+    lastVerifiedAt: (place.last_verified_at as string | null) ?? null,
+    placeType: (place.place_type as string | null) ?? null,
   };
 }
 

@@ -33,9 +33,7 @@ function SignInForm() {
   const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(true);
   const [error, setError] = useState<string | null>(queryError);
-  const [recoveryKind, setRecoveryKind] = useState<'invalid_credentials' | 'email_not_confirmed' | null>(
-    null,
-  );
+  const [recoveryKind, setRecoveryKind] = useState<'email_not_confirmed' | null>(null);
   const [pending, setPending] = useState(false);
 
   useEffect(() => {
@@ -75,7 +73,6 @@ function SignInForm() {
         setRecoveryKind('email_not_confirmed');
       } else if (result.failureKind === 'invalid_credentials') {
         setError(t('auth:signInInvalidCredentials'));
-        setRecoveryKind('invalid_credentials');
       } else {
         setError(result.error);
       }
@@ -157,11 +154,6 @@ function SignInForm() {
         {error ? (
           <div className="space-y-2" role="alert">
             <p className="text-sm text-[var(--color-danger)]">{error}</p>
-            {recoveryKind === 'invalid_credentials' ? (
-              <p className="text-sm leading-relaxed text-[var(--color-body)]">
-                {t('auth:signInRecoveryHint')}
-              </p>
-            ) : null}
             {recoveryKind === 'email_not_confirmed' ? (
               <Link
                 href={buildAuthHref('/verify-email', {

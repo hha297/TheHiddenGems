@@ -6,13 +6,18 @@ import { ChevronDown, ImagePlus, MapPin, X } from 'lucide-react';
 import {
   PLACE_CATEGORIES,
   getCategoryBySlug,
+  isPlaceTypeCompatibleWithCategory,
+  placeTypesForCategory,
   type PlaceCategorySlug,
+  type PlaceTypeSlug,
 } from '@hiddengems/categories';
 import type { TemporaryMapPin } from '@hiddengems/types';
 import { Button } from '@/components/ui/button';
 import { BottomSheet } from '@/components/ui/bottom-sheet';
 import { iconLabelStartClass } from '@/components/ui/icon-label';
+import { Select } from '@/components/ui/select';
 import { CategoryMarkerIcon } from '@/components/maps/CategoryMarkerIcon';
+import { getPlaceTypeIcon } from '@/lib/category-icons';
 import { assertImageFile } from '@/lib/cloudinary-upload';
 import { focusFirstInvalidField } from '@/lib/focus-invalid-field';
 import { cn } from '@/lib/utils';
@@ -20,6 +25,7 @@ import { cn } from '@/lib/utils';
 export type QuickAddDraft = {
   name: string;
   categorySlug: PlaceCategorySlug | '';
+  placeType: PlaceTypeSlug | '';
   description: string;
   story: string;
   tip: string;
@@ -63,11 +69,12 @@ export function QuickAddPanel({
   onPublish,
   onSaveDraft,
 }: QuickAddPanelProps) {
-  const { t } = useTranslation(['places', 'categories', 'forms', 'common', 'map']);
+  const { t } = useTranslation(['places', 'placeTypes', 'categories', 'forms', 'common', 'map']);
   const titleId = useId();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [nameError, setNameError] = useState<string | null>(null);
   const [categoryError, setCategoryError] = useState<string | null>(null);
+  const [placeTypeError, setPlaceTypeError] = useState<string | null>(null);
   const [photoError, setPhotoError] = useState<string | null>(null);
   const [categorySheetOpen, setCategorySheetOpen] = useState(false);
   /** Mobile wizard only — desktop always shows the full form. */
@@ -77,6 +84,7 @@ export function QuickAddPanel({
     if (!open) {
       setNameError(null);
       setCategoryError(null);
+      setPlaceTypeError(null);
       setPhotoError(null);
       setCategorySheetOpen(false);
       setMobileStep(1);
@@ -97,6 +105,7 @@ export function QuickAddPanel({
   const selectedCategory = draft.categorySlug
     ? getCategoryBySlug(draft.categorySlug)
     : undefined;
+  const availablePlaceTypes = placeTypesForCategory(draft.categorySlug || null);
   const resolvedLocation =
     pin.address?.trim() ||
     [pin.featureName, pin.locality, pin.region, pin.countryCode].filter(Boolean).join(', ');
@@ -107,13 +116,25 @@ export function QuickAddPanel({
       : t('places:unnamedArea');
 
   function validateStep1() {
+    let ok = true;
     if (!draft.categorySlug) {
       setCategoryError(t('forms:selectCategory'));
-      focusFirstInvalidField(['quick-add-category']);
-      return false;
+      ok = false;
+    } else setCategoryError(null);
+    if (!draft.placeType) {
+      setPlaceTypeError(t('forms:selectPlaceType'));
+      ok = false;
+    } else if (
+      draft.categorySlug &&
+      !isPlaceTypeCompatibleWithCategory(draft.placeType, draft.categorySlug)
+    ) {
+      setPlaceTypeError(t('forms:selectPlaceType'));
+      ok = false;
+    } else setPlaceTypeError(null);
+    if (!ok) {
+      focusFirstInvalidField(['quick-add-category', 'quick-add-place-type']);
     }
-    setCategoryError(null);
-    return true;
+    return ok;
   }
 
   function validate() {
@@ -129,8 +150,22 @@ export function QuickAddPanel({
       firstId ??= 'quick-add-category';
       ok = false;
     } else setCategoryError(null);
+    if (!draft.placeType) {
+      setPlaceTypeError(t('forms:selectPlaceType'));
+      firstId ??= 'quick-add-place-type';
+      ok = false;
+    } else if (
+      draft.categorySlug &&
+      !isPlaceTypeCompatibleWithCategory(draft.placeType, draft.categorySlug)
+    ) {
+      setPlaceTypeError(t('forms:selectPlaceType'));
+      firstId ??= 'quick-add-place-type';
+      ok = false;
+    } else setPlaceTypeError(null);
     if (!ok) {
-      if (firstId === 'quick-add-category') setMobileStep(1);
+      if (firstId === 'quick-add-category' || firstId === 'quick-add-place-type') {
+        setMobileStep(1);
+      }
       focusFirstInvalidField([firstId]);
     }
     return ok;
@@ -368,11 +403,21 @@ export function QuickAddPanel({
                               type="button"
                               disabled={saving}
                               onClick={() => {
+                                const nextType =
+                                  draft.placeType &&
+                                  isPlaceTypeCompatibleWithCategory(
+                                    draft.placeType,
+                                    category.slug,
+                                  )
+                                    ? draft.placeType
+                                    : '';
                                 onDraftChange({
                                   ...draft,
                                   categorySlug: category.slug,
+                                  placeType: nextType,
                                 });
                                 setCategoryError(null);
+                                setPlaceTypeError(null);
                                 setCategorySheetOpen(false);
                               }}
                               className={cn(
@@ -406,12 +451,20 @@ export function QuickAddPanel({
                           key={category.slug}
                           type="button"
                           disabled={saving}
-                          onClick={() =>
+                          onClick={() => {
+                            const nextType =
+                              draft.placeType &&
+                              isPlaceTypeCompatibleWithCategory(draft.placeType, category.slug)
+                                ? draft.placeType
+                                : '';
                             onDraftChange({
                               ...draft,
                               categorySlug: category.slug,
-                            })
-                          }
+                              placeType: nextType,
+                            });
+                            setCategoryError(null);
+                            setPlaceTypeError(null);
+                          }}
                           className={cn(
                             iconLabelStartClass,
                             'h-10 cursor-pointer gap-2 rounded-[var(--radius-sm)] border px-2.5 text-left text-xs font-semibold transition disabled:opacity-60',
@@ -421,7 +474,12 @@ export function QuickAddPanel({
                             categoryError && !active && 'border-[var(--color-danger)]/50',
                           )}
                         >
-                          <CategoryMarkerIcon slug={category.slug} size={20} selected={active} />
+                          <CategoryMarkerIcon
+                            slug={category.slug}
+                            size={20}
+                            selected={active}
+                            variant="disc"
+                          />
                           <span className="truncate">
                             {t(`categories:${category.labelKey}`)}
                           </span>
@@ -435,6 +493,48 @@ export function QuickAddPanel({
                     {categoryError}
                   </span>
                 ) : null}
+
+                <div className="mt-3">
+                  <label
+                    htmlFor="quick-add-place-type"
+                    className="mb-1.5 block text-xs font-semibold tracking-wide text-[var(--color-muted)] uppercase"
+                  >
+                    {t('places:placeType')}
+                  </label>
+                  <Select
+                    id="quick-add-place-type"
+                    disabled={saving || !draft.categorySlug}
+                    aria-invalid={Boolean(placeTypeError)}
+                    aria-label={t('places:placeType')}
+                    value={draft.placeType}
+                    placeholder={
+                      draft.categorySlug
+                        ? t('forms:selectPlaceType')
+                        : t('forms:selectCategoryFirst')
+                    }
+                    onValueChange={(value) => {
+                      onDraftChange({
+                        ...draft,
+                        placeType: (value || '') as PlaceTypeSlug | '',
+                      });
+                      setPlaceTypeError(null);
+                    }}
+                    options={availablePlaceTypes.map((type) => ({
+                      value: type.slug,
+                      label: t(`placeTypes:${type.labelKey}`),
+                      icon: getPlaceTypeIcon(type.icon) ?? undefined,
+                    }))}
+                    triggerClassName={cn(
+                      'font-semibold',
+                      placeTypeError && 'border-[var(--color-danger)]',
+                    )}
+                  />
+                  {placeTypeError ? (
+                    <span className="mt-1 block text-xs text-[var(--color-danger)]">
+                      {placeTypeError}
+                    </span>
+                  ) : null}
+                </div>
               </div>
             </div>
           </section>

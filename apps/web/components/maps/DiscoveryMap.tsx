@@ -64,6 +64,8 @@ import { useAppChrome } from '@/components/providers/AppProviders';
 const PLACES_SOURCE = 'community-places';
 const PLACES_LAYER = 'community-places-circles';
 const PLACES_SELECTED_LAYER = 'community-places-selected';
+/** Legacy overlay layer — removed once baked verified markers are registered. */
+const PLACES_VERIFIED_LAYER = 'community-places-verified';
 const TEMP_SOURCE = 'temp-pin';
 const TEMP_LAYER = 'temp-pin-layer';
 const ROUTE_SOURCE = 'collection-routes';
@@ -882,6 +884,10 @@ export const DiscoveryMap = forwardRef<DiscoveryMapHandle, DiscoveryMapProps>(fu
             // POI circle + building tint can stack — shops inside a mall stay clickable
             // without clearing the green building hover.
             const styleId = styleIdRef.current;
+            // Chrome theme wins — never let a stale map stamp keep dark hover on forest.
+            (
+              map as MapboxMap & { __hgHoverTheme?: 'light' | 'dark' }
+            ).__hgHoverTheme = themeRef.current;
             const identity = syncHoverAtPoint(map, event.point, styleId);
             if (!identity) {
               if (hoverIdRef.current) {
@@ -1064,7 +1070,9 @@ export const DiscoveryMap = forwardRef<DiscoveryMapHandle, DiscoveryMapProps>(fu
     if (!map || !ready) return;
     const apply = () => {
       applyHoverTheme(map, theme);
-      applyBasemapBuildingHighlightColors(map, theme);
+      applyBasemapBuildingHighlightColors(map, theme, {
+        restampOnIdle: styleIdRef.current === 'standard',
+      });
       bindStandardBuildingHover(map, styleIdRef.current, theme);
     };
     if (isMapStyleReady(map)) apply();
@@ -1137,6 +1145,12 @@ export const DiscoveryMap = forwardRef<DiscoveryMapHandle, DiscoveryMapProps>(fu
       ensureHoverLayers(map, styleId, themeRef.current);
       unbindStandardBuildingHover(map);
       bindStandardBuildingHover(map, styleId, themeRef.current);
+      // Color-only: stamp brand hover tint as soon as Standard is back (avoids gray).
+      if (styleId === 'standard') {
+        applyBasemapBuildingHighlightColors(map, themeRef.current, {
+          restampOnIdle: true,
+        });
+      }
       clearHoverFeature(map);
       hoverIdRef.current = null;
 
@@ -1166,8 +1180,11 @@ export const DiscoveryMap = forwardRef<DiscoveryMapHandle, DiscoveryMapProps>(fu
         if (cancelled || !isMapStyleReady(map)) return;
         ensureInteractionHitLayers(map, styleId);
         ensureHoverLayers(map, styleId, themeRef.current);
+        applyHoverTheme(map, themeRef.current);
         unbindStandardBuildingHover(map);
         bindStandardBuildingHover(map, styleId, themeRef.current);
+        // Color-only: force brand green/lime after satellite→standard (avoids gray default).
+        applyBasemapBuildingHighlightColors(map, themeRef.current, { restampOnIdle: true });
         reinstallPlaces();
         syncRouteSegments(map, routeSegmentsRef.current, styleId, themeRef.current);
         syncTempPin(map, temporaryPinRef.current);
@@ -1350,6 +1367,7 @@ function ensurePlacesLayers(
       for (const layerId of [
         'community-places-cluster-count',
         'community-places-clusters',
+        PLACES_VERIFIED_LAYER,
         PLACES_SELECTED_LAYER,
         PLACES_LAYER,
       ]) {
@@ -1454,6 +1472,11 @@ function ensurePlacesLayers(
       });
     } else {
       try {
+        map.setLayoutProperty(
+          PLACES_LAYER,
+          'icon-image',
+          categoryIconImageExpression(false) as never,
+        );
         map.setPaintProperty(PLACES_LAYER, 'icon-opacity', draftOpacity);
         map.setPaintProperty(PLACES_LAYER, 'icon-halo-color', '#FFFFFF');
         map.setPaintProperty(PLACES_LAYER, 'icon-halo-width', 1.25);
@@ -1485,12 +1508,26 @@ function ensurePlacesLayers(
       });
     } else {
       try {
+        map.setLayoutProperty(
+          PLACES_SELECTED_LAYER,
+          'icon-image',
+          categoryIconImageExpression(true) as never,
+        );
         map.setPaintProperty(PLACES_SELECTED_LAYER, 'icon-opacity', draftOpacity);
         map.setPaintProperty(PLACES_SELECTED_LAYER, 'icon-halo-color', '#A8D96C');
         map.setPaintProperty(PLACES_SELECTED_LAYER, 'icon-halo-width', 2);
         map.setPaintProperty(PLACES_SELECTED_LAYER, 'icon-halo-blur', 0.25);
       } catch {
         /* style mid-swap */
+      }
+    }
+
+    // Drop the old floating overlay — verified check is baked into the pin bitmap.
+    if (map.getLayer(PLACES_VERIFIED_LAYER)) {
+      try {
+        map.removeLayer(PLACES_VERIFIED_LAYER);
+      } catch {
+        /* already gone */
       }
     }
 

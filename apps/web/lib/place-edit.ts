@@ -10,6 +10,7 @@ export type EditablePlaceFields = {
   region: string | null;
   countryCode: string | null;
   categorySlug: string | null;
+  placeType: string | null;
   status: 'draft' | 'published';
 };
 
@@ -22,6 +23,7 @@ export type UpdateOwnPlaceInput = {
   region: string | null;
   countryCode: string | null;
   categorySlug: string | null;
+  placeType: string | null;
   status: 'draft' | 'published';
   coordinates?: { longitude: number; latitude: number } | null;
 };
@@ -31,7 +33,9 @@ export async function loadEditablePlace(placeId: string): Promise<EditablePlaceF
   const supabase = createClient();
   const { data: place, error } = await supabase
     .from('places')
-    .select('id, slug, name, description, address_line, locality, region, country_code, status')
+    .select(
+      'id, slug, name, description, address_line, locality, region, country_code, status, place_type',
+    )
     .eq('id', placeId)
     .maybeSingle();
 
@@ -65,6 +69,7 @@ export async function loadEditablePlace(placeId: string): Promise<EditablePlaceF
     region: (place.region as string | null) ?? null,
     countryCode: (place.country_code as string | null) ?? null,
     categorySlug,
+    placeType: (place.place_type as string | null) ?? null,
     status,
   };
 }
@@ -93,6 +98,7 @@ export async function updateOwnPlace(
     locality: input.locality?.trim() || null,
     region: input.region?.trim() || null,
     country_code: countryCode,
+    place_type: input.placeType?.trim() || null,
     status: input.status,
     updated_by: user.id,
   };

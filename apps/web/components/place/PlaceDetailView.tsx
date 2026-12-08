@@ -35,8 +35,11 @@ import { PlaceAttribution } from '@/components/maps/PlaceAttribution';
 import { PlaceEditPanel } from '@/components/place/PlaceEditPanel';
 import { PlaceGallery } from '@/components/place/PlaceGallery';
 import { RelatedPlacesCarousel } from '@/components/place/RelatedPlacesCarousel';
+import { PlaceFieldVerificationPanel } from '@/components/place/PlaceFieldVerificationPanel';
+import { PlaceVerificationBadge } from '@/components/place/PlaceVerificationBadge';
 import { ReportDialog } from '@/components/place/ReportDialog';
 import { SaveCollectionDialog } from '@/components/place/SaveCollectionDialog';
+import { SuggestEditDialog } from '@/components/place/SuggestEditDialog';
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { iconLabelClass, iconLabelStartClass } from '@/components/ui/icon-label';
@@ -135,6 +138,7 @@ export function PlaceDetailView({ initial, mapboxToken }: PlaceDetailViewProps) 
     type: 'place' | 'post' | 'comment';
     id: string;
   }>(null);
+  const [suggestEditOpen, setSuggestEditOpen] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<null | {
     kind: 'contribution' | 'comment';
     postId: string;
@@ -161,6 +165,30 @@ export function PlaceDetailView({ initial, mapboxToken }: PlaceDetailViewProps) 
       setEditing(true);
     }
   }, [searchParams, data.isOwner]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    if (window.location.hash !== '#suggest-edit') return;
+    if (!authReady) return;
+    if (!isAuthenticated) {
+      persistAuthReturn({ path: `/places/${data.slug}#suggest-edit`, intent: null });
+      setAuthOpen(true);
+      return;
+    }
+    if (data.isOwner) {
+      pushToast({ tone: 'error', title: t('places:suggestEditOwnerBlocked') });
+      history.replaceState(null, '', `/places/${data.slug}`);
+      return;
+    }
+    setSuggestEditOpen(true);
+  }, [
+    authReady,
+    isAuthenticated,
+    data.isOwner,
+    data.slug,
+    pushToast,
+    t,
+  ]);
 
   useEffect(() => {
     return () => {
@@ -643,6 +671,12 @@ export function PlaceDetailView({ initial, mapboxToken }: PlaceDetailViewProps) 
               <h1 className="text-2xl leading-[1.15] font-semibold tracking-tight break-words text-[var(--color-ink)] sm:text-3xl sm:leading-[1.12] lg:text-4xl">
                 {data.name}
               </h1>
+              <div className="mt-2">
+                <PlaceVerificationBadge
+                  status={data.verificationStatus}
+                  lastVerifiedAt={data.lastVerifiedAt}
+                />
+              </div>
               {locationLine ? (
                 <p className={cn(iconLabelStartClass, 'mt-2.5 text-sm text-[var(--color-muted)]')}>
                   <MapPin aria-hidden />
@@ -675,7 +709,30 @@ export function PlaceDetailView({ initial, mapboxToken }: PlaceDetailViewProps) 
                     >
                       {t('places:editPlace')}
                     </button>
-                  ) : null}
+                  ) : (
+                    <button
+                      type="button"
+                      className="block w-full px-3 py-2.5 text-left text-sm text-[var(--color-ink)] hover:bg-[var(--color-surface-soft)]"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        if (!requireAuth()) return;
+                        setSuggestEditOpen(true);
+                      }}
+                    >
+                      {t('places:suggestEdit')}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="block w-full px-3 py-2.5 text-left text-sm text-[var(--color-ink)] hover:bg-[var(--color-surface-soft)]"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      if (!requireAuth()) return;
+                      setReportTarget({ type: 'place', id: data.id });
+                    }}
+                  >
+                    {t('places:reportOutdated')}
+                  </button>
                   <button
                     type="button"
                     className="flex w-full items-center gap-2 px-3 py-2.5 text-left text-sm text-[var(--color-danger)] hover:bg-[var(--color-danger-soft)]"
@@ -846,6 +903,26 @@ export function PlaceDetailView({ initial, mapboxToken }: PlaceDetailViewProps) 
                 />
               ) : null}
             </section>
+
+            {data.status === 'published' ? (
+              <PlaceFieldVerificationPanel
+                placeId={data.id}
+                isOwner={data.isOwner}
+                mapboxToken={mapboxToken}
+                place={{
+                  name: data.name,
+                  description: data.description,
+                  addressLine: data.addressLine,
+                  locality: data.locality,
+                  region: data.region,
+                  countryCode: data.countryCode,
+                  coordinates: data.coordinates,
+                  categorySlug: data.primaryCategorySlug,
+                  placeType: data.placeType,
+                  verificationStatus: data.verificationStatus,
+                }}
+              />
+            ) : null}
 
             {/* Community */}
             <section id="contribute" className="scroll-mt-24">
@@ -1455,6 +1532,27 @@ export function PlaceDetailView({ initial, mapboxToken }: PlaceDetailViewProps) 
           }
         />
       ) : null}
+      <SuggestEditDialog
+        open={suggestEditOpen}
+        onOpenChange={(open) => {
+          setSuggestEditOpen(open);
+          if (!open && typeof window !== 'undefined' && window.location.hash === '#suggest-edit') {
+            history.replaceState(null, '', `/places/${data.slug}`);
+          }
+        }}
+        placeId={data.id}
+        initial={{
+          name: data.name,
+          description: data.description,
+          addressLine: data.addressLine,
+          locality: data.locality,
+          region: data.region,
+          countryCode: data.countryCode,
+        }}
+        onSubmitted={() =>
+          pushToast({ tone: 'success', title: t('places:suggestEditSubmitted') })
+        }
+      />
       <ConfirmDialog
         open={Boolean(deleteTarget)}
         onOpenChange={(open) => {
