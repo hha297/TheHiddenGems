@@ -44,6 +44,65 @@ export function notificationCopy(
         title: t('notificationPlaceContributionTitle', { defaultValue: actorName }),
         body: t('notificationPlaceContribution', { name: actorName }),
       };
+    case 'place_suggestion_received':
+      return {
+        title: t('notificationPlaceSuggestionReceivedTitle'),
+        body: t('notificationPlaceSuggestionReceived'),
+      };
+    case 'place_suggestion_admin_review':
+      return {
+        title: t('notificationPlaceSuggestionAdminReviewTitle', {
+          defaultValue: 'New place correction to review',
+        }),
+        body: t('notificationPlaceSuggestionAdminReview', {
+          defaultValue: 'A community correction is waiting in moderation.',
+        }),
+      };
+    case 'place_suggestion_approved':
+      return {
+        title: t('notificationPlaceSuggestionApprovedTitle'),
+        body: t('notificationPlaceSuggestionApproved'),
+      };
+    case 'place_suggestion_rejected':
+      return {
+        title: t('notificationPlaceSuggestionRejectedTitle'),
+        body: t('notificationPlaceSuggestionRejected'),
+      };
+    case 'place_suggestion_applied':
+      return {
+        title: t('notificationPlaceSuggestionAppliedTitle'),
+        body: t('notificationPlaceSuggestionApplied'),
+      };
+    case 'place_suggestion_declined':
+      return {
+        title: t('notificationPlaceSuggestionDeclinedTitle'),
+        body: t('notificationPlaceSuggestionDeclined'),
+      };
+    case 'place_suggestion_conflict':
+      return {
+        title: t('notificationPlaceSuggestionConflictTitle'),
+        body: t('notificationPlaceSuggestionConflict'),
+      };
+    case 'place_verified':
+      return {
+        title: t('notificationPlaceVerifiedTitle'),
+        body: t('notificationPlaceVerified'),
+      };
+    case 'place_verification_revoked':
+      return {
+        title: t('notificationPlaceVerificationRevokedTitle'),
+        body: t('notificationPlaceVerificationRevoked'),
+      };
+    case 'place_needs_review':
+      return {
+        title: t('notificationPlaceNeedsReviewTitle'),
+        body: t('notificationPlaceNeedsReview'),
+      };
+    case 'content_report_reviewed':
+      return {
+        title: t('notificationContentReportReviewedTitle'),
+        body: t('notificationContentReportReviewed'),
+      };
     case 'report_resolved':
     case 'report_reviewed_action':
     case 'report_reviewed_no_action':

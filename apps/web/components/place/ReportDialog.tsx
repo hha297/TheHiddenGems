@@ -13,6 +13,12 @@ const REASONS = [
   'inappropriate',
   'misleading',
   'privacy',
+  'outdated_closed',
+  'outdated_address',
+  'outdated_location',
+  'outdated_description',
+  'outdated_category',
+  'outdated_other',
   'other',
 ] as const;
 
@@ -54,7 +60,11 @@ export function ReportDialog({
       setError(
         err instanceof Error && err.message === 'report_target_not_reportable'
           ? t('places:reportNotAllowed')
-          : t('places:reportFailed'),
+          : err instanceof Error && err.message === 'report_duplicate'
+            ? t('places:reportDuplicate', {
+                defaultValue: 'You already reported this issue. We updated your report.',
+              })
+            : t('places:reportFailed'),
       );
     } finally {
       setPending(false);

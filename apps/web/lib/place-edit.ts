@@ -1,3 +1,5 @@
+import type { CoordinateVisibility } from '@/lib/coordinate-visibility';
+import { isCoordinateVisibility } from '@/lib/coordinate-visibility';
 import { createClient } from '@/lib/supabase/client';
 
 export type EditablePlaceFields = {
@@ -10,7 +12,11 @@ export type EditablePlaceFields = {
   region: string | null;
   countryCode: string | null;
   categorySlug: string | null;
+  placeType: string | null;
   status: 'draft' | 'published';
+  coordinateVisibility: CoordinateVisibility;
+  approximateAreaName: string | null;
+  publicLocationNote: string | null;
 };
 
 export type UpdateOwnPlaceInput = {
@@ -22,8 +28,12 @@ export type UpdateOwnPlaceInput = {
   region: string | null;
   countryCode: string | null;
   categorySlug: string | null;
+  placeType: string | null;
   status: 'draft' | 'published';
   coordinates?: { longitude: number; latitude: number } | null;
+  coordinateVisibility?: CoordinateVisibility;
+  approximateAreaName?: string | null;
+  publicLocationNote?: string | null;
 };
 
 /** Load editable fields for the quick-edit modal (owner-only via RLS). */
@@ -31,7 +41,9 @@ export async function loadEditablePlace(placeId: string): Promise<EditablePlaceF
   const supabase = createClient();
   const { data: place, error } = await supabase
     .from('places')
-    .select('id, slug, name, description, address_line, locality, region, country_code, status')
+    .select(
+      'id, slug, name, description, address_line, locality, region, country_code, status, place_type, coordinate_visibility, approximate_area_name, public_location_note',
+    )
     .eq('id', placeId)
     .maybeSingle();
 
@@ -65,7 +77,13 @@ export async function loadEditablePlace(placeId: string): Promise<EditablePlaceF
     region: (place.region as string | null) ?? null,
     countryCode: (place.country_code as string | null) ?? null,
     categorySlug,
+    placeType: (place.place_type as string | null) ?? null,
     status,
+    coordinateVisibility: isCoordinateVisibility(place.coordinate_visibility)
+      ? place.coordinate_visibility
+      : 'exact',
+    approximateAreaName: (place.approximate_area_name as string | null) ?? null,
+    publicLocationNote: (place.public_location_note as string | null) ?? null,
   };
 }
 
@@ -93,9 +111,20 @@ export async function updateOwnPlace(
     locality: input.locality?.trim() || null,
     region: input.region?.trim() || null,
     country_code: countryCode,
+    place_type: input.placeType?.trim() || null,
     status: input.status,
     updated_by: user.id,
   };
+
+  if (input.coordinateVisibility && isCoordinateVisibility(input.coordinateVisibility)) {
+    patch.coordinate_visibility = input.coordinateVisibility;
+  }
+  if (input.approximateAreaName !== undefined) {
+    patch.approximate_area_name = input.approximateAreaName?.trim() || null;
+  }
+  if (input.publicLocationNote !== undefined) {
+    patch.public_location_note = input.publicLocationNote?.trim() || null;
+  }
 
   if (
     input.coordinates &&

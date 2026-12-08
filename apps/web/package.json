@@ -9,6 +9,7 @@
     "lint": "eslint .",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run --passWithNoTests",
+    "test:e2e": "playwright test",
     "clean": "rimraf .next .turbo"
   },
   "dependencies": {
@@ -42,6 +43,7 @@
   },
   "devDependencies": {
     "@hiddengems/config": "workspace:*",
+    "@playwright/test": "^1.55.0",
     "@tailwindcss/postcss": "^4.1.8",
     "@types/mapbox-gl": "^3.4.1",
     "@types/node": "^22.15.29",

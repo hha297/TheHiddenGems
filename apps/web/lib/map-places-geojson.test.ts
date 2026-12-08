@@ -32,6 +32,7 @@ describe('markersToGeoJSON', () => {
         selected: true,
         categorySlug: 'nature',
         draft: 0,
+        verified: 0,
       },
       geometry: { type: 'Point', coordinates: [24.94, 60.17] },
     });

@@ -151,9 +151,12 @@ export async function fetchPublicPlacesForUser(
 
   const { data, count, error } = await supabase
     .from('places')
-    .select('id, slug, name, locality, region, country_code, created_at', {
-      count: 'exact',
-    })
+    .select(
+      'id, slug, name, locality, region, country_code, created_at, verification_status, has_pending_suggestion',
+      {
+        count: 'exact',
+      },
+    )
     .eq('created_by', userId)
     .eq('status', 'published')
     .eq('moderation_status', 'approved')
@@ -209,6 +212,15 @@ export async function fetchPublicPlacesForUser(
     coverMediaUrl: coverByPlace.get(row.id as string) ?? null,
     createdAt: (row.created_at as string | null) ?? null,
     likeCount: likeCountByPlace.get(row.id as string) ?? 0,
+    verificationStatus: (() => {
+      const status = (row as { verification_status?: string | null }).verification_status;
+      return status === 'verified' || status === 'needs_review' || status === 'unverified'
+        ? status
+        : null;
+    })(),
+    hasPendingSuggestion: Boolean(
+      (row as { has_pending_suggestion?: boolean | null }).has_pending_suggestion,
+    ),
   }));
 
   return { places, total: count ?? places.length };

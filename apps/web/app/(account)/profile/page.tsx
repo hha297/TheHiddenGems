@@ -2,6 +2,7 @@
 
 import { Suspense, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { AppLoadingScreen } from '@/components/brand/AppLoadingScreen';
 import { ProfileView } from '@/components/profile/ProfileView';
 import { SiteHeader } from '@/components/layout/SiteHeader';
 import { useAuth } from '@/components/providers/AuthProvider';
@@ -60,9 +61,13 @@ function OwnProfileLoader() {
     return (
       <>
         <SiteHeader />
-        <main className="mx-auto max-w-3xl px-4 py-10 text-sm text-[var(--color-muted)]">
-          {failed ? t('auth:loadFailed') : t('common:loading')}
-        </main>
+        {failed ? (
+          <main className="mx-auto max-w-3xl px-4 py-10 text-sm text-[var(--color-muted)]">
+            {t('auth:loadFailed')}
+          </main>
+        ) : (
+          <AppLoadingScreen />
+        )}
       </>
     );
   }
@@ -76,12 +81,7 @@ export default function ProfilePage() {
       fallback={
         <>
           <SiteHeader />
-          <main className="mx-auto max-w-3xl px-4 py-10">
-            <div className="animate-pulse space-y-4">
-              <div className="h-20 w-20 rounded-full bg-[var(--color-surface-soft)]" />
-              <div className="h-6 w-48 rounded bg-[var(--color-surface-soft)]" />
-            </div>
-          </main>
+          <AppLoadingScreen />
         </>
       }
     >

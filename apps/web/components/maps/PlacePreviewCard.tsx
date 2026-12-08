@@ -116,6 +116,7 @@ export function PlacePreviewCard({
             likedByMe: details?.likedByMe ?? false,
             savedByMe: saved,
             status: place.status,
+            verificationStatus: place.verificationStatus ?? null,
             createdBy: details?.createdBy ?? null,
             createdAt: details?.createdAt ?? null,
           }}

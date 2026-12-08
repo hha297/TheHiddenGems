@@ -33,6 +33,10 @@ import type { Coordinates, MapStyleId } from '@hiddengems/types';
 import { Button } from '@/components/ui/button';
 import { useAppChrome } from '@/components/providers/AppProviders';
 import { routeColorsForAppTheme } from '@/lib/map-interactions';
+import {
+  readMapStylePreference,
+  writeMapStylePreference,
+} from '@/lib/map-preferences';
 import { cn } from '@/lib/utils';
 
 /** Matches the old static Mapbox pin (`pin-s+174C3C`). */
@@ -240,7 +244,7 @@ export function PlaceDetailMap({
   const markerRef = useRef<MapboxMarker | null>(null);
   const userMarkerRef = useRef<MapboxMarker | null>(null);
   const mapboxglRef = useRef<typeof mapboxgl | null>(null);
-  const styleIdRef = useRef<MapStyleId>('outdoors');
+  const styleIdRef = useRef<MapStyleId>(readMapStylePreference('outdoors'));
   const themeRef = useRef(theme);
   const coordsRef = useRef(coordinates);
   const routeRef = useRef(routeCoordinates);
@@ -248,7 +252,7 @@ export function PlaceDetailMap({
 
   const [ready, setReady] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [styleId, setStyleId] = useState<MapStyleId>('outdoors');
+  const [styleId, setStyleId] = useState<MapStyleId>(() => readMapStylePreference('outdoors'));
   const [layersOpen, setLayersOpen] = useState(false);
 
   coordsRef.current = coordinates;
@@ -585,6 +589,7 @@ export function PlaceDetailMap({
                       key={id}
                       type="button"
                       onClick={() => {
+                        writeMapStylePreference(id);
                         setStyleId(id);
                         setLayersOpen(false);
                       }}

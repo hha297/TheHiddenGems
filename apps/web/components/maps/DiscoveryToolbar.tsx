@@ -166,7 +166,7 @@ export function DiscoveryToolbar({
     'relative box-border h-8 shrink-0 cursor-pointer gap-1.5 rounded-[var(--radius-sm)] border px-2.5 py-0 text-[12px] font-semibold whitespace-nowrap transition',
   );
   const tabIdle =
-    'border-[var(--color-border)]/80 bg-[var(--color-surface)] text-[var(--color-body)] hover:border-[var(--color-border-strong)] hover:text-[var(--color-ink)]';
+    'border-transparent bg-[var(--color-surface)] text-[var(--color-body)] hover:bg-[var(--color-surface-soft)] hover:text-[var(--color-ink)]';
   const tabActive =
     'border-[var(--color-primary)] bg-[var(--color-primary-soft)] text-[var(--color-primary)]';
 
@@ -373,7 +373,7 @@ export function DiscoveryToolbar({
             )}
           >
             {selectedCategory ? (
-              <CategoryMarkerIcon slug={selectedCategory.slug} size={20} selected />
+              <CategoryMarkerIcon slug={selectedCategory.slug} size={20} selected variant="disc" />
             ) : (
               <LayoutGrid className="shrink-0 opacity-80" aria-hidden />
             )}
@@ -442,7 +442,7 @@ export function DiscoveryToolbar({
                         : 'border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-body)] hover:border-[var(--color-border-strong)] hover:bg-[var(--color-surface-soft)]',
                     )}
                   >
-                    <CategoryMarkerIcon slug={category.slug} size={36} selected={active} />
+                    <CategoryMarkerIcon slug={category.slug} size={36} selected={active} variant="disc" />
                     <span className="text-[12px] font-semibold leading-tight">
                       {t(`categories:${category.labelKey}`)}
                     </span>
@@ -483,12 +483,11 @@ export function DiscoveryToolbar({
                   onClick={() => onToggleCategory(category.slug)}
                   className={cn(
                     tabBase,
-                    !active &&
-                      'border-[var(--color-border)]/80 bg-[var(--color-surface)] text-[var(--color-body)] hover:border-[var(--color-border-strong)] hover:text-[var(--color-ink)]',
-                    active && 'border-[var(--color-primary)] bg-[var(--color-primary-soft)] text-[var(--color-primary)]',
+                    !active && tabIdle,
+                    active && tabActive,
                   )}
                 >
-                  <CategoryMarkerIcon slug={category.slug} size={18} selected={active} />
+                  <CategoryMarkerIcon slug={category.slug} size={18} selected={active} variant="disc" />
                   <span>{t(`categories:${category.labelKey}`)}</span>
                 </button>
               );
@@ -535,7 +534,7 @@ export function DiscoveryToolbar({
                             : 'border-transparent text-[var(--color-body)] hover:bg-[var(--color-surface-soft)] hover:text-[var(--color-ink)]',
                         )}
                       >
-                        <CategoryMarkerIcon slug={category.slug} size={24} selected={active} />
+                        <CategoryMarkerIcon slug={category.slug} size={24} selected={active} variant="disc" />
                         <span className={cn('font-medium', !active && 'text-[var(--color-ink)]')}>
                           {t(`categories:${category.labelKey}`)}
                         </span>

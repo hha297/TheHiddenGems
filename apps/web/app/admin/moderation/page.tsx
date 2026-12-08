@@ -1,8 +1,11 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { useTranslation } from 'react-i18next';
 import { ModerationReportCard } from '@/components/admin/ModerationReportCard';
+import { PlaceSuggestionsPanel } from '@/components/admin/PlaceSuggestionsPanel';
+import { PlaceVerificationQueuePanel } from '@/components/admin/PlaceVerificationQueuePanel';
 import { SiteHeader } from '@/components/layout/SiteHeader';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { useToast } from '@/components/ui/toast';
@@ -14,9 +17,26 @@ import {
 
 type StatusFilter = 'all' | 'open' | 'reviewing';
 type TypeFilter = 'all' | 'place' | 'post' | 'comment' | 'user';
+type MainTab = 'reports' | 'suggestions' | 'verification';
+
+function tabFromParam(value: string | null): MainTab {
+  if (value === 'suggestions' || value === 'verification' || value === 'reports') {
+    return value;
+  }
+  return 'reports';
+}
 
 export default function ModerationPage() {
-  const { t } = useTranslation(['social', 'common']);
+  return (
+    <Suspense fallback={null}>
+      <ModerationPageInner />
+    </Suspense>
+  );
+}
+
+function ModerationPageInner() {
+  const { t } = useTranslation(['social', 'places', 'common']);
+  const searchParams = useSearchParams();
   const { user, ready } = useAuth();
   const { pushToast } = useToast();
   const [reports, setReports] = useState<EnrichedReport[]>([]);
@@ -25,6 +45,13 @@ export default function ModerationPage() {
   const [savingId, setSavingId] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [typeFilter, setTypeFilter] = useState<TypeFilter>('all');
+  const [mainTab, setMainTab] = useState<MainTab>(() =>
+    tabFromParam(searchParams.get('tab')),
+  );
+
+  useEffect(() => {
+    setMainTab(tabFromParam(searchParams.get('tab')));
+  }, [searchParams]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -115,7 +142,43 @@ export default function ModerationPage() {
           <p className="mt-6 text-sm text-[var(--color-danger)]">
             {t('social:moderationUnauthorized')}
           </p>
-        ) : loading ? (
+        ) : (
+          <>
+            <div className="mt-6 flex flex-wrap gap-2">
+              {(
+                [
+                  { id: 'reports' as const, label: t('social:moderationTabReports') },
+                  { id: 'suggestions' as const, label: t('social:moderationTabSuggestions') },
+                  {
+                    id: 'verification' as const,
+                    label: t('places:moderationTabVerification'),
+                  },
+                ] as const
+              ).map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setMainTab(tab.id)}
+                  className={
+                    mainTab === tab.id
+                      ? 'rounded-[var(--radius-sm)] bg-[var(--color-ink)] px-3 py-1.5 text-xs font-semibold text-[var(--color-canvas)]'
+                      : 'rounded-[var(--radius-sm)] bg-[var(--color-surface-soft)] px-3 py-1.5 text-xs font-semibold text-[var(--color-body)]'
+                  }
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+
+            {mainTab === 'suggestions' ? (
+              <div className="mt-6">
+                <PlaceSuggestionsPanel />
+              </div>
+            ) : mainTab === 'verification' ? (
+              <div className="mt-6">
+                <PlaceVerificationQueuePanel />
+              </div>
+            ) : loading ? (
           <p className="mt-6 text-sm text-[var(--color-muted)]">{t('common:loading')}</p>
         ) : (
           <>
@@ -203,6 +266,8 @@ export default function ModerationPage() {
                   />
                 ))}
               </ul>
+            )}
+          </>
             )}
           </>
         )}

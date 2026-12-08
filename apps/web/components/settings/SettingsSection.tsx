@@ -23,14 +23,14 @@ export function SettingsSection({
     <section
       id={id}
       className={cn(
-        'scroll-mt-8 rounded-[var(--radius-md)] border bg-[var(--color-surface)] p-5 sm:p-6',
+        'scroll-mt-8 min-w-0 rounded-[var(--radius-md)] border bg-[var(--color-surface)] p-4 sm:p-5',
         danger
           ? 'border-[var(--color-danger)]/30'
           : 'border-[var(--color-border)]',
         className,
       )}
     >
-      <header className="mb-5">
+      <header className="mb-4">
         <h2
           className={cn(
             'text-base font-semibold',
@@ -40,12 +40,12 @@ export function SettingsSection({
           {title}
         </h2>
         {description ? (
-          <p className="mt-1.5 text-sm leading-relaxed text-[var(--color-muted)]">
+          <p className="mt-1 max-w-prose text-sm leading-relaxed text-[var(--color-muted)]">
             {description}
           </p>
         ) : null}
       </header>
-      {children}
+      <div className="min-w-0">{children}</div>
     </section>
   );
 }

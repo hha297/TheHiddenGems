@@ -8,7 +8,12 @@ export type BrowseSort =
   | 'updated'
   | 'name_asc'
   | 'name_desc'
-  | 'popular';
+  | 'popular'
+  | 'trending'
+  | 'most_saved'
+  | 'most_contributed'
+  | 'recently_verified'
+  | 'recommended';
 
 export type BrowsePlacesQuery = {
   q?: string;
@@ -44,6 +49,7 @@ type BrowseRpcRow = {
   slug: string;
   name: string;
   description: string | null;
+  address_line?: string | null;
   locality: string | null;
   region: string | null;
   country_code: string | null;
@@ -54,7 +60,18 @@ type BrowseRpcRow = {
   like_count: number | string | null;
   contribution_count: number | string | null;
   total_count: number | string | null;
+  verification_status?: string | null;
+  has_pending_suggestion?: boolean | null;
 };
+
+function toVerificationStatus(
+  value: string | null | undefined,
+): 'unverified' | 'verified' | 'needs_review' | null {
+  if (value === 'verified' || value === 'needs_review' || value === 'unverified') {
+    return value;
+  }
+  return null;
+}
 
 type ProfileRow = {
   id: string;
@@ -160,7 +177,9 @@ export async function browsePlaces(query: BrowsePlacesQuery): Promise<BrowsePlac
   let likedByMe = new Set<string>();
   let savedByMe = new Set<string>();
 
-  const [owners, likesResult, savesResult] = await Promise.all([
+  const rpcHasAddress = rows.some((row) => typeof row.address_line !== 'undefined');
+
+  const [owners, likesResult, savesResult, addressResult] = await Promise.all([
     fetchOwnersByPlaceIds(supabase, ids),
     userId && ids.length > 0
       ? supabase
@@ -173,15 +192,25 @@ export async function browsePlaces(query: BrowsePlacesQuery): Promise<BrowsePlac
     userId && ids.length > 0
       ? supabase.from('saved_places').select('place_id').eq('user_id', userId).in('place_id', ids)
       : Promise.resolve({ data: null }),
+    // Hydrate street address until browse_places always returns address_line.
+    !rpcHasAddress && ids.length > 0
+      ? supabase.from('places').select('id, address_line').in('id', ids)
+      : Promise.resolve({ data: null }),
   ]);
 
   likedByMe = new Set((likesResult.data ?? []).map((row) => row.target_id as string));
   savedByMe = new Set((savesResult.data ?? []).map((row) => row.place_id as string));
 
+  const addressById = new Map<string, string | null>();
+  for (const row of addressResult.data ?? []) {
+    addressById.set(row.id as string, (row.address_line as string | null) ?? null);
+  }
+
   const places: PlaceCardData[] = rows.map((row) => ({
     id: row.id,
     slug: row.slug,
     name: row.name,
+    addressLine: row.address_line ?? addressById.get(row.id) ?? null,
     locality: row.locality,
     region: row.region,
     countryCode: row.country_code,
@@ -193,6 +222,8 @@ export async function browsePlaces(query: BrowsePlacesQuery): Promise<BrowsePlac
     contributionCount: toCount(row.contribution_count),
     likedByMe: likedByMe.has(row.id),
     savedByMe: savedByMe.has(row.id),
+    verificationStatus: toVerificationStatus(row.verification_status),
+    hasPendingSuggestion: Boolean(row.has_pending_suggestion),
   }));
 
   return { places, total, page, pageSize, pageCount };
@@ -226,10 +257,15 @@ export async function browsePlaceFacets(options?: {
 }
 
 export const BROWSE_SORT_OPTIONS: Array<{ value: BrowseSort; labelKey: string }> = [
+  { value: 'recommended', labelKey: 'browseSortRecommended' },
+  { value: 'trending', labelKey: 'browseSortTrending' },
   { value: 'newest', labelKey: 'browseSortNewest' },
-  { value: 'oldest', labelKey: 'browseSortOldest' },
   { value: 'updated', labelKey: 'browseSortUpdated' },
   { value: 'popular', labelKey: 'browseSortPopular' },
+  { value: 'most_saved', labelKey: 'browseSortMostSaved' },
+  { value: 'most_contributed', labelKey: 'browseSortMostContributed' },
+  { value: 'recently_verified', labelKey: 'browseSortRecentlyVerified' },
+  { value: 'oldest', labelKey: 'browseSortOldest' },
   { value: 'name_asc', labelKey: 'browseSortNameAsc' },
   { value: 'name_desc', labelKey: 'browseSortNameDesc' },
 ];

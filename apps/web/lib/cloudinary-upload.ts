@@ -18,14 +18,19 @@ type SignResponse = {
   error?: string;
 };
 
-const MAX_BYTES = 8 * 1024 * 1024;
+export const IMAGE_UPLOAD_MAX_BYTES = 8 * 1024 * 1024;
+export const IMAGE_UPLOAD_ACCEPT =
+  'image/jpeg,image/png,image/webp,image/gif' as const;
+export const IMAGE_UPLOAD_ACCEPT_LABEL = 'JPEG, PNG, WebP, GIF';
+export const IMAGE_UPLOAD_MAX_MB = IMAGE_UPLOAD_MAX_BYTES / (1024 * 1024);
+
 const ALLOWED_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif']);
 
 export function assertImageFile(file: File) {
   if (!ALLOWED_TYPES.has(file.type)) {
     throw new Error('unsupported_type');
   }
-  if (file.size > MAX_BYTES) {
+  if (file.size > IMAGE_UPLOAD_MAX_BYTES) {
     throw new Error('too_large');
   }
 }

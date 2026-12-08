@@ -1,7 +1,7 @@
 import type { GeoBounds, PlaceSummary } from '@hiddengems/types';
 
 /** Bump when PlaceSummary shape used for markers changes. */
-export const VIEWPORT_PLACES_CACHE_VERSION = 2;
+export const VIEWPORT_PLACES_CACHE_VERSION = 3;
 
 const STORAGE_KEY = 'hiddengems.viewportPlaces.v1';
 const STALE_MS = 45_000;

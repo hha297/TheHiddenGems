@@ -2,13 +2,14 @@
 
 import * as React from 'react';
 import * as SelectPrimitive from '@radix-ui/react-select';
-import { Check, ChevronDown, type LucideIcon } from 'lucide-react';
+import { Check, ChevronDown, type LucideProps } from 'lucide-react';
+import type { ComponentType } from 'react';
 import { cn } from '@/lib/utils';
 
 export type SelectOption = {
   value: string;
   label: string;
-  icon?: LucideIcon;
+  icon?: ComponentType<LucideProps>;
 };
 
 type SelectProps = {
@@ -90,7 +91,7 @@ export function Select({
           className={cn(
             'z-[100] max-h-[min(18rem,var(--radix-select-content-available-height))] overflow-hidden',
             'w-[var(--radix-select-trigger-width)] min-w-[var(--radix-select-trigger-width)] max-w-[var(--radix-select-trigger-width)]',
-            'rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface)] p-1.5 shadow-[var(--shadow-medium)]',
+            'rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface)] p-1 shadow-[var(--shadow-medium)]',
           )}
         >
           <SelectPrimitive.Viewport className="flex w-full flex-col gap-0.5">
@@ -101,20 +102,20 @@ export function Select({
                   key={option.value}
                   value={option.value}
                   className={cn(
-                    'relative flex w-full cursor-pointer items-center gap-2 rounded-[var(--radius-sm)] py-2 pr-3 pl-8 text-sm text-[var(--color-ink)] outline-none select-none',
+                    'relative flex w-full cursor-pointer items-center gap-1.5 rounded-[var(--radius-sm)] px-2 py-1.5 text-sm text-[var(--color-ink)] outline-none select-none',
                     'data-[highlighted]:bg-[var(--color-surface-soft)] data-[highlighted]:text-[var(--color-primary)]',
                     'data-[state=checked]:bg-[var(--color-primary-soft)] data-[state=checked]:font-medium data-[state=checked]:text-[var(--color-primary)]',
                   )}
                 >
-                  <span className="absolute top-1/2 left-2.5 flex h-4 w-4 -translate-y-1/2 items-center justify-center">
-                    <SelectPrimitive.ItemIndicator>
-                      <Check className="h-3.5 w-3.5" strokeWidth={2.5} aria-hidden />
-                    </SelectPrimitive.ItemIndicator>
-                  </span>
                   {Icon ? <Icon className="h-4 w-4 shrink-0 opacity-80" aria-hidden /> : null}
                   <SelectPrimitive.ItemText className="min-w-0 flex-1 truncate whitespace-nowrap">
                     {option.label}
                   </SelectPrimitive.ItemText>
+                  <span className="flex h-3.5 w-3.5 shrink-0 items-center justify-center">
+                    <SelectPrimitive.ItemIndicator>
+                      <Check className="h-3.5 w-3.5" strokeWidth={2.5} aria-hidden />
+                    </SelectPrimitive.ItemIndicator>
+                  </span>
                 </SelectPrimitive.Item>
               );
             })}

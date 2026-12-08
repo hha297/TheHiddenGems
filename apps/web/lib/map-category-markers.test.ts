@@ -25,16 +25,30 @@ describe('community marker image ids', () => {
     expect(isCommunityMarkerImageId('mapbox-poi')).toBe(false);
   });
 
-  it('resolves artwork for selected and default ids', () => {
+  it('resolves artwork for selected and verified ids', () => {
     const nature = resolveCommunityMarkerArtwork(categoryMarkerImageId('nature'));
     expect(nature?.iconName).toBe('Trees');
     expect(nature?.selected).toBe(false);
+    expect(nature?.verified).toBe(false);
 
     const selected = resolveCommunityMarkerArtwork(
       `${categoryMarkerImageId('nature')}-selected`,
     );
     expect(selected?.selected).toBe(true);
+    expect(selected?.verified).toBe(false);
     expect(selected?.iconName).toBe('Trees');
+
+    const verified = resolveCommunityMarkerArtwork(
+      `${categoryMarkerImageId('nature')}-verified`,
+    );
+    expect(verified?.selected).toBe(false);
+    expect(verified?.verified).toBe(true);
+
+    const both = resolveCommunityMarkerArtwork(
+      `${categoryMarkerImageId('nature')}-selected-verified`,
+    );
+    expect(both?.selected).toBe(true);
+    expect(both?.verified).toBe(true);
 
     expect(resolveCommunityMarkerArtwork('other')).toBeNull();
   });
@@ -51,6 +65,13 @@ describe('buildMarkerSvg', () => {
 
   it('adds lime selection ring when selected', () => {
     const svg = buildMarkerSvg('#2F7D4B', 'Trees', true);
+    expect(svg).toContain('#A8D96C');
+  });
+
+  it('stamps a Messenger-style verified badge on the pin', () => {
+    const svg = buildMarkerSvg('#C45C8A', 'Palette', false, true);
+    expect(svg).toContain('cx="48"');
+    expect(svg).toContain('cy="48"');
     expect(svg).toContain('#A8D96C');
   });
 });

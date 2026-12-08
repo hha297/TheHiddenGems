@@ -1,6 +1,10 @@
 import type { Coordinates, GeoBounds, PlaceSummary } from '@hiddengems/types';
 import type { PlaceCategorySlug } from '@hiddengems/categories';
 import type { SearchHit } from '@/components/layout/SearchField';
+import {
+  isCoordinateVisibility,
+  toPublicCoordinates,
+} from '@/lib/coordinate-visibility';
 import { formatPlaceLocationLine } from '@/lib/format-place-location';
 import { createClient } from '@/lib/supabase/client';
 import {
@@ -30,7 +34,19 @@ type PlaceRow = {
   status: PlaceSummary['status'];
   address_line?: string | null;
   region?: string | null;
+  verification_status?: string | null;
+  created_by?: string | null;
+  coordinate_visibility?: string | null;
 };
+
+function toVerificationStatus(
+  value: string | null | undefined,
+): NonNullable<PlaceSummary['verificationStatus']> | null {
+  if (value === 'verified' || value === 'needs_review' || value === 'unverified') {
+    return value;
+  }
+  return null;
+}
 
 function hexToBytes(hex: string): Uint8Array | null {
   const clean = hex.replace(/^\\x/i, '').trim();
@@ -92,21 +108,36 @@ export function parseLocation(raw: unknown): Coordinates | null {
   return null;
 }
 
-function toSummary(row: PlaceRow, categorySlug: string | null = null): PlaceSummary | null {
-  const coordinates = parseLocation(row.location);
+function toSummary(
+  row: PlaceRow,
+  categorySlug: string | null = null,
+  opts?: { redactPublic?: boolean; canSeeExact?: boolean },
+): PlaceSummary | null {
+  const raw = parseLocation(row.location);
+  if (!raw) return null;
+  const visibility = isCoordinateVisibility(row.coordinate_visibility)
+    ? row.coordinate_visibility
+    : 'exact';
+  const coordinates = opts?.redactPublic
+    ? toPublicCoordinates(raw, visibility, { canSeeExact: Boolean(opts.canSeeExact) })
+    : raw;
   if (!coordinates) return null;
   return {
     id: row.id,
     slug: row.slug,
     name: row.name,
     coordinates,
-    addressLine: row.address_line ?? null,
+    addressLine:
+      opts?.redactPublic && visibility !== 'exact' && !opts.canSeeExact
+        ? null
+        : (row.address_line ?? null),
     locality: row.locality,
     region: row.region ?? null,
     countryCode: row.country_code,
     status: row.status,
     primaryCategorySlug: categorySlug,
     coverMediaUrl: null,
+    verificationStatus: toVerificationStatus(row.verification_status),
   };
 }
 
@@ -156,7 +187,7 @@ export async function fetchPlaceSummaryById(placeId: string): Promise<PlaceSumma
   const { data, error } = await supabase
     .from('places')
     .select(
-      'id, slug, name, location, locality, region, country_code, status',
+      'id, slug, name, location, locality, region, country_code, status, verification_status, created_by, coordinate_visibility',
     )
     .eq('id', id)
     .maybeSingle();
@@ -166,7 +197,7 @@ export async function fetchPlaceSummaryById(placeId: string): Promise<PlaceSumma
     return null;
   }
 
-  const summary = toSummary(data as PlaceRow);
+  const summary = toSummary(data as PlaceRow, null, { redactPublic: true });
   if (!summary) return null;
 
   const { data: links } = await supabase
@@ -202,6 +233,7 @@ type MarkerViewportRow = {
   status: PlaceSummary['status'];
   primary_category_slug: string | null;
   updated_at?: string;
+  verification_status?: string | null;
 };
 
 export type FetchPlacesInViewportOptions = {
@@ -231,6 +263,7 @@ function markerRowToSummary(row: MarkerViewportRow): PlaceSummary | null {
     status: row.status,
     primaryCategorySlug: row.primary_category_slug ?? null,
     coverMediaUrl: null,
+    verificationStatus: toVerificationStatus(row.verification_status),
   };
 }
 
@@ -404,6 +437,7 @@ export function filterPlaces(
 export type QuickAddSessionDraft = {
   name: string;
   categorySlug: string;
+  placeType?: string;
   description: string;
   story?: string;
   tip?: string;
@@ -490,7 +524,7 @@ export async function createPlaceFromDraft(
     return { ok: false, code: 'unauthenticated' };
   }
 
-  if (!draft.name.trim() || !draft.categorySlug) {
+  if (!draft.name.trim() || !draft.categorySlug || !draft.placeType) {
     return { ok: false, code: 'invalid' };
   }
 
@@ -586,6 +620,7 @@ export async function createPlaceFromDraft(
     p_post_title: draft.name.trim(),
     p_post_body: postBody,
     p_media: mediaPayload,
+    p_place_type: draft.placeType ?? null,
   });
 
   if (bundleError || !bundle) {

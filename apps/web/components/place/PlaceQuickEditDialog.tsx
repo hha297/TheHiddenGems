@@ -4,11 +4,16 @@ import { useEffect, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import { useTranslation } from 'react-i18next';
 import { X } from 'lucide-react';
-import { PLACE_CATEGORIES } from '@hiddengems/categories';
+import {
+  PLACE_CATEGORIES,
+  isPlaceTypeCompatibleWithCategory,
+  placeTypesForCategory,
+} from '@hiddengems/categories';
 import { AuthField, authInputClassName } from '@/components/auth/auth-field';
 import { Button } from '@/components/ui/button';
 import { Select } from '@/components/ui/select';
 import { useToast } from '@/components/ui/toast';
+import { getPlaceTypeIcon } from '@/lib/category-icons';
 import {
   loadEditablePlace,
   updateOwnPlace,
@@ -24,6 +29,7 @@ export type PlaceQuickEditPatch = {
   region: string | null;
   countryCode: string | null;
   primaryCategorySlug: string | null;
+  placeType?: string | null;
 };
 
 type PlaceQuickEditDialogProps = {
@@ -39,7 +45,7 @@ export function PlaceQuickEditDialog({
   placeId,
   onSaved,
 }: PlaceQuickEditDialogProps) {
-  const { t } = useTranslation(['places', 'common', 'categories', 'auth']);
+  const { t } = useTranslation(['places', 'placeTypes', 'common', 'categories', 'auth']);
   const { pushToast } = useToast();
 
   const [loading, setLoading] = useState(false);
@@ -54,7 +60,9 @@ export function PlaceQuickEditDialog({
   const [countryCode, setCountryCode] = useState('');
   const [addressLine, setAddressLine] = useState('');
   const [categorySlug, setCategorySlug] = useState('');
+  const [placeType, setPlaceType] = useState('');
   const [status, setStatus] = useState<'draft' | 'published'>('published');
+  const availablePlaceTypes = placeTypesForCategory(categorySlug || null);
 
   useEffect(() => {
     if (!open) return;
@@ -77,6 +85,7 @@ export function PlaceQuickEditDialog({
         setCountryCode(data.countryCode ?? '');
         setAddressLine(data.addressLine ?? '');
         setCategorySlug(data.categorySlug ?? '');
+        setPlaceType(data.placeType ?? '');
         setStatus(data.status);
       })
       .catch(() => {
@@ -103,6 +112,7 @@ export function PlaceQuickEditDialog({
       region,
       countryCode,
       categorySlug: categorySlug || null,
+      placeType: placeType || null,
       status,
     });
     setSaving(false);
@@ -116,6 +126,7 @@ export function PlaceQuickEditDialog({
       region: region.trim() || null,
       countryCode: countryCode.trim().toUpperCase() || null,
       primaryCategorySlug: categorySlug || null,
+      placeType: placeType || null,
     };
     onSaved?.(patch);
     pushToast({ title: t('places:placeUpdated'), tone: 'success' });
@@ -196,9 +207,17 @@ export function PlaceQuickEditDialog({
                   <Select
                     id="quick-edit-category"
                     value={categorySlug || CLEAR_CATEGORY}
-                    onValueChange={(value) =>
-                      setCategorySlug(value === CLEAR_CATEGORY ? '' : value)
-                    }
+                    onValueChange={(value) => {
+                      const next = value === CLEAR_CATEGORY ? '' : value;
+                      setCategorySlug(next);
+                      if (
+                        placeType &&
+                        next &&
+                        !isPlaceTypeCompatibleWithCategory(placeType, next)
+                      ) {
+                        setPlaceType('');
+                      }
+                    }}
                     disabled={saving}
                     aria-label={t('places:category')}
                     options={[
@@ -208,6 +227,28 @@ export function PlaceQuickEditDialog({
                         label: t(`categories:${category.labelKey}`, {
                           defaultValue: category.slug,
                         }),
+                      })),
+                    ]}
+                  />
+                </AuthField>
+
+                <AuthField label={t('places:placeType')} htmlFor="quick-edit-place-type">
+                  <Select
+                    id="quick-edit-place-type"
+                    value={placeType || CLEAR_CATEGORY}
+                    onValueChange={(value) =>
+                      setPlaceType(value === CLEAR_CATEGORY ? '' : value)
+                    }
+                    disabled={saving}
+                    aria-label={t('places:placeType')}
+                    options={[
+                      { value: CLEAR_CATEGORY, label: t('common:clear') },
+                      ...availablePlaceTypes.map((type) => ({
+                        value: type.slug,
+                        label: t(`placeTypes:${type.labelKey}`, {
+                          defaultValue: type.slug,
+                        }),
+                        icon: getPlaceTypeIcon(type.icon) ?? undefined,
                       })),
                     ]}
                   />

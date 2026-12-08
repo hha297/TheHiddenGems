@@ -18,11 +18,21 @@ export function ActivityFeedItem({ item, className }: ActivityFeedItemProps) {
   const activityText =
     item.eventType === 'place_created'
       ? t('social:activityAddedPlace')
-      : item.place
-        ? t('social:activitySharedContribution', { place: item.place.name })
-        : t('social:activitySharedContribution', { place: t('places:place', { defaultValue: 'a place' }) });
+      : item.eventType === 'collection_published'
+        ? t('social:activityPublishedCollection', {
+            defaultValue: 'published a public collection',
+          })
+        : item.place
+          ? t('social:activitySharedContribution', { place: item.place.name })
+          : t('social:activitySharedContribution', {
+              place: t('places:place', { defaultValue: 'a place' }),
+            });
 
   const placeHref = item.place ? `/places/${encodeURIComponent(item.place.slug)}` : null;
+  const collectionHref =
+    item.eventType === 'collection_published'
+      ? `/collections/${encodeURIComponent(item.entityId)}`
+      : null;
   const location = item.place
     ? [item.place.locality, item.place.region, item.place.countryCode].filter(Boolean).join(', ')
     : null;
@@ -76,6 +86,16 @@ export function ActivityFeedItem({ item, className }: ActivityFeedItemProps) {
             {location ? <p className="text-xs text-[var(--color-muted)]">{location}</p> : null}
             <p className="text-xs font-semibold text-[var(--color-primary)]">{t('social:viewPlace')}</p>
           </div>
+        </Link>
+      ) : collectionHref ? (
+        <Link href={collectionHref} className="group block px-4 pb-4">
+          <p className="text-sm text-[var(--color-body)]">
+            <span className="font-semibold text-[var(--color-ink)]">{item.actor.displayName}</span>{' '}
+            {activityText}
+          </p>
+          <p className="mt-1 text-base font-semibold text-[var(--color-ink)] group-hover:text-[var(--color-primary)]">
+            {item.collectionTitle || t('social:collection', { defaultValue: 'Collection' })}
+          </p>
         </Link>
       ) : (
         <div className="px-4 pb-4">

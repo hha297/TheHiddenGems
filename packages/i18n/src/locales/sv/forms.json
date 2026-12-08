@@ -1,5 +1,7 @@
 {
   "required": "Detta fält är obligatoriskt",
   "nameTooShort": "Namnet måste vara minst 2 tecken",
-  "selectCategory": "Välj en kategori"
+  "selectCategory": "Välj en kategori",
+  "selectPlaceType": "Välj platstyp",
+  "selectCategoryFirst": "Välj kategori först"
 }

@@ -9,7 +9,7 @@ import { Button } from '@/components/ui/button';
 import { searchCommunityPlaces } from '@/lib/places';
 import { cn } from '@/lib/utils';
 
-type PlaceHit = {
+export type ContributePlaceHit = {
   id: string;
   slug: string;
   name: string;
@@ -23,6 +23,8 @@ type ContributePlacePickerProps = {
   targetHash?: string;
   title: string;
   description: string;
+  /** When set, selection stays in-app (no navigation to place detail). */
+  onSelectPlace?: (hit: ContributePlaceHit) => void | Promise<void>;
 };
 
 export function ContributePlacePicker({
@@ -31,12 +33,14 @@ export function ContributePlacePicker({
   targetHash = '#contribute',
   title,
   description,
+  onSelectPlace,
 }: ContributePlacePickerProps) {
   const { t, i18n } = useTranslation(['navigation', 'common']);
   const router = useRouter();
   const [query, setQuery] = useState('');
-  const [hits, setHits] = useState<PlaceHit[]>([]);
+  const [hits, setHits] = useState<ContributePlaceHit[]>([]);
   const [loading, setLoading] = useState(false);
+  const [selectingId, setSelectingId] = useState<string | null>(null);
 
   useEffect(() => {
     if (!open) {
@@ -69,7 +73,8 @@ export function ContributePlacePicker({
             results
               .filter((hit) => Boolean(hit.slug))
               .map((hit) => ({
-                id: hit.id,
+                // searchCommunityPlaces prefixes ids as `place:<uuid>` for SearchField.
+                id: hit.id.startsWith('place:') ? hit.id.slice('place:'.length) : hit.id,
                 slug: hit.slug as string,
                 name: hit.name,
                 subtitle: hit.subtitle,
@@ -87,7 +92,17 @@ export function ContributePlacePicker({
     };
   }, [open, query, i18n.language]);
 
-  function goToPlace(hit: PlaceHit) {
+  async function goToPlace(hit: ContributePlaceHit) {
+    if (onSelectPlace) {
+      setSelectingId(hit.id);
+      try {
+        await onSelectPlace(hit);
+        onOpenChange(false);
+      } finally {
+        setSelectingId(null);
+      }
+      return;
+    }
     onOpenChange(false);
     router.push(`/places/${hit.slug}${targetHash}`);
   }
@@ -139,7 +154,7 @@ export function ContributePlacePicker({
           </label>
 
           <div className="mt-3 max-h-64 overflow-auto rounded-[var(--radius-md)] border border-[var(--color-border)]">
-            {loading ? (
+            {loading || selectingId ? (
               <p className="px-3 py-4 text-sm text-[var(--color-muted)]">{t('common:loading')}</p>
             ) : query.trim().length < 2 ? (
               <p className="px-3 py-4 text-sm text-[var(--color-muted)]">
@@ -156,8 +171,9 @@ export function ContributePlacePicker({
                     <button
                       type="button"
                       role="option"
-                      className="flex w-full items-start gap-2.5 border-b border-[var(--color-border)] px-3 py-3 text-left last:border-b-0 hover:bg-[var(--color-surface-soft)]"
-                      onClick={() => goToPlace(hit)}
+                      disabled={Boolean(selectingId)}
+                      className="flex w-full items-start gap-2.5 border-b border-[var(--color-border)] px-3 py-3 text-left last:border-b-0 hover:bg-[var(--color-surface-soft)] disabled:opacity-60"
+                      onClick={() => void goToPlace(hit)}
                     >
                       <MapPin
                         className="mt-0.5 h-4 w-4 shrink-0 text-[var(--color-primary)]"

@@ -28,6 +28,7 @@ import {
 import { AccountShell } from '@/components/account/AccountShell';
 import { AuthRequiredDialog } from '@/components/auth/AuthRequiredDialog';
 import { authInputClassName } from '@/components/auth/auth-field';
+import { CollectionTripPanel } from '@/components/collections/CollectionTripPanel';
 import { CollectionStyleEditor } from '@/components/place/CollectionStyleEditor';
 import { type PlaceCardData } from '@/components/place/PlaceCard';
 import {
@@ -601,6 +602,7 @@ export default function CollectionDetailPage() {
 
   const coverFallback = places.find((place) => place.coverMediaUrl)?.coverMediaUrl ?? null;
   const heroImage = coverImageUrl || coverFallback;
+  const mapboxToken = process.env.NEXT_PUBLIC_MAPBOX_ACCESS_TOKEN ?? '';
 
   return (
     <AccountShell
@@ -936,6 +938,23 @@ export default function CollectionDetailPage() {
                 </div>
               </>
             )}
+          </div>
+
+          <div className="border-b border-[var(--color-border)] p-5 sm:p-6">
+            <CollectionTripPanel
+              collectionId={collection.id}
+              collectionTitle={title}
+              places={places.map((place) => ({ id: place.id, name: place.name }))}
+              isOwner={collection.isOwner}
+              mapboxToken={mapboxToken}
+              onOrderApplied={(placeIds) => {
+                const byId = new Map(places.map((place) => [place.id, place]));
+                const next = placeIds
+                  .map((id) => byId.get(id))
+                  .filter(Boolean) as PlaceCardData[];
+                if (next.length === places.length) setPlaces(next);
+              }}
+            />
           </div>
 
           <section className="space-y-3 p-5 sm:p-6">

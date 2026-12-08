@@ -37,6 +37,28 @@ function hrefFor(item: NotificationItem): string | null {
   ) {
     return '/notifications';
   }
+  if (item.type === 'place_suggestion_admin_review') {
+    const reviewPath =
+      typeof item.payload?.reviewPath === 'string' ? item.payload.reviewPath.trim() : '';
+    return reviewPath || '/admin/moderation?tab=suggestions';
+  }
+  if (
+    item.type === 'place_suggestion_received' ||
+    item.type === 'place_suggestion_approved' ||
+    item.type === 'place_suggestion_rejected' ||
+    item.type === 'place_suggestion_applied' ||
+    item.type === 'place_suggestion_declined' ||
+    item.type === 'place_suggestion_conflict' ||
+    item.type === 'place_verified' ||
+    item.type === 'place_verification_revoked' ||
+    item.type === 'place_needs_review' ||
+    item.type === 'content_report_reviewed'
+  ) {
+    const slug =
+      typeof item.payload?.placeSlug === 'string' ? item.payload.placeSlug.trim() : '';
+    if (slug) return `/places/${encodeURIComponent(slug)}`;
+    return '/notifications';
+  }
   return null;
 }
 

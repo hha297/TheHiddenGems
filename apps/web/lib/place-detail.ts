@@ -6,6 +6,12 @@ import {
   type CollectionColorKey,
   type CollectionIconKey,
 } from '@/lib/collection-style';
+import {
+  coordinatesAreApproximateOnly,
+  isCoordinateVisibility,
+  toPublicCoordinates,
+  type CoordinateVisibility,
+} from '@/lib/coordinate-visibility';
 import { createClient as createBrowserClient } from '@/lib/supabase/client';
 import { parseLocation } from '@/lib/places';
 import type { PlacePerson } from '@/lib/places';
@@ -75,6 +81,15 @@ export type PlaceDetailData = {
   savedByMe: boolean;
   isOwner: boolean;
   related: RelatedPlaceCard[];
+  verificationStatus: 'unverified' | 'verified' | 'needs_review';
+  lastVerifiedAt: string | null;
+  placeType: string | null;
+  /** Public coordinate policy — exact coords only for owner/admin. */
+  coordinateVisibility: 'exact' | 'approximate' | 'hidden';
+  approximateAreaName: string | null;
+  publicLocationNote: string | null;
+  /** True when returned coordinates are grid-rounded, not a navigation pin. */
+  coordinatesApproximate: boolean;
 };
 
 type ProfileRow = {
@@ -125,14 +140,19 @@ export async function fetchPlaceDetailBySlug(
   const { data: place, error } = await supabase
     .from('places')
     .select(
-      'id, slug, name, description, location, address_line, locality, region, country_code, status, created_by, updated_by, created_at, updated_at',
+      'id, slug, name, description, location, address_line, locality, region, country_code, status, created_by, updated_by, created_at, updated_at, verification_status, last_verified_at, place_type, coordinate_visibility, approximate_area_name, public_location_note',
     )
     .eq('slug', slug)
     .maybeSingle();
 
   if (error || !place) {
-    // Retry without updated_by if migration not applied yet.
-    if (error?.message?.includes('updated_by')) {
+    // Retry without newer columns if migration not applied yet.
+    if (
+      error?.message?.includes('updated_by') ||
+      error?.message?.includes('verification_status') ||
+      error?.message?.includes('coordinate_visibility') ||
+      error?.message?.includes('approximate_area_name')
+    ) {
       const { data: fallback } = await supabase
         .from('places')
         .select(
@@ -141,7 +161,16 @@ export async function fetchPlaceDetailBySlug(
         .eq('slug', slug)
         .maybeSingle();
       if (!fallback) return null;
-      return fetchPlaceDetailFromRow(supabase, { ...fallback, updated_by: null }, viewerId);
+      return fetchPlaceDetailFromRow(
+        supabase,
+        {
+          ...fallback,
+          updated_by: null,
+          verification_status: 'unverified',
+          last_verified_at: null,
+        },
+        viewerId,
+      );
     }
     return null;
   }
@@ -310,7 +339,31 @@ async function fetchPlaceDetailFromRow(
     };
   });
 
-  const coordinates = parseLocation(place.location);
+  const rawCoordinates = parseLocation(place.location);
+  const visibilityRaw = (place as { coordinate_visibility?: string }).coordinate_visibility;
+  const coordinateVisibility: CoordinateVisibility = isCoordinateVisibility(visibilityRaw)
+    ? visibilityRaw
+    : 'exact';
+
+  let canSeeExact = Boolean(viewerId && createdById === viewerId);
+  if (!canSeeExact && viewerId) {
+    const { data: viewerProfile } = await supabase
+      .from('profiles')
+      .select('role')
+      .eq('id', viewerId)
+      .maybeSingle();
+    canSeeExact = (viewerProfile as { role?: string } | null)?.role === 'admin';
+  }
+
+  const coordinates = toPublicCoordinates(rawCoordinates, coordinateVisibility, { canSeeExact });
+  const coordinatesApproximate = coordinatesAreApproximateOnly(coordinateVisibility, {
+    canSeeExact,
+  });
+  const publicAddressLine =
+    canSeeExact || coordinateVisibility === 'exact'
+      ? ((place.address_line as string | null) ?? null)
+      : null;
+
   const related = await fetchRelatedPlaces(supabase, {
     placeId,
     coordinates,
@@ -323,7 +376,7 @@ async function fetchPlaceDetailFromRow(
     slug: place.slug as string,
     name: place.name as string,
     description: (place.description as string | null) ?? null,
-    addressLine: (place.address_line as string | null) ?? null,
+    addressLine: publicAddressLine,
     locality: (place.locality as string | null) ?? null,
     region: (place.region as string | null) ?? null,
     countryCode: (place.country_code as string | null) ?? null,
@@ -341,6 +394,22 @@ async function fetchPlaceDetailFromRow(
     savedByMe,
     isOwner: Boolean(viewerId && createdById === viewerId),
     related,
+    verificationStatus:
+      place.verification_status === 'verified' || place.verification_status === 'needs_review'
+        ? place.verification_status
+        : 'unverified',
+    lastVerifiedAt: (place.last_verified_at as string | null) ?? null,
+    placeType: (place.place_type as string | null) ?? null,
+    coordinateVisibility,
+    approximateAreaName:
+      ((place as { approximate_area_name?: string | null }).approximate_area_name as
+        | string
+        | null) ?? null,
+    publicLocationNote:
+      ((place as { public_location_note?: string | null }).public_location_note as
+        | string
+        | null) ?? null,
+    coordinatesApproximate,
   };
 }
 
@@ -1050,12 +1119,18 @@ export async function submitComment(input: {
   };
 }
 
+export type SubmitReportResult = {
+  id: string;
+  created: boolean;
+  status: string;
+};
+
 export async function submitReport(input: {
   targetType: 'place' | 'post' | 'comment' | 'media' | 'user';
   targetId: string;
   reason: string;
   details?: string;
-}): Promise<void> {
+}): Promise<SubmitReportResult> {
   const supabase = createBrowserClient();
   const {
     data: { user },
@@ -1081,19 +1156,61 @@ export async function submitReport(input: {
     }
   }
 
-  const { error } = await supabase.from('reports').insert({
-    reporter_id: user.id,
-    target_type: input.targetType,
-    target_id: input.targetId,
-    reason: input.reason,
-    details: input.details?.trim() || null,
+  // Comments are not in submit_or_update_report target enum — keep insert path.
+  if (input.targetType === 'comment') {
+    const { data, error } = await supabase
+      .from('reports')
+      .insert({
+        reporter_id: user.id,
+        target_type: input.targetType,
+        target_id: input.targetId,
+        reason: input.reason,
+        details: input.details?.trim() || null,
+      })
+      .select('id, status')
+      .single();
+    if (error) {
+      if (error.message?.includes('report_target_not_reportable')) {
+        throw new Error('report_target_not_reportable');
+      }
+      throw error;
+    }
+    return {
+      id: data.id as string,
+      created: true,
+      status: (data.status as string) ?? 'open',
+    };
+  }
+
+  const { data, error } = await supabase.rpc('submit_or_update_report', {
+    p_target_type: input.targetType,
+    p_target_id: input.targetId,
+    p_reason: input.reason,
+    p_details: input.details?.trim() || null,
   });
+
   if (error) {
     if (error.message?.includes('report_target_not_reportable')) {
       throw new Error('report_target_not_reportable');
     }
+    // Unique-violation fallback if RPC missing pre-migration.
+    if (error.code === '23505' || error.message?.includes('reports_active_dedupe')) {
+      throw new Error('report_duplicate');
+    }
     throw error;
   }
+
+  const payload = data as {
+    id?: string;
+    created?: boolean;
+    status?: string;
+  } | null;
+
+  return {
+    id: payload?.id ?? '',
+    created: Boolean(payload?.created),
+    status: payload?.status ?? 'open',
+  };
 }
 
 export function buildExternalMapsUrl(coordinates: Coordinates): string {

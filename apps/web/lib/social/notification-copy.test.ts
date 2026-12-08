@@ -57,4 +57,14 @@ describe('notificationCopy', () => {
     );
     expect(copy.body).toBe('Your place is visible again.');
   });
+
+  it('notifies the place owner when a suggestion is received', () => {
+    const copy = notificationCopy(
+      base({ type: 'place_suggestion_received' }),
+      t,
+      'Alex',
+    );
+    expect(copy.title).toBe('notificationPlaceSuggestionReceivedTitle');
+    expect(copy.body).toBe('notificationPlaceSuggestionReceived');
+  });
 });

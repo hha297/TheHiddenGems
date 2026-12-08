@@ -56,3 +56,15 @@ export function getCategoryBySlug(slug: string): PlaceCategoryDefinition | undef
 }
 
 export const PLACE_CATEGORY_SLUGS = PLACE_CATEGORIES.map((c) => c.slug);
+
+export {
+  PLACE_TYPES,
+  PLACE_TYPE_SLUGS,
+  CATEGORY_PLACE_TYPES,
+  getPlaceTypeBySlug,
+  isPlaceTypeSlug,
+  placeTypesForCategory,
+  isPlaceTypeCompatibleWithCategory,
+  type PlaceTypeSlug,
+  type PlaceTypeDefinition,
+} from './place-types';

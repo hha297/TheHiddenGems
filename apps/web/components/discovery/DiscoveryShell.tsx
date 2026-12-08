@@ -24,6 +24,7 @@ import { DiscoveryListView } from '@/components/discovery/DiscoveryListView';
 import { AppNavbar } from '@/components/layout/AppNavbar';
 import type { ContributeAction } from '@/components/layout/ContributeMenu';
 import { ContributePlacePicker } from '@/components/layout/ContributePlacePicker';
+import { SuggestEditDialog } from '@/components/place/SuggestEditDialog';
 import type { SearchHit } from '@/components/layout/SearchField';
 import { CollectionMapPanel } from '@/components/maps/CollectionMapPanel';
 import { ContributePickBanner } from '@/components/maps/ContributePickBanner';
@@ -55,6 +56,7 @@ import {
 import { useAppChrome } from '@/components/providers/AppProviders';
 import { useToast } from '@/components/ui/toast';
 import { buildAuthHref } from '@/lib/auth/redirect';
+import { loadEditablePlace } from '@/lib/place-edit';
 import {
   fetchCollectionMapPlaces,
   getCollectionById,
@@ -73,6 +75,10 @@ import {
   stripMapFocusParams,
 } from '@/lib/map-focus';
 import { LocateUserError, poiInspectZoom } from '@/lib/map-interactions';
+import {
+  readMapStylePreference,
+  writeMapStylePreference,
+} from '@/lib/map-preferences';
 import { MAP_OVERLAY } from '@/lib/map-overlay';
 import {
   clearQuickAddDraft,
@@ -151,6 +157,7 @@ const DiscoveryMap = dynamic(
 const emptyDraft: QuickAddDraft = {
   name: '',
   categorySlug: '',
+  placeType: '',
   description: '',
   story: '',
   tip: '',
@@ -169,7 +176,7 @@ export function DiscoveryShell({ mapboxToken }: DiscoveryShellProps) {
   const { locale } = useAppChrome();
   const { isAuthenticated, ready: authReady, user } = useAuth();
   const { pushToast } = useToast();
-  const { t } = useTranslation(['places', 'common', 'map', 'auth', 'forms']);
+  const { t } = useTranslation(['places', 'common', 'map', 'auth', 'forms', 'navigation']);
   const mapRef = useRef<DiscoveryMapHandle>(null);
   const locatePendingRef = useRef(false);
   const placeCardHoverRef = useRef(false);
@@ -180,12 +187,12 @@ export function DiscoveryShell({ mapboxToken }: DiscoveryShellProps) {
 
   const [authPrompt, setAuthPrompt] = useState<null | {
     path: string;
-    intent: 'add-place' | 'continue-create' | 'share-experience';
+    intent: 'add-place' | 'continue-create' | 'share-experience' | 'suggest-edit';
   }>(null);
 
   function promptAuth(
     path: string,
-    intent: 'add-place' | 'continue-create' | 'share-experience',
+    intent: 'add-place' | 'continue-create' | 'share-experience' | 'suggest-edit',
   ) {
     setAuthPrompt({ path, intent });
   }
@@ -200,7 +207,11 @@ export function DiscoveryShell({ mapboxToken }: DiscoveryShellProps) {
     );
   }
 
-  const [styleId, setStyleId] = useState<MapStyleId>('standard');
+  const [styleId, setStyleId] = useState<MapStyleId>(() => readMapStylePreference('standard'));
+  const handleStyleChange = useCallback((next: MapStyleId) => {
+    writeMapStylePreference(next);
+    setStyleId(next);
+  }, []);
   const [projection, setProjection] = useState<MapProjectionMode>('globe');
   const [viewMode, setViewMode] = useState<'map' | 'list'>(() =>
     searchParams.get('view') === 'list' ? 'list' : 'map',
@@ -249,6 +260,16 @@ export function DiscoveryShell({ mapboxToken }: DiscoveryShellProps) {
   const [quickOpen, setQuickOpen] = useState(false);
   const [locationPickMode, setLocationPickMode] = useState(false);
   const [shareExperienceOpen, setShareExperienceOpen] = useState(false);
+  const [suggestEditPickerOpen, setSuggestEditPickerOpen] = useState(false);
+  const [suggestEditTarget, setSuggestEditTarget] = useState<{
+    placeId: string;
+    name: string;
+    description: string | null;
+    addressLine: string | null;
+    locality: string | null;
+    region: string | null;
+    countryCode: string | null;
+  } | null>(null);
   /** Prevents hover-clear from dismissing a deep-linked place preview. */
   const selectionPinnedRef = useRef(false);
   const focusPlaceHandledRef = useRef<string | null>(null);
@@ -788,6 +809,7 @@ export function DiscoveryShell({ mapboxToken }: DiscoveryShellProps) {
           label: place.name,
           categorySlug: place.primaryCategorySlug,
           status: place.status,
+          verified: place.verificationStatus === 'verified',
           selected: place.id === highlightedId,
         } satisfies MapMarker,
       ]),
@@ -801,6 +823,7 @@ export function DiscoveryShell({ mapboxToken }: DiscoveryShellProps) {
         label: inject.name,
         categorySlug: inject.primaryCategorySlug,
         status: inject.status,
+        verified: inject.verificationStatus === 'verified',
         selected: inject.id === highlightedId,
       });
     } else if (inject && highlightedId && byId.has(inject.id)) {
@@ -1189,11 +1212,19 @@ export function DiscoveryShell({ mapboxToken }: DiscoveryShellProps) {
 
   function handleContributeAction(action: ContributeAction) {
     if (authReady && !isAuthenticated) {
-      promptAuth('/', action === 'add-place' ? 'add-place' : 'share-experience');
+      promptAuth(
+        '/',
+        action === 'add-place'
+          ? 'add-place'
+          : action === 'suggest-edit'
+            ? 'suggest-edit'
+            : 'share-experience',
+      );
       return;
     }
     if (action === 'add-place') {
       setShareExperienceOpen(false);
+      setSuggestEditPickerOpen(false);
       setSelectedPlaceId(null);
       setInspectSpot(null);
       setViewMode('map');
@@ -1202,7 +1233,14 @@ export function DiscoveryShell({ mapboxToken }: DiscoveryShellProps) {
     }
     if (action === 'share-experience') {
       setLocationPickMode(false);
+      setSuggestEditPickerOpen(false);
       setShareExperienceOpen(true);
+      return;
+    }
+    if (action === 'suggest-edit') {
+      setLocationPickMode(false);
+      setShareExperienceOpen(false);
+      setSuggestEditPickerOpen(true);
     }
   }
 
@@ -1277,6 +1315,7 @@ export function DiscoveryShell({ mapboxToken }: DiscoveryShellProps) {
     setDraft({
       name: session.name,
       categorySlug: (session.categorySlug as PlaceCategorySlug) || '',
+      placeType: (session.placeType as QuickAddDraft['placeType']) || '',
       description: session.description,
       story: session.story ?? '',
       tip: session.tip ?? '',
@@ -1316,7 +1355,15 @@ export function DiscoveryShell({ mapboxToken }: DiscoveryShellProps) {
     if (stored.intent === 'share-experience') {
       clearAuthReturn();
       setLocationPickMode(false);
+      setSuggestEditPickerOpen(false);
       setShareExperienceOpen(true);
+      return;
+    }
+    if (stored.intent === 'suggest-edit') {
+      clearAuthReturn();
+      setLocationPickMode(false);
+      setShareExperienceOpen(false);
+      setSuggestEditPickerOpen(true);
       return;
     }
     if (stored.intent === 'continue-create') {
@@ -1362,10 +1409,11 @@ export function DiscoveryShell({ mapboxToken }: DiscoveryShellProps) {
   }
 
   function buildSessionDraft(pin = tempPin): QuickAddSessionDraft | null {
-    if (!pin || !draft.categorySlug) return null;
+    if (!pin || !draft.categorySlug || !draft.placeType) return null;
     return {
       name: draft.name.trim(),
       categorySlug: draft.categorySlug,
+      placeType: draft.placeType,
       description: draft.description.trim(),
       story: draft.story.trim(),
       tip: draft.tip.trim(),
@@ -1530,6 +1578,65 @@ export function DiscoveryShell({ mapboxToken }: DiscoveryShellProps) {
         description={t('navigation:contributeShareExperiencePickerBody')}
       />
 
+      <ContributePlacePicker
+        open={suggestEditPickerOpen}
+        onOpenChange={setSuggestEditPickerOpen}
+        title={t('navigation:contributeSuggestEdit')}
+        description={t('navigation:contributeSuggestEditPickerBody')}
+        onSelectPlace={async (hit) => {
+          const editable = await loadEditablePlace(hit.id);
+          if (!editable) {
+            pushToast({ tone: 'error', title: t('places:suggestEditFailed') });
+            return;
+          }
+          // Owners edit directly — don't open the community suggestion form.
+          if (user?.id) {
+            const { createClient } = await import('@/lib/supabase/client');
+            const supabase = createClient();
+            const { data: owned } = await supabase
+              .from('places')
+              .select('created_by')
+              .eq('id', hit.id)
+              .maybeSingle();
+            if (owned?.created_by === user.id) {
+              pushToast({ tone: 'error', title: t('places:suggestEditOwnerBlocked') });
+              return;
+            }
+          }
+          setSuggestEditTarget({
+            placeId: editable.id,
+            name: editable.name,
+            description: editable.description,
+            addressLine: editable.addressLine,
+            locality: editable.locality,
+            region: editable.region,
+            countryCode: editable.countryCode,
+          });
+        }}
+      />
+
+      {suggestEditTarget ? (
+        <SuggestEditDialog
+          open
+          onOpenChange={(open) => {
+            if (!open) setSuggestEditTarget(null);
+          }}
+          placeId={suggestEditTarget.placeId}
+          initial={{
+            name: suggestEditTarget.name,
+            description: suggestEditTarget.description,
+            addressLine: suggestEditTarget.addressLine,
+            locality: suggestEditTarget.locality,
+            region: suggestEditTarget.region,
+            countryCode: suggestEditTarget.countryCode,
+          }}
+          onSubmitted={() => {
+            setSuggestEditTarget(null);
+            pushToast({ tone: 'success', title: t('places:suggestEditSubmitted') });
+          }}
+        />
+      ) : null}
+
       {viewMode === 'list' ? (
         <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
           <DiscoveryListView
@@ -1656,7 +1763,7 @@ export function DiscoveryShell({ mapboxToken }: DiscoveryShellProps) {
 
         <MapControls
           styleId={styleId}
-          onStyleChange={setStyleId}
+          onStyleChange={handleStyleChange}
           projection={projection}
           onProjectionChange={setProjection}
           onZoomIn={() => mapRef.current?.zoomIn()}

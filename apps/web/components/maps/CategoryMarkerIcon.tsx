@@ -2,7 +2,7 @@
 
 import { useMemo } from 'react';
 import { getCategoryBySlug, DEFAULT_CATEGORY_COLOR } from '@hiddengems/categories';
-import { buildMarkerSvg } from '@/lib/map-category-markers';
+import { buildCategoryDiscSvg, buildMarkerSvg } from '@/lib/map-category-markers';
 import { cn } from '@/lib/utils';
 
 type CategoryMarkerIconProps = {
@@ -12,20 +12,25 @@ type CategoryMarkerIconProps = {
   iconName?: string;
   color?: string;
   selected?: boolean;
+  /**
+   * `marker` — map pin artwork (white ring + forest frame).
+   * `disc` — plain category fill for toolbar / filters (no white border).
+   */
+  variant?: 'marker' | 'disc';
   size?: number;
   className?: string;
   alt?: string;
 };
 
 /**
- * Same circular brand-framed marker artwork as community pins on the map.
- * Use in toolbars / sheets so category UI matches map markers exactly.
+ * Category color disc. Use `variant="disc"` in toolbars; `marker` matches map pins.
  */
 export function CategoryMarkerIcon({
   slug,
   iconName,
   color,
   selected = false,
+  variant = 'marker',
   size = 22,
   className,
   alt = '',
@@ -37,9 +42,11 @@ export function CategoryMarkerIcon({
   const src = useMemo(
     () =>
       `data:image/svg+xml;charset=utf-8,${encodeURIComponent(
-        buildMarkerSvg(resolvedColor, resolvedIcon, selected),
+        variant === 'disc'
+          ? buildCategoryDiscSvg(resolvedColor, resolvedIcon)
+          : buildMarkerSvg(resolvedColor, resolvedIcon, selected),
       )}`,
-    [resolvedColor, resolvedIcon, selected],
+    [resolvedColor, resolvedIcon, selected, variant],
   );
 
   return (
