@@ -174,5 +174,7 @@
   "avatarUpdated": "Profiilikuva päivitetty",
   "coverUpdated": "Kansikuva päivitetty",
   "collectionPlacesCount": "{{count}} paikkaa",
-  "contributionAt": "paikassa {{place}}"
+  "contributionAt": "paikassa {{place}}",
+  "removeAvatar": "Remove photo",
+  "avatarUploadHint": "JPEG, PNG, WebP, or GIF · max {{maxMb}} MB"
 }

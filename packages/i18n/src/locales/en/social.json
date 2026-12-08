@@ -170,6 +170,8 @@
   "editProfileSave": "Save changes",
   "editProfileUnsaved": "You have unsaved changes. Discard them?",
   "changeAvatar": "Change photo",
+  "removeAvatar": "Remove photo",
+  "avatarUploadHint": "JPEG, PNG, WebP, or GIF · max {{maxMb}} MB",
   "avatarUploading": "Uploading…",
   "avatarUpdated": "Profile photo updated",
   "coverUpdated": "Cover image updated",

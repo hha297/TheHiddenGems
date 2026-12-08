@@ -68,6 +68,12 @@ type AuthContextValue = {
   ) => Promise<{ error: string | null }>;
   requestPasswordReset: (email: string) => Promise<{ error: string | null }>;
   updatePassword: (password: string) => Promise<{ error: string | null }>;
+  linkOAuthProvider: (provider: 'google' | 'github') => Promise<{ error: string | null }>;
+  unlinkOAuthProvider: (
+    provider: string,
+  ) => Promise<{ error: string | null; code?: 'last_method' | 'not_found' }>;
+  /** End sessions on other devices/browsers; keeps the current session. */
+  signOutOtherSessions: () => Promise<{ error: string | null }>;
   resendVerificationEmail: (email: string) => Promise<{ error: string | null }>;
   /** Confirm signup with the email OTP (`{{ .Token }}`, typically 8 digits). */
   verifySignupOtp: (email: string, token: string) => Promise<{ error: string | null }>;
@@ -75,6 +81,8 @@ type AuthContextValue = {
   verifyRecoveryOtp: (email: string, token: string) => Promise<{ error: string | null }>;
   signOut: () => Promise<void>;
   refreshProfile: () => Promise<void>;
+  /** Refresh auth user/identities after link/unlink/email change. */
+  refreshUser: () => Promise<void>;
 };
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -401,6 +409,54 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           return { error: err instanceof Error ? err.message : 'Password update unavailable' };
         }
       },
+      linkOAuthProvider: async (provider) => {
+        try {
+          const supabase = createClient();
+          const redirectTo = `${window.location.origin}/auth/callback?next=${encodeURIComponent('/settings')}`;
+          const { error } = await supabase.auth.linkIdentity({
+            provider: provider as Provider,
+            options: { redirectTo },
+          });
+          return { error: error ? mapAuthError(error, 'Could not link provider') : null };
+        } catch (err) {
+          return { error: err instanceof Error ? err.message : 'Link unavailable' };
+        }
+      },
+      unlinkOAuthProvider: async (provider) => {
+        try {
+          const identities = session?.user?.identities ?? [];
+          if (identities.length <= 1) {
+            return { error: 'Keep at least one sign-in method.', code: 'last_method' };
+          }
+          const identity = identities.find((item) => item.provider === provider);
+          if (!identity) {
+            return { error: 'Provider is not connected.', code: 'not_found' };
+          }
+          const supabase = createClient();
+          const { error } = await supabase.auth.unlinkIdentity(identity);
+          if (error) {
+            return { error: mapAuthError(error, 'Could not unlink provider') };
+          }
+          const refreshed = await supabase.auth.getUser();
+          if (refreshed.data.user) {
+            setSession((prev) =>
+              prev ? { ...prev, user: refreshed.data.user! } : prev,
+            );
+          }
+          return { error: null };
+        } catch (err) {
+          return { error: err instanceof Error ? err.message : 'Unlink unavailable' };
+        }
+      },
+      signOutOtherSessions: async () => {
+        try {
+          const supabase = createClient();
+          const { error } = await supabase.auth.signOut({ scope: 'others' });
+          return { error: error ? mapAuthError(error, 'Could not end other sessions') : null };
+        } catch (err) {
+          return { error: err instanceof Error ? err.message : 'Session action unavailable' };
+        }
+      },
       resendVerificationEmail: async (email) => {
         try {
           const supabase = createClient();
@@ -445,7 +501,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       signOut: async () => {
         try {
           const supabase = createClient();
-          await supabase.auth.signOut();
+          // Local scope: this device/browser only. Use signOutOtherSessions for the rest.
+          await supabase.auth.signOut({ scope: 'local' });
         } catch {
           /* ignore when auth client unavailable */
         }
@@ -454,6 +511,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       },
       refreshProfile: async () => {
         if (session?.user) await loadProfile(session.user.id);
+      },
+      refreshUser: async () => {
+        try {
+          const supabase = createClient();
+          const { data } = await supabase.auth.getUser();
+          if (data.user) {
+            setSession((prev) => (prev ? { ...prev, user: data.user! } : prev));
+          }
+        } catch {
+          /* ignore */
+        }
       },
     }),
     [ready, session, profile, loadProfile],

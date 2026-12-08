@@ -2,7 +2,7 @@
 
 import { useEffect } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
-import { useTranslation } from 'react-i18next';
+import { AppLoadingScreen } from '@/components/brand/AppLoadingScreen';
 import { persistAuthReturn, useAuth } from '@/components/providers/AuthProvider';
 import { buildAuthHref } from '@/lib/auth/redirect';
 
@@ -10,7 +10,6 @@ import { buildAuthHref } from '@/lib/auth/redirect';
 const PUBLIC_COLLECTIONS_PATHS = [/^\/collections$/, /^\/collections\/[^/]+$/];
 
 export default function AccountSectionLayout({ children }: { children: React.ReactNode }) {
-  const { t } = useTranslation(['common']);
   const { ready, isAuthenticated } = useAuth();
   const router = useRouter();
   const pathname = usePathname();
@@ -22,20 +21,8 @@ export default function AccountSectionLayout({ children }: { children: React.Rea
     router.replace(buildAuthHref('/sign-in', { next: pathname }));
   }, [ready, isAuthenticated, pathname, router, publicCollectionsPath]);
 
-  if (!ready) {
-    return (
-      <main className="mx-auto max-w-lg px-4 py-16 text-sm text-[var(--color-muted)]">
-        {t('common:loading')}
-      </main>
-    );
-  }
-
-  if (!isAuthenticated && !publicCollectionsPath) {
-    return (
-      <main className="mx-auto max-w-lg px-4 py-16 text-sm text-[var(--color-muted)]">
-        {t('common:loading')}
-      </main>
-    );
+  if (!ready || (!isAuthenticated && !publicCollectionsPath)) {
+    return <AppLoadingScreen />;
   }
 
   return <>{children}</>;

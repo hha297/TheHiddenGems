@@ -19,9 +19,8 @@ import {
   UserRound,
   Users,
 } from 'lucide-react';
-import { isPasswordValid, isUsernameValid } from '@hiddengems/core';
+import { isPasswordValid } from '@hiddengems/core';
 import { AccountShell } from '@/components/account/AccountShell';
-import { AuthField, authInputClassName } from '@/components/auth/auth-field';
 import { PasswordFields } from '@/components/auth/PasswordFields';
 import { LocaleSwitcher } from '@/components/layout/LocaleSwitcher';
 import { useAppChrome } from '@/components/providers/AppProviders';
@@ -31,16 +30,27 @@ import { DeleteAccountDialog } from '@/components/settings/DeleteAccountDialog';
 import { PrefToggle } from '@/components/settings/PrefToggle';
 import { SettingsHubList, type SettingsHubItem } from '@/components/settings/SettingsHubList';
 import { type SettingsSectionId } from '@/components/settings/SettingsNav';
+import { SettingsProfileForm } from '@/components/settings/SettingsProfileForm';
 import { SettingsSection } from '@/components/settings/SettingsSection';
 import { UserIdentity } from '@/components/social/UserIdentity';
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { useToast } from '@/components/ui/toast';
-import { updateAccountProfile } from '@/lib/account';
+import {
+  fetchAccountProfile,
+  type AccountProfile,
+} from '@/lib/account';
 import {
   readLocationOptIn,
   writeLocationOptIn,
 } from '@/lib/map-interactions';
+import {
+  readDistanceUnitPreference,
+  readMapStylePreference,
+  writeDistanceUnitPreference,
+  writeMapStylePreference,
+  type DistanceUnit,
+} from '@/lib/map-preferences';
 import { listBlockedUsers, unblockUser } from '@/lib/social/blocks';
 import {
   getNotificationPreferences,
@@ -49,6 +59,7 @@ import {
 import type { PublicUserSummary } from '@/lib/social/types';
 import { clearViewportPlacesCache } from '@/lib/viewport-places-cache';
 import { cn } from '@/lib/utils';
+import type { MapStyleId } from '@hiddengems/types';
 
 function SettingsLinkRow({
   href,
@@ -62,12 +73,14 @@ function SettingsLinkRow({
   return (
     <Link
       href={href}
-      className="flex items-start justify-between gap-3 rounded-[var(--radius-sm)] border border-[var(--color-border)] px-3 py-3 transition hover:bg-[var(--color-surface-soft)]"
+      className="flex min-h-11 items-start justify-between gap-3 rounded-[var(--radius-sm)] border border-[var(--color-border)] px-3 py-2.5 transition hover:bg-[var(--color-surface-soft)]"
     >
       <span className="min-w-0">
         <span className="block text-sm font-semibold text-[var(--color-ink)]">{title}</span>
         {description ? (
-          <span className="mt-0.5 block text-xs text-[var(--color-muted)]">{description}</span>
+          <span className="mt-0.5 block text-xs leading-snug text-[var(--color-muted)]">
+            {description}
+          </span>
         ) : null}
       </span>
       <ArrowLeft className="mt-0.5 h-4 w-4 shrink-0 rotate-180 text-[var(--color-muted)]" aria-hidden />
@@ -77,23 +90,45 @@ function SettingsLinkRow({
 
 export default function SettingsPage() {
   const { t } = useTranslation(['auth', 'common', 'social']);
-  const { updatePassword, signOut, user, profile, refreshProfile } = useAuth();
+  const {
+    updatePassword,
+    linkOAuthProvider,
+    unlinkOAuthProvider,
+    signOutOtherSessions,
+    signOut,
+    user,
+    refreshUser,
+  } = useAuth();
   const { themePreference, setThemePreference, locale, setLocale } = useAppChrome();
   const { pushToast } = useToast();
   const router = useRouter();
 
   const [active, setActive] = useState<SettingsSectionId | null>(null);
-  const [usernameDraft, setUsernameDraft] = useState(profile?.username ?? '');
-  const [savingUsername, setSavingUsername] = useState(false);
-  const [usernameError, setUsernameError] = useState<string | null>(null);
+  const [accountProfile, setAccountProfile] = useState<AccountProfile | null>(null);
+  const [accountProfileLoading, setAccountProfileLoading] = useState(false);
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [savingPassword, setSavingPassword] = useState(false);
   const [passwordError, setPasswordError] = useState<string | null>(null);
+  const [providerBusy, setProviderBusy] = useState<string | null>(null);
+  const [signOutOthersOpen, setSignOutOthersOpen] = useState(false);
+  const [signingOutOthers, setSigningOutOthers] = useState(false);
 
   useEffect(() => {
-    setUsernameDraft(profile?.username ?? '');
-  }, [profile?.username]);
+    if (active !== 'account') return;
+    let cancelled = false;
+    setAccountProfileLoading(true);
+    void fetchAccountProfile()
+      .then((data) => {
+        if (!cancelled) setAccountProfile(data);
+      })
+      .finally(() => {
+        if (!cancelled) setAccountProfileLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [active]);
 
   const [blocked, setBlocked] = useState<PublicUserSummary[]>([]);
   const [blockedLoading, setBlockedLoading] = useState(true);
@@ -109,8 +144,12 @@ export default function SettingsPage() {
   const [prefsSaving, setPrefsSaving] = useState(false);
 
   const [locationOptIn, setLocationOptIn] = useState(false);
+  const [mapStylePref, setMapStylePref] = useState<MapStyleId>('standard');
+  const [distanceUnit, setDistanceUnit] = useState<DistanceUnit>('km');
   useEffect(() => {
     setLocationOptIn(readLocationOptIn());
+    setMapStylePref(readMapStylePreference('standard'));
+    setDistanceUnit(readDistanceUnitPreference('km'));
   }, []);
 
   const [signOutOpen, setSignOutOpen] = useState(false);
@@ -253,30 +292,46 @@ export default function SettingsPage() {
     }
   }
 
-  async function handleUsernameUpdate() {
-    setUsernameError(null);
-    if (!isUsernameValid(usernameDraft)) {
-      setUsernameError(t('auth:usernameInvalid'));
+  async function handleLinkProvider(provider: 'google' | 'github') {
+    setProviderBusy(provider);
+    const result = await linkOAuthProvider(provider);
+    setProviderBusy(null);
+    if (result.error) {
+      pushToast({ tone: 'error', title: t('auth:linkProviderFailed') });
+    }
+  }
+
+  async function handleUnlinkProvider(provider: string) {
+    setProviderBusy(provider);
+    const result = await unlinkOAuthProvider(provider);
+    setProviderBusy(null);
+    if (result.error) {
+      pushToast({
+        tone: 'error',
+        title:
+          result.code === 'last_method'
+            ? t('auth:cannotUnlinkLastMethod')
+            : t('auth:unlinkProviderFailed'),
+      });
       return;
     }
-    if (usernameDraft.trim().toLowerCase() === profile?.username) {
-      return;
+    await refreshUser();
+    pushToast({ tone: 'success', title: t('auth:unlinkProviderSuccess') });
+  }
+
+  async function handleSignOutOthers() {
+    setSigningOutOthers(true);
+    try {
+      const result = await signOutOtherSessions();
+      if (result.error) {
+        pushToast({ tone: 'error', title: t('auth:settingsSignOutOthersFailed') });
+        return;
+      }
+      setSignOutOthersOpen(false);
+      pushToast({ tone: 'success', title: t('auth:settingsSignOutOthersDone') });
+    } finally {
+      setSigningOutOthers(false);
     }
-    setSavingUsername(true);
-    const result = await updateAccountProfile({ username: usernameDraft });
-    setSavingUsername(false);
-    if (!result.ok) {
-      setUsernameError(
-        result.message === 'username_taken'
-          ? t('auth:usernameTaken')
-          : result.message === 'invalid_username'
-            ? t('auth:usernameInvalid')
-            : t('auth:saveFailed'),
-      );
-      return;
-    }
-    await refreshProfile();
-    pushToast({ tone: 'success', title: t('auth:profileSaved') });
   }
 
   async function handlePasswordUpdate() {
@@ -376,8 +431,9 @@ export default function SettingsPage() {
     <AccountShell
       title={t('common:settings')}
       description={t('auth:settingsDescription')}
+      narrow
     >
-      <div className="w-full space-y-6">
+      <div className="w-full min-w-0 space-y-5">
         {active === null ? (
           <>
             <SettingsHubList
@@ -395,14 +451,14 @@ export default function SettingsPage() {
               items={supportItems}
               onSelect={setActive}
             />
-            <div className="w-full rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface)] p-4">
-              <p className="text-xs font-semibold uppercase tracking-wide text-[var(--color-muted)]">
+            <div className="w-full overflow-hidden rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface)]">
+              <p className="border-b border-[var(--color-border)] px-4 py-2.5 text-xs font-semibold uppercase tracking-wide text-[var(--color-muted)]">
                 {t('auth:settingsAccountActions')}
               </p>
               <Button
                 type="button"
-                variant="outline"
-                className="mt-3 w-full border-[var(--color-danger)]/40 text-[var(--color-danger)] hover:bg-[var(--color-danger-soft)]"
+                variant="ghost"
+                className="h-12 w-full justify-start gap-3 rounded-none px-4 text-[var(--color-danger)] hover:bg-[var(--color-danger-soft)] hover:text-[var(--color-danger)]"
                 onClick={() => setSignOutOpen(true)}
               >
                 <LogOut className="h-4 w-4" aria-hidden />
@@ -411,7 +467,7 @@ export default function SettingsPage() {
             </div>
           </>
         ) : (
-          <div className="space-y-6">
+          <div className="min-w-0 space-y-5">
             <button
               type="button"
               onClick={() => setActive(null)}
@@ -440,12 +496,6 @@ export default function SettingsPage() {
                         : t('auth:settingsEmailUnverified')}
                     </dd>
                   </div>
-                  {profile?.displayName ? (
-                    <div className="flex flex-wrap justify-between gap-2">
-                      <dt className="text-[var(--color-muted)]">{t('auth:fullName')}</dt>
-                      <dd className="font-medium text-[var(--color-ink)]">{profile.displayName}</dd>
-                    </div>
-                  ) : null}
                   {user?.created_at ? (
                     <div className="flex flex-wrap justify-between gap-2">
                       <dt className="text-[var(--color-muted)]">{t('auth:memberSince')}</dt>
@@ -457,42 +507,25 @@ export default function SettingsPage() {
                 </dl>
 
                 <div className="mt-5 space-y-3 border-t border-[var(--color-border)] pt-5">
-                  <AuthField
-                    label={t('auth:username')}
-                    htmlFor="settings-username"
-                    hint={t('auth:usernameHint')}
-                    error={usernameError}
-                  >
-                    <input
-                      id="settings-username"
-                      type="text"
-                      autoComplete="username"
-                      value={usernameDraft}
-                      onChange={(e) => setUsernameDraft(e.target.value)}
-                      placeholder={t('auth:usernamePlaceholder')}
-                      className={authInputClassName}
-                    />
-                  </AuthField>
-                  <Button
-                    type="button"
-                    size="sm"
-                    disabled={
-                      savingUsername ||
-                      !isUsernameValid(usernameDraft) ||
-                      usernameDraft.trim().toLowerCase() === (profile?.username ?? '')
-                    }
-                    onClick={() => void handleUsernameUpdate()}
-                  >
-                    {savingUsername ? t('auth:updating') : t('auth:updateUsername')}
-                  </Button>
-                  <p className="text-xs text-[var(--color-muted)]">{t('auth:usernameUpdateHint')}</p>
-                </div>
+                  <p className="text-sm font-semibold text-[var(--color-ink)]">
+                    {t('auth:settingsProfileSection')}
+                  </p>
+                  <p className="text-xs text-[var(--color-muted)]">
+                    {t('auth:settingsEditProfileHint')}
+                  </p>
 
-                <div className="mt-5 space-y-2 border-t border-[var(--color-border)] pt-5">
-                  <p className="text-xs text-[var(--color-muted)]">{t('auth:settingsEditProfileHint')}</p>
-                  <Button asChild type="button" size="sm" variant="outline">
-                    <Link href="/profile">{t('auth:settingsOpenProfile')}</Link>
-                  </Button>
+                  {accountProfileLoading && !accountProfile ? (
+                    <p className="text-sm text-[var(--color-muted)]">{t('common:loading')}</p>
+                  ) : accountProfile ? (
+                    <SettingsProfileForm
+                      initial={accountProfile}
+                      onSaved={(next) => {
+                        setAccountProfile(next);
+                      }}
+                    />
+                  ) : (
+                    <p className="text-sm text-[var(--color-muted)]">{t('auth:loadFailed')}</p>
+                  )}
                 </div>
               </SettingsSection>
             ) : null}
@@ -507,7 +540,12 @@ export default function SettingsPage() {
                   <h3 className="text-sm font-semibold text-[var(--color-ink)]">
                     {t('auth:connectedProviders')}
                   </h3>
-                  <ConnectedProvidersList providers={providers} />
+                  <ConnectedProvidersList
+                    providers={providers}
+                    busyProvider={providerBusy}
+                    onLink={(provider) => handleLinkProvider(provider)}
+                    onUnlink={(provider) => handleUnlinkProvider(provider)}
+                  />
                 </div>
 
                 {hasPasswordProvider || providers.length === 0 ? (
@@ -541,9 +579,23 @@ export default function SettingsPage() {
                   </p>
                 )}
 
-                <p className="mt-6 border-t border-[var(--color-border)] pt-5 text-sm text-[var(--color-muted)]">
-                  {t('auth:settingsSessionNote')}
-                </p>
+                <div className="mt-6 space-y-3 border-t border-[var(--color-border)] pt-5">
+                  <h3 className="text-sm font-semibold text-[var(--color-ink)]">
+                    {t('auth:settingsSignOutOthers')}
+                  </h3>
+                  <p className="text-sm text-[var(--color-muted)]">
+                    {t('auth:settingsSignOutOthersBody')}
+                  </p>
+                  <p className="text-xs text-[var(--color-muted)]">{t('auth:settingsSessionNote')}</p>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => setSignOutOthersOpen(true)}
+                  >
+                    {t('auth:settingsSignOutOthers')}
+                  </Button>
+                </div>
               </SettingsSection>
             ) : null}
 
@@ -553,13 +605,34 @@ export default function SettingsPage() {
                 title={activeMeta?.label ?? t('auth:settingsSocial')}
                 description={activeMeta?.description}
               >
-                <div className="space-y-3 rounded-[var(--radius-sm)] bg-[var(--color-surface-soft)] p-4">
-                  <h3 className="text-sm font-semibold text-[var(--color-ink)]">
-                    {t('social:privacySettings')}
-                  </h3>
-                  <p className="text-sm text-[var(--color-body)]">{t('social:privacyProfilesPublic')}</p>
-                  <p className="text-sm text-[var(--color-body)]">{t('social:privacySavedPrivate')}</p>
-                  <p className="text-xs text-[var(--color-muted)]">{t('auth:privacyModelNote')}</p>
+                <div className="space-y-4 rounded-[var(--radius-sm)] bg-[var(--color-surface-soft)] p-4">
+                  <div>
+                    <h3 className="text-sm font-semibold text-[var(--color-ink)]">
+                      {t('auth:settingsPrivacyWhatOthersSee')}
+                    </h3>
+                    <p className="mt-1 text-sm text-[var(--color-body)]">
+                      {t('auth:settingsPrivacyWhatOthersSeeBody')}
+                    </p>
+                  </div>
+                  <div>
+                    <h3 className="text-sm font-semibold text-[var(--color-ink)]">
+                      {t('auth:settingsPrivacyWhatStaysPrivate')}
+                    </h3>
+                    <p className="mt-1 text-sm text-[var(--color-body)]">
+                      {t('auth:settingsPrivacyWhatStaysPrivateBody')}
+                    </p>
+                  </div>
+                  <div>
+                    <h3 className="text-sm font-semibold text-[var(--color-ink)]">
+                      {t('auth:settingsPrivacyBlocking')}
+                    </h3>
+                    <p className="mt-1 text-sm text-[var(--color-body)]">
+                      {t('auth:settingsPrivacyBlockingBody')}
+                    </p>
+                  </div>
+                  <p className="text-xs text-[var(--color-muted)]">
+                    {t('auth:settingsPrivacyProfilesPublicNote')}
+                  </p>
                 </div>
 
                 <div className="mt-6 space-y-3">
@@ -738,16 +811,82 @@ export default function SettingsPage() {
                 title={activeMeta?.label ?? t('auth:settingsMap')}
                 description={activeMeta?.description}
               >
-                <PrefToggle
-                  id="pref-location-opt-in"
-                  label={t('auth:settingsLocationOptIn')}
-                  description={t('auth:settingsLocationOptInHint')}
-                  checked={locationOptIn}
-                  onCheckedChange={(next) => {
-                    writeLocationOptIn(next);
-                    setLocationOptIn(next);
-                  }}
-                />
+                <div className="space-y-3">
+                  <p className="text-xs text-[var(--color-muted)]">{t('auth:settingsMapStyleHint')}</p>
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    {(
+                      [
+                        ['standard', 'settingsMapStyleStandard'],
+                        ['satellite', 'settingsMapStyleSatellite'],
+                        ['outdoors', 'settingsMapStyleOutdoors'],
+                        ['light', 'settingsMapStyleLight'],
+                        ['dark', 'settingsMapStyleDark'],
+                      ] as const
+                    ).map(([id, labelKey]) => (
+                      <button
+                        key={id}
+                        type="button"
+                        onClick={() => {
+                          writeMapStylePreference(id);
+                          setMapStylePref(id);
+                        }}
+                        className={cn(
+                          'rounded-[var(--radius-sm)] border px-3 py-2.5 text-left text-sm font-semibold transition',
+                          mapStylePref === id
+                            ? 'border-[var(--color-primary)] bg-[var(--color-primary-soft)] text-[var(--color-primary)]'
+                            : 'border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-body)] hover:border-[var(--color-border-strong)]',
+                        )}
+                      >
+                        {t(`auth:${labelKey}`)}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="mt-6 space-y-3 border-t border-[var(--color-border)] pt-5">
+                  <p className="text-sm font-semibold text-[var(--color-ink)]">
+                    {t('auth:settingsDistanceUnit')}
+                  </p>
+                  <p className="text-xs text-[var(--color-muted)]">{t('auth:settingsDistanceUnitHint')}</p>
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    {(
+                      [
+                        ['km', 'settingsDistanceKm'],
+                        ['mi', 'settingsDistanceMi'],
+                      ] as const
+                    ).map(([id, labelKey]) => (
+                      <button
+                        key={id}
+                        type="button"
+                        onClick={() => {
+                          writeDistanceUnitPreference(id);
+                          setDistanceUnit(id);
+                        }}
+                        className={cn(
+                          'rounded-[var(--radius-sm)] border px-3 py-2.5 text-sm font-semibold transition',
+                          distanceUnit === id
+                            ? 'border-[var(--color-primary)] bg-[var(--color-primary-soft)] text-[var(--color-primary)]'
+                            : 'border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-body)] hover:border-[var(--color-border-strong)]',
+                        )}
+                      >
+                        {t(`auth:${labelKey}`)}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="mt-6 border-t border-[var(--color-border)] pt-5">
+                  <PrefToggle
+                    id="pref-location-opt-in"
+                    label={t('auth:settingsLocationOptIn')}
+                    description={t('auth:settingsLocationOptInHint')}
+                    checked={locationOptIn}
+                    onCheckedChange={(next) => {
+                      writeLocationOptIn(next);
+                      setLocationOptIn(next);
+                    }}
+                  />
+                </div>
                 <div className="mt-5 flex flex-wrap gap-2 border-t border-[var(--color-border)] pt-5">
                   <Button type="button" size="sm" variant="outline" onClick={handleClearLocation}>
                     {t('auth:settingsClearLocation')}
@@ -906,6 +1045,16 @@ export default function SettingsPage() {
         confirmLabel={t('common:signOut')}
         confirming={signingOut}
         onConfirm={() => void handleSignOut()}
+      />
+
+      <ConfirmDialog
+        open={signOutOthersOpen}
+        onOpenChange={setSignOutOthersOpen}
+        title={t('auth:settingsSignOutOthersConfirmTitle')}
+        description={t('auth:settingsSignOutOthersConfirmBody')}
+        confirmLabel={t('auth:settingsSignOutOthers')}
+        confirming={signingOutOthers}
+        onConfirm={() => void handleSignOutOthers()}
       />
 
       <ConfirmDialog

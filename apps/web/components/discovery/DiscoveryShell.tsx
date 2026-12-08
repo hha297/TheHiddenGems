@@ -73,6 +73,10 @@ import {
   stripMapFocusParams,
 } from '@/lib/map-focus';
 import { LocateUserError, poiInspectZoom } from '@/lib/map-interactions';
+import {
+  readMapStylePreference,
+  writeMapStylePreference,
+} from '@/lib/map-preferences';
 import { MAP_OVERLAY } from '@/lib/map-overlay';
 import {
   clearQuickAddDraft,
@@ -200,7 +204,11 @@ export function DiscoveryShell({ mapboxToken }: DiscoveryShellProps) {
     );
   }
 
-  const [styleId, setStyleId] = useState<MapStyleId>('standard');
+  const [styleId, setStyleId] = useState<MapStyleId>(() => readMapStylePreference('standard'));
+  const handleStyleChange = useCallback((next: MapStyleId) => {
+    writeMapStylePreference(next);
+    setStyleId(next);
+  }, []);
   const [projection, setProjection] = useState<MapProjectionMode>('globe');
   const [viewMode, setViewMode] = useState<'map' | 'list'>(() =>
     searchParams.get('view') === 'list' ? 'list' : 'map',
@@ -1656,7 +1664,7 @@ export function DiscoveryShell({ mapboxToken }: DiscoveryShellProps) {
 
         <MapControls
           styleId={styleId}
-          onStyleChange={setStyleId}
+          onStyleChange={handleStyleChange}
           projection={projection}
           onProjectionChange={setProjection}
           onZoomIn={() => mapRef.current?.zoomIn()}

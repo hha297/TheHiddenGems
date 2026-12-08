@@ -67,24 +67,15 @@ import {
   type PlaceDetailData,
 } from '@/lib/place-detail';
 import { LocateUserError, resolveUserLocation } from '@/lib/map-interactions';
+import {
+  formatDistanceMeters,
+  readDistanceUnitPreference,
+} from '@/lib/map-preferences';
 import { cachePlaceSummaryForMap } from '@/lib/places';
 import { cn } from '@/lib/utils';
 
 function formatRouteDistance(meters: number, locale: string) {
-  if (meters >= 1000) {
-    return new Intl.NumberFormat(locale, {
-      style: 'unit',
-      unit: 'kilometer',
-      unitDisplay: 'short',
-      maximumFractionDigits: 1,
-    }).format(meters / 1000);
-  }
-  return new Intl.NumberFormat(locale, {
-    style: 'unit',
-    unit: 'meter',
-    unitDisplay: 'short',
-    maximumFractionDigits: 0,
-  }).format(Math.round(meters));
+  return formatDistanceMeters(meters, locale, readDistanceUnitPreference('km'));
 }
 
 function formatRouteDuration(seconds: number, locale: string) {

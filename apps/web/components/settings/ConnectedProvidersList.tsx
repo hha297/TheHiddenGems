@@ -1,12 +1,20 @@
 'use client';
 
 import { Mail } from 'lucide-react';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
+
+const LINKABLE_PROVIDERS = ['google', 'github'] as const;
+type LinkableProvider = (typeof LINKABLE_PROVIDERS)[number];
 
 type Props = {
   providers: string[];
   className?: string;
+  onLink?: (provider: LinkableProvider) => Promise<void>;
+  onUnlink?: (provider: string) => Promise<void>;
+  busyProvider?: string | null;
 };
 
 function providerLabel(provider: string, t: (key: string) => string): string {
@@ -49,26 +57,106 @@ function ProviderIcon({ provider }: { provider: string }) {
   return <Mail className="h-4 w-4 shrink-0 text-[var(--color-muted)]" aria-hidden />;
 }
 
-export function ConnectedProvidersList({ providers, className }: Props) {
-  const { t } = useTranslation(['auth']);
-
-  if (providers.length === 0) {
-    return <p className="text-sm text-[var(--color-muted)]">—</p>;
-  }
+export function ConnectedProvidersList({
+  providers,
+  className,
+  onLink,
+  onUnlink,
+  busyProvider = null,
+}: Props) {
+  const { t } = useTranslation(['auth', 'common']);
+  const [confirmUnlink, setConfirmUnlink] = useState<string | null>(null);
+  const connected = new Set(providers);
+  const canUnlink = providers.length > 1;
+  const missingLinkable = LINKABLE_PROVIDERS.filter((provider) => !connected.has(provider));
 
   return (
-    <ul className={cn('flex flex-col gap-2', className)}>
-      {providers.map((provider) => (
-        <li
-          key={provider}
-          className="flex items-center gap-3 rounded-[var(--radius-sm)] border border-[var(--color-border)] bg-[var(--color-surface-soft)] px-3 py-2.5"
-        >
-          <ProviderIcon provider={provider} />
-          <span className="text-sm font-medium text-[var(--color-ink)]">
-            {providerLabel(provider, t)}
-          </span>
-        </li>
-      ))}
-    </ul>
+    <div className={cn('space-y-3', className)}>
+      {providers.length === 0 ? (
+        <p className="text-sm text-[var(--color-muted)]">—</p>
+      ) : (
+        <ul className="flex flex-col gap-2">
+          {providers.map((provider) => {
+            const busy = busyProvider === provider;
+            return (
+              <li
+                key={provider}
+                className="flex items-center gap-3 rounded-[var(--radius-sm)] border border-[var(--color-border)] bg-[var(--color-surface-soft)] px-3 py-2.5"
+              >
+                <ProviderIcon provider={provider} />
+                <span className="min-w-0 flex-1 text-sm font-medium text-[var(--color-ink)]">
+                  {providerLabel(provider, t)}
+                </span>
+                {onUnlink && canUnlink ? (
+                  confirmUnlink === provider ? (
+                    <span className="flex shrink-0 items-center gap-1.5">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={busy}
+                        className="border-[var(--color-danger)]/40 text-[var(--color-danger)]"
+                        onClick={() => {
+                          void onUnlink(provider).finally(() => setConfirmUnlink(null));
+                        }}
+                      >
+                        {busy ? t('auth:updating') : t('auth:confirmUnlinkProvider')}
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        disabled={busy}
+                        onClick={() => setConfirmUnlink(null)}
+                      >
+                        {t('common:cancel')}
+                      </Button>
+                    </span>
+                  ) : (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      disabled={busy || Boolean(busyProvider)}
+                      className="shrink-0 text-[var(--color-muted)]"
+                      onClick={() => setConfirmUnlink(provider)}
+                    >
+                      {t('auth:unlinkProvider')}
+                    </Button>
+                  )
+                ) : onUnlink ? (
+                  <span className="shrink-0 whitespace-nowrap text-right text-[10px] text-[var(--color-muted)]">
+                    {t('auth:cannotUnlinkLastMethod')}
+                  </span>
+                ) : null}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+
+      {onLink && missingLinkable.length > 0 ? (
+        <div className="space-y-2">
+          <p className="text-xs text-[var(--color-muted)]">{t('auth:linkProviderHint')}</p>
+          <div className="flex flex-wrap gap-2">
+            {missingLinkable.map((provider) => (
+              <Button
+                key={provider}
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={Boolean(busyProvider)}
+                onClick={() => void onLink(provider)}
+              >
+                <ProviderIcon provider={provider} />
+                {busyProvider === provider
+                  ? t('auth:updating')
+                  : t('auth:linkProvider', { provider: providerLabel(provider, t) })}
+              </Button>
+            ))}
+          </div>
+        </div>
+      ) : null}
+    </div>
   );
 }
