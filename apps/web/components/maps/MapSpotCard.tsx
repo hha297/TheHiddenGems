@@ -2,12 +2,15 @@
 
 import { useTranslation } from 'react-i18next';
 import { MapPinned, Plus, X } from 'lucide-react';
-import type { Coordinates } from '@hiddengems/types';
+import type { Coordinates, MapStyleId } from '@hiddengems/types';
 import { Button } from '@/components/ui/button';
 import { iconLabelClass } from '@/components/ui/icon-label';
 import { MapAnchorPopover, type ScreenPoint } from '@/components/maps/MapAnchorPopover';
+import { MapboxMakiIcon, resolveMakiSlug } from '@/components/maps/MapboxMakiIcon';
 import {
+  getMapboxPoiCategoryKey,
   getMapboxPoiCategoryLabel,
+  getMapboxPoiChipColors,
   getMapboxPoiIcon,
 } from '@/lib/mapbox-poi-icons';
 import { cn } from '@/lib/utils';
@@ -29,10 +32,91 @@ type MapSpotCardProps = {
   anchor: ScreenPoint | null;
   onClose: () => void;
   onAddPlace: () => void;
+  /** Active basemap — chip colors follow style palette. */
+  styleId?: MapStyleId;
 };
 
-export function MapSpotCard({ spot, anchor, onClose, onAddPlace }: MapSpotCardProps) {
-  const { t } = useTranslation(['places', 'navigation', 'common']);
+function SpotPoiGlyph({
+  properties,
+  featureName,
+  styleId = 'standard',
+  size = 20,
+}: {
+  properties?: Record<string, unknown> | null;
+  featureName?: string | null;
+  styleId?: MapStyleId;
+  size?: number;
+}) {
+  const hitClass = typeof properties?.class === 'string' ? properties.class : null;
+  const hitMaki = typeof properties?.maki === 'string' ? properties.maki : null;
+  const hitMode = typeof properties?.mode === 'string' ? properties.mode : null;
+  const hitType = typeof properties?.type === 'string' ? properties.type : null;
+  const poiInput = {
+    maki: hitMaki,
+    class: hitClass,
+    type: hitType,
+    properties,
+  };
+  const chip = getMapboxPoiChipColors(poiInput, styleId);
+  const makiSlug = resolveMakiSlug(hitMaki, hitMode, hitClass, hitType);
+  const FallbackIcon = getMapboxPoiIcon(poiInput);
+  const showPoi = Boolean(
+    properties && (makiSlug || featureName || hitClass || hitMode || hitType),
+  );
+  const iconBg = chip?.background ?? 'var(--color-primary-soft)';
+  const iconFg = chip?.foreground ?? 'var(--color-primary)';
+  const iconBorder = chip?.border;
+
+  if (!showPoi && !makiSlug) {
+    return (
+      <span
+        className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full"
+        style={{
+          backgroundColor: iconBg,
+          color: iconFg,
+          ...(iconBorder ? { boxShadow: `inset 0 0 0 1px ${iconBorder}` } : {}),
+        }}
+        aria-hidden
+      >
+        <MapPinned className="h-5 w-5" />
+      </span>
+    );
+  }
+
+  return (
+    <span
+      className={cn(
+        'inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full',
+        !chip && 'bg-[var(--color-primary-soft)] text-[var(--color-primary)]',
+      )}
+      style={
+        chip
+          ? {
+              backgroundColor: iconBg,
+              color: iconFg,
+              ...(iconBorder ? { boxShadow: `inset 0 0 0 1px ${iconBorder}` } : {}),
+            }
+          : undefined
+      }
+      aria-hidden
+    >
+      {makiSlug ? (
+        <MapboxMakiIcon name={makiSlug} color={iconFg} size={size} />
+      ) : (
+        <FallbackIcon className="h-5 w-5" style={{ color: iconFg }} />
+      )}
+    </span>
+  );
+}
+
+export function MapSpotCard({
+  spot,
+  anchor,
+  onClose,
+  onAddPlace,
+  styleId = 'standard',
+}: MapSpotCardProps) {
+  const { t } = useTranslation(['places', 'navigation', 'common', 'map']);
 
   const title =
     spot.featureName?.trim() ||
@@ -42,9 +126,15 @@ export function MapSpotCard({ spot, anchor, onClose, onAddPlace }: MapSpotCardPr
     spot.address?.trim() ||
     [spot.locality, spot.region, spot.countryCode].filter(Boolean).join(', ');
   const titlePending = !title && Boolean(spot.loading);
-  const CategoryIcon = getMapboxPoiIcon({ properties: spot.properties });
-  const categoryLabel = getMapboxPoiCategoryLabel({ properties: spot.properties });
-  const showPoiIcon = Boolean(spot.properties && (categoryLabel || spot.featureName));
+
+  const categoryKey = getMapboxPoiCategoryKey({ properties: spot.properties });
+  // Hide generic "Address" type label — keep the actual address value below.
+  const categoryLabel =
+    categoryKey && categoryKey !== 'address'
+      ? t(`map:poi.${categoryKey}`, {
+          defaultValue: getMapboxPoiCategoryLabel({ properties: spot.properties }) ?? categoryKey,
+        })
+      : null;
 
   return (
     <MapAnchorPopover
@@ -55,25 +145,20 @@ export function MapSpotCard({ spot, anchor, onClose, onAddPlace }: MapSpotCardPr
       <div className="max-h-[min(70dvh,40rem)] overflow-y-auto overscroll-contain rounded-[var(--radius-xl)] border border-[var(--color-border)] bg-[var(--color-surface)] p-5 shadow-[var(--shadow-high)] sm:max-h-[min(82dvh,40rem)] sm:p-6">
         <div className="mb-4 flex items-start justify-between gap-3">
           <div className="min-w-0 pr-1">
-            <p className="text-[11px] font-semibold tracking-[0.08em] text-[var(--color-muted)] uppercase">
-              {t('places:spotPreview')}
-            </p>
             {titlePending ? (
               <div
-                className="mt-2 h-6 w-52 max-w-full animate-pulse rounded-[var(--radius-sm)] bg-[var(--color-surface-soft)]"
+                className="h-6 w-52 max-w-full animate-pulse rounded-[var(--radius-sm)] bg-[var(--color-surface-soft)]"
                 aria-busy
                 aria-label={t('common:loading')}
               />
             ) : (
-              <div className="mt-2 flex items-center gap-3">
-                {showPoiIcon ? (
-                  <span
-                    className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-[var(--radius-md)] bg-[var(--color-primary-soft)] text-[var(--color-primary)]"
-                    aria-hidden
-                  >
-                    <CategoryIcon className="h-5 w-5" />
-                  </span>
-                ) : null}
+              <div className="flex items-center gap-3">
+                <SpotPoiGlyph
+                  properties={spot.properties}
+                  featureName={spot.featureName}
+                  styleId={styleId}
+                  size={20}
+                />
                 <div className="min-w-0">
                   <h2 className="text-lg leading-snug font-semibold text-[var(--color-ink)] sm:text-xl">
                     {title || t('places:unnamedArea')}
@@ -91,7 +176,16 @@ export function MapSpotCard({ spot, anchor, onClose, onAddPlace }: MapSpotCardPr
             variant="ghost"
             size="icon"
             aria-label={t('common:close')}
-            onClick={onClose}
+            onPointerDown={(event) => {
+              // Stop map from receiving the same gesture (re-opens inspect / keeps pin).
+              event.preventDefault();
+              event.stopPropagation();
+            }}
+            onClick={(event) => {
+              event.preventDefault();
+              event.stopPropagation();
+              onClose();
+            }}
             className="h-9 w-9 min-h-9 shrink-0"
           >
             <X className="h-4 w-4" />
@@ -100,9 +194,12 @@ export function MapSpotCard({ spot, anchor, onClose, onAddPlace }: MapSpotCardPr
 
         <section className="mb-4 rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-canvas)] px-3.5 py-3.5">
           <div className="flex items-center gap-3">
-            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-primary)]">
-              <CategoryIcon className="h-5 w-5" aria-hidden />
-            </div>
+            <SpotPoiGlyph
+              properties={spot.properties}
+              featureName={spot.featureName}
+              styleId={styleId}
+              size={20}
+            />
             <div className="min-w-0 flex-1">
               <p className="text-[11px] font-semibold tracking-[0.06em] text-[var(--color-muted)] uppercase">
                 {t('places:mapProviderInfo')}

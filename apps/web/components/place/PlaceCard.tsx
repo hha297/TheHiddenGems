@@ -7,6 +7,8 @@ import { useTranslation } from 'react-i18next';
 import {
   BadgeCheck,
   Bookmark,
+  ChevronLeft,
+  ChevronRight,
   Flag,
   Heart,
   MapPin,
@@ -54,6 +56,8 @@ export type PlaceCardData = {
   addressLine?: string | null;
   primaryCategorySlug: string | null;
   coverMediaUrl: string | null;
+  /** Ordered image URLs for media carousel. Falls back to coverMediaUrl. */
+  mediaUrls?: string[];
   createdBy?: PlacePerson | null;
   createdAt?: string | null;
   contributionCount?: number;
@@ -115,13 +119,29 @@ export function PlaceCard({
   const [deleteBusy, setDeleteBusy] = useState(false);
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
+  const [photoIndex, setPhotoIndex] = useState(0);
   const menuRef = useRef<HTMLDivElement>(null);
+
+  const mediaUrls = (
+    place.mediaUrls?.length
+      ? place.mediaUrls
+      : place.coverMediaUrl
+        ? [place.coverMediaUrl]
+        : []
+  )
+    .map((u) => u.trim())
+    .filter(Boolean);
+  const safePhotoIndex =
+    mediaUrls.length === 0 ? 0 : Math.min(photoIndex, mediaUrls.length - 1);
+  const activePhotoUrl = mediaUrls[safePhotoIndex] ?? null;
+  const multiPhoto = mediaUrls.length > 1;
 
   useEffect(() => {
     setLiked(Boolean(place.likedByMe));
     setLikeCount(place.likeCount ?? 0);
     setSaved(Boolean(place.savedByMe));
-  }, [place.id, place.likedByMe, place.likeCount, place.savedByMe]);
+    setPhotoIndex(0);
+  }, [place.id, place.likedByMe, place.likeCount, place.savedByMe, place.coverMediaUrl, place.mediaUrls]);
 
   useEffect(() => subscribePlaceCardMenuOpen(place.id, () => setMenuOpen(false)), [place.id]);
 
@@ -254,10 +274,10 @@ export function PlaceCard({
         isCompact ? 'aspect-[3/2]' : isMap ? 'aspect-[16/9]' : 'aspect-[4/3]',
       )}
     >
-      {place.coverMediaUrl ? (
+      {activePhotoUrl ? (
         // eslint-disable-next-line @next/next/no-img-element
         <img
-          src={place.coverMediaUrl}
+          src={activePhotoUrl}
           alt=""
           className="h-full w-full object-cover transition duration-700 ease-out group-hover:scale-[1.04]"
         />
@@ -366,6 +386,57 @@ export function PlaceCard({
           </div>
         ) : null}
       </div>
+
+      {activePhotoUrl && multiPhoto && !isCompact ? (
+        <>
+          <button
+            type="button"
+            aria-label={t('common:previous')}
+            className={cn(
+              'absolute top-1/2 left-2.5 z-[2] flex size-8 -translate-y-1/2 items-center justify-center rounded-full',
+              'bg-[var(--color-surface)]/94 text-[var(--color-ink)] shadow-[var(--shadow-low)] backdrop-blur-sm transition',
+              'hover:scale-105 hover:bg-[var(--color-surface)]',
+            )}
+            onClick={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              setPhotoIndex((i) => (i - 1 + mediaUrls.length) % mediaUrls.length);
+            }}
+          >
+            <ChevronLeft className="size-4" aria-hidden />
+          </button>
+          <button
+            type="button"
+            aria-label={t('common:next')}
+            className={cn(
+              'absolute top-1/2 right-2.5 z-[2] flex size-8 -translate-y-1/2 items-center justify-center rounded-full',
+              'bg-[var(--color-surface)]/94 text-[var(--color-ink)] shadow-[var(--shadow-low)] backdrop-blur-sm transition',
+              'hover:scale-105 hover:bg-[var(--color-surface)]',
+            )}
+            onClick={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              setPhotoIndex((i) => (i + 1) % mediaUrls.length);
+            }}
+          >
+            <ChevronRight className="size-4" aria-hidden />
+          </button>
+          <div
+            className="pointer-events-none absolute inset-x-0 bottom-2.5 z-[2] flex items-center justify-center gap-1.5"
+            aria-hidden
+          >
+            {mediaUrls.map((url, i) => (
+              <span
+                key={url}
+                className={cn(
+                  'size-1.5 rounded-full',
+                  i === safePhotoIndex ? 'bg-white' : 'bg-white/45',
+                )}
+              />
+            ))}
+          </div>
+        </>
+      ) : null}
     </div>
   );
 

@@ -69,8 +69,8 @@ export async function suggestPlaces(params: {
     }>;
   };
 
-  return (payload.features ?? []).map((item) => ({
-    mapboxId: item.id ?? item.place_name ?? crypto.randomUUID(),
+  return (payload.features ?? []).map((item, index) => ({
+    mapboxId: item.id ?? item.place_name ?? `mapbox-${index}-${item.text ?? 'result'}`,
     name: item.text ?? item.place_name ?? 'Result',
     fullAddress: item.place_name ?? null,
     coordinates: item.center
@@ -88,6 +88,14 @@ export type ReverseGeocodeResult = {
   locality: string | null;
   region: string | null;
   countryCode: string | null;
+  /** True when a nearby Mapbox POI name was preferred over a street address. */
+  matchedNearbyPoi: boolean;
+  /** POI category string from Mapbox (e.g. "food, cafe"). */
+  poiCategory: string | null;
+  /** Mapbox Maki icon id when present (e.g. "cafe", "park"). */
+  poiMaki: string | null;
+  /** First place_type from the chosen feature (e.g. "poi", "address"). */
+  featureType: string | null;
 };
 
 type MapboxGeocodeFeature = {
@@ -98,7 +106,12 @@ type MapboxGeocodeFeature = {
   center?: [number, number];
   context?: Array<{ id?: string; text?: string; short_code?: string }>;
   place_type?: string[];
-  properties?: { short_code?: string; address?: string };
+  properties?: {
+    short_code?: string;
+    address?: string;
+    category?: string;
+    maki?: string;
+  };
 };
 
 function formatFullAddress(parts: {
@@ -184,6 +197,7 @@ async function fetchReverseFeatures(params: {
 
 function toReverseResult(
   feature: MapboxGeocodeFeature | null,
+  extras?: Partial<Pick<ReverseGeocodeResult, 'matchedNearbyPoi'>>,
 ): ReverseGeocodeResult {
   if (!feature) {
     return {
@@ -194,6 +208,10 @@ function toReverseResult(
       locality: null,
       region: null,
       countryCode: null,
+      matchedNearbyPoi: false,
+      poiCategory: null,
+      poiMaki: null,
+      featureType: null,
     };
   }
 
@@ -240,6 +258,11 @@ function toReverseResult(
     (!houseNumber || placeNameFromApi.includes(houseNumber)) &&
     (!postcode || placeNameFromApi.includes(postcode));
 
+  const poiCategory =
+    typeof feature.properties?.category === 'string' ? feature.properties.category.trim() : null;
+  const poiMaki =
+    typeof feature.properties?.maki === 'string' ? feature.properties.maki.trim() : null;
+
   return {
     placeName: streetName,
     fullAddress: preferApiPlaceName ? placeNameFromApi : composed,
@@ -248,6 +271,10 @@ function toReverseResult(
     locality,
     region,
     countryCode: countryCodeRaw ? countryCodeRaw.slice(-2) : null,
+    matchedNearbyPoi: extras?.matchedNearbyPoi ?? false,
+    poiCategory,
+    poiMaki,
+    featureType: feature.place_type?.[0] ?? null,
   };
 }
 
@@ -309,7 +336,7 @@ export async function reverseGeocode(params: {
       : Number.POSITIVE_INFINITY;
 
   if (poiName && poiMeters <= NEARBY_POI_NAME_RADIUS_M) {
-    const poiResult = toReverseResult(poi);
+    const poiResult = toReverseResult(poi, { matchedNearbyPoi: true });
     return {
       ...addressResult,
       placeName: poiName,
@@ -320,9 +347,13 @@ export async function reverseGeocode(params: {
       countryCode: addressResult.countryCode ?? poiResult.countryCode,
       postcode: addressResult.postcode ?? poiResult.postcode,
       houseNumber: addressResult.houseNumber ?? poiResult.houseNumber,
+      matchedNearbyPoi: true,
+      poiCategory: poiResult.poiCategory,
+      poiMaki: poiResult.poiMaki,
+      featureType: poiResult.featureType ?? 'poi',
     };
   }
 
   if (address) return addressResult;
-  return toReverseResult(poi);
+  return toReverseResult(poi, { matchedNearbyPoi: Boolean(poiName) });
 }

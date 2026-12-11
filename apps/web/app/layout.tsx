@@ -18,8 +18,12 @@ export const metadata: Metadata = {
     type: 'website',
   },
   icons: {
-    icon: [{ url: '/favicon.ico' }, { url: '/logo.png', type: 'image/png' }],
-    apple: '/logo.png',
+    icon: [
+      { url: '/favicon.ico' },
+      { url: '/icon.png', type: 'image/png' },
+      { url: '/logo.png', type: 'image/png' },
+    ],
+    apple: [{ url: '/apple-icon.png' }, { url: '/logo.png' }],
   },
 };
 

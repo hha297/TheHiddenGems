@@ -123,14 +123,14 @@ flowchart LR
 
 | Feature                    | Web                   | Mobile          | Backend               | Status                    | Explanation                                                                                                  |
 | -------------------------- | --------------------- | --------------- | --------------------- | ------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| Auth email/password        | Implemented           | Not Implemented | Implemented           | **Partially Implemented** | Full web flows (sign-up/in, verify OTP, forgot/reset). Mobile has no auth UI or session client.              |
+| Auth email/password        | Implemented           | Implemented     | Implemented           | **Implemented**           | Web + mobile email sign-up/in/forgot; mobile SecureStore session. Mobile OAuth still pending.               |
 | Auth OAuth (Google/GitHub) | Implemented           | Not Implemented | Needs Verification    | **Needs Verification**    | `AuthProvider.signInWithOAuth` + `/auth/callback` exist; provider dashboard config not verified here.        |
 | User profiles              | Implemented           | Not Implemented | Implemented           | **Implemented** (web)     | Unified `ProfileView` for `/profile` + `/users/[username]`; owner tabs Saved/Collections; edit dialog.       |
-| Map discovery              | Implemented           | Foundation Only | Implemented           | **Partially Implemented** | Web: viewport RPC, markers, clusters, filters, search. Mobile: MapCanvas style/locate only; no place layers. |
-| Geolocation                | Implemented           | Foundation Only | N/A                   | **Partially Implemented** | Web opt-in + persistence in `map-interactions.ts`. Mobile `UserLocation` toggle only.                        |
-| Place create (quick-add)   | Implemented           | Not Implemented | Implemented           | **Partially Implemented** | Map modal → `createPlaceFromDraft` inserts place/post/media. Mobile Add button has no handler.               |
+| Map discovery              | Implemented           | Implemented     | Implemented           | **Implemented**           | Web + mobile viewport RPC, markers, clusters, filters, search (mobile needs native Mapbox build).            |
+| Geolocation                | Implemented           | Implemented     | N/A                   | **Implemented**           | Web opt-in + persistence; mobile `UserLocation` / follow on Explore.                                         |
+| Place create (quick-add)   | Implemented           | Implemented     | Implemented           | **Implemented**           | Web map modal + mobile `/create/place` (signed Cloudinary via web API).                                      |
 | Duplicate detection        | Partially Implemented | Not Implemented | Not Implemented       | **Partially Implemented** | Client-side proximity/name check on loaded viewport places only (`findNearbyDuplicates`).                    |
-| Place detail               | Implemented           | Not Implemented | Implemented           | **Partially Implemented** | Web detail page + social actions. No mobile detail route.                                                    |
+| Place detail               | Implemented           | Implemented     | Implemented           | **Implemented**           | Web + mobile `/places/[slug]` with like/save/directions/share/contributions.                                 |
 | Media gallery/upload       | Partially Implemented | Not Implemented | Partially Implemented | **Partially Implemented** | Images via signed Cloudinary; video kind exists in DB/enum but upload path is image-focused.                 |
 | Posts / contributions      | Implemented           | Not Implemented | Implemented           | **Partially Implemented** | Create + list on place detail; account Contributions page is title-only stub.                                |
 | Categories / filters       | Implemented           | Not Implemented | Implemented           | **Implemented** (web+DB)  | Catalog in `@hiddengems/categories` + DB seed; toolbar + QuickAdd.                                           |
@@ -143,7 +143,7 @@ flowchart LR
 | Follow / activity feed     | Implemented           | Not Implemented | Implemented           | **Implemented** (web)     | `user_follows` + `/feed` following activity; place detail/profile FollowButton.                              |
 | Notifications              | Implemented           | Not Implemented | Implemented           | **Implemented** (web)     | In-app bell + `/notifications`; prefs in settings; follower + followed-activity types.                       |
 | Org / brand associations   | Not Implemented       | Not Implemented | Not Implemented       | **Not Implemented**       | BrandMark is product branding only.                                                                          |
-| Settings / privacy         | Implemented           | Foundation Only | Not Implemented       | **Partially Implemented** | Web: locale, password, notification prefs, blocked users, privacy copy. Mobile locale only.                  |
+| Settings / privacy         | Implemented           | Partial         | Implemented           | **Partially Implemented** | Web full settings. Mobile: locale + export/delete account; no blocked-users UI yet.                          |
 | Admin / moderation         | Implemented           | Not Implemented | Foundation Only       | **Implemented** (web)     | Dual statuses; hide/restore/remove; audit history; `profiles.role=admin`. Ban still missing.                  |
 | Recommendations            | Partially Implemented | Not Implemented | Implemented           | **Partially Implemented** | `suggested_people` RPC + SuggestedPeople on feed empty state (popularity-based).                             |
 | Analytics / observability  | Not Implemented       | Not Implemented | Not Implemented       | **Not Implemented**       | No product analytics SDK found.                                                                              |
@@ -277,35 +277,39 @@ Only application API route found: `POST /api/cloudinary/sign` (auth required; re
 
 ## 4. Mobile Application
 
-App: `apps/mobile` (Expo Router).
+App: `apps/mobile` (Expo Router).  
+**Phase 0 audit:** `docs/MOBILE_AUDIT_PHASE0.md` + tracker `docs/MOBILE_PHASE_TRACKER.md`.
 
-### 4.1 Navigation
+### 4.1 Navigation / design system
 
-- `app/_layout.tsx` — fonts (Manrope / DM Serif), `AppProviders`, Stack with `index` and `explore`.
-- `app/index.tsx` — home map chrome + `MapCanvas`.
-- `app/explore.tsx` — redirects to `/`.
-
-No auth stack, place detail, or account routes.
+- `app/_layout.tsx` — JetBrains Mono + Tiny5, `AppProviders` (gesture + sheet + toast + confirm + auth), root Stack.
+- `app/(tabs)/*` — Explore / Discover / Saved / Profile + Create FAB (`AppTabBar` → auth gate → create routes).
+- Explore — full-bleed map, search/filter sheets, viewport markers/clusters.
+- Auth — `app/(auth)/sign-in|sign-up|forgot-password`; SecureStore session.
+- Create — `app/create/place|post|collection`; signed Cloudinary via web API + Bearer (`api-client` / `EXPO_PUBLIC_API_BASE_URL`).
+- Saved — places / saved collections / own collections; create collection CTA.
+- Account — `/settings` locale + export/delete (web `/api/account/*` + Bearer).
+- Social — `/feed`, `/notifications`, `/users/[username]` follow; profile links.
+- Collections — browse + detail; owner itinerary days (add / assign places / delete / share export).
+- Place detail — `/places/[slug]` like/save/directions/share/contributions.
+- UI kit: `components/ui/*`, sheets, `docs/MOBILE_DESIGN_SYSTEM.md`.
 
 ### 4.2 Map
 
 `components/maps/MapCanvas.tsx`:
 
 - Dynamic import of `@rnmapbox/maps`.
-- Style cycling and `followUserLocation`.
-- Explicit messaging that Expo Go lacks native Mapbox; needs dev build / EAS (`eas.json` present).
+- Style cycling, `followUserLocation`, place layers / clusters / preview when native Mapbox is present.
+- Expo Go lacks native Mapbox — needs dev build / EAS (`eas.json` present; **EAS project ID still placeholder**).
 
-**Not implemented on mobile:** place fetch, markers, clustering, search, create, detail, uploads, likes/saves/comments, auth.
+### 4.3 Blockers / not on mobile yet
 
-### 4.3 Other
+- Device/native Mapbox screenshots (Phase 10) — blocked on EAS project ID + physical/simulator build.
+- OAuth social login on mobile.
+- Push notifications (in-app notifications only).
+- Requires `EXPO_PUBLIC_API_BASE_URL` pointing at the web origin for uploads and account APIs.
 
-- Locale cycling on home (`@hiddengems/i18n`).
-- Add Place button: **no `onPress` implementation** (UI only).
-- Theme constants consume design-token-like values locally (`constants/theme.ts`); fonts diverge from web JetBrains Mono.
-- `apps/mobile/lib/supabase.ts` (`createSupabaseMobileClient` + SecureStore) is **exported but unused** by any screen (**Foundation Only**).
-- Package deps `@hiddengems/categories` / `@hiddengems/core` are declared but **not imported** in mobile TSX today.
-
-**Overall mobile status:** **Foundation Only** for map display; product features **Not Implemented**.
+**Overall mobile status:** Phases **0–9 Implemented — Awaiting Verification** (code + `tsc`). Phases **10–11 Blocked** on EAS/dev-build/device verification.
 
 ---
 

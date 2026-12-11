@@ -1,7 +1,6 @@
 import type { GeoJSONSource, Map as MapboxMap, MapboxGeoJSONFeature, PointLike } from 'mapbox-gl';
 import { colors } from '@hiddengems/design-tokens';
 import type { Coordinates } from '@hiddengems/types';
-
 /** User-location overlay — forest green primary from DESIGN.MD. */
 const USER_LOCATION_COLOR = colors.primary;
 
@@ -100,13 +99,18 @@ export const POI_LABEL_LAYER = 'hg-poi-labels';
 /** GeoJSON POI labels forced visible at high zoom (Standard indoor fade workaround). */
 export const DENSE_POI_SOURCE = 'hg-dense-poi';
 export const DENSE_POI_LAYER = 'hg-dense-poi-labels';
-/** Only force labels when Standard indoor wipe is strong (avoids doubling mid-zoom). */
-export const DENSE_POI_MIN_ZOOM = 17;
+/** @deprecated removed — blue dots duplicated Standard + looked wrong */
+export const DENSE_POI_DOTS_LAYER = 'hg-dense-poi-dots';
 /**
- * Hard max zoom (Mapbox tiles support up to 22). 20 keeps satellite imagery +
- * streets labels useful for mall-level POI separation without empty Standard shells.
+ * Gap-fill POI labels from this zoom up. Basemap name-dedupe prevents doubles
+ * while Standard is still painting; above ~17 we show the full streets set.
+ * (Mobile has no dense overlay — it hits streets-v8 directly at every zoom.)
  */
-export const MAP_MAX_ZOOM = 20;
+export const DENSE_POI_MIN_ZOOM = 14;
+/**
+ * Match mobile (no artificial cap). Mapbox vector tiles overzoom past 16 up to 22.
+ */
+export const MAP_MAX_ZOOM = 22;
 /** Inspect fly-to — close enough to separate shops inside a mall (desktop). */
 export const POI_INSPECT_ZOOM = 18;
 /** Mobile inspect zoom — lower so the spot card does not bury the pin. */
@@ -208,6 +212,7 @@ export function isOwnMapLayer(layerId: string | undefined): boolean {
   if (layerId.startsWith(HIT_LAYER_PREFIX)) return false;
   if (layerId === POI_LABEL_LAYER) return false;
   if (layerId === DENSE_POI_LAYER) return false;
+  if (layerId === DENSE_POI_DOTS_LAYER) return false;
   // Satellite 3D building hover layer must remain queryable.
   if (layerId === SAT_BUILDING_LAYER) return false;
   return OWN_LAYER_PREFIXES.some((prefix) => layerId.startsWith(prefix));
@@ -342,19 +347,17 @@ export function ensureSatelliteBuildingHoverLayer(
 }
 
 /**
- * Invisible Mapbox Streets v8 layers used only for pointer hit-testing.
- * Standard: park/water/poi (buildings via featureset — never top-slot building hit).
- * Satellite: POI circles + invisible SAT_BUILDING_LAYER fill (hit-test only).
+ * Streets-v8 hit stack — same idea as mobile MapCanvas:
+ * invisible POI circles only. Visible labels come from Mapbox Standard itself
+ * (decluttered). Never paint our own `poi_label` text — that stacked every shop.
  */
 export function ensureInteractionHitLayers(map: MapboxMap, styleId: string) {
-  if (!styleNeedsStreetsHitOverlay(styleId)) return;
   if (!isMapStyleReady(map)) return;
 
   try {
     configureStandardBasemapPois(map, styleId);
 
-    // Keep the streets overlay stable — do not tear down/recreate the source on
-    // every ensure (that was wiping hit layers and breaking POI hover/click).
+    // Always mount streets-v8 (mobile does this for every styleId).
     if (!safeGetSource(map, INTERACTION_SOURCE)) {
       map.addSource(INTERACTION_SOURCE, {
         type: 'vector',
@@ -362,93 +365,18 @@ export function ensureInteractionHitLayers(map: MapboxMap, styleId: string) {
       });
     }
 
-    // Standard requires a slot; classic satellite-streets does not.
+    // Standard requires a slot; classic styles do not.
     const slot = styleNeedsHitOverlay(styleId) ? 'top' : undefined;
 
-    // Drop legacy invisible building hits — Satellite uses SAT_BUILDING_LAYER instead.
-    for (const legacyBuilding of [
+    // Drop legacy overlays — including our forced POI text / dense GeoJSON labels.
+    for (const legacyId of [
       `${HIT_LAYER_PREFIX}building`,
       `${HIT_LAYER_PREFIX}building-fill`,
+      `${HIT_LAYER_PREFIX}road`,
+      POI_LABEL_LAYER,
+      DENSE_POI_LAYER,
+      DENSE_POI_DOTS_LAYER,
     ]) {
-      if (safeGetLayer(map, legacyBuilding)) {
-        try {
-          map.removeLayer(legacyBuilding);
-        } catch {
-          /* style mid-swap */
-        }
-      }
-    }
-
-    const theme =
-      (map as MapboxMap & { __hgHoverTheme?: 'light' | 'dark' }).__hgHoverTheme ?? 'light';
-    ensureSatelliteBuildingHoverLayer(map, styleId, theme);
-
-    const layers: LayerWithSlot[] = [
-      {
-        id: `${HIT_LAYER_PREFIX}park`,
-        type: 'fill',
-        source: INTERACTION_SOURCE,
-        'source-layer': 'landuse',
-        filter: [
-          'match',
-          ['get', 'class'],
-          [
-            'park',
-            'cemetery',
-            'pitch',
-            'recreation_ground',
-            'garden',
-            'playground',
-            'golf_course',
-            'zoo',
-          ],
-          true,
-          false,
-        ],
-        paint: { 'fill-opacity': 0.01 },
-        minzoom: 12,
-      },
-      {
-        id: `${HIT_LAYER_PREFIX}water`,
-        type: 'fill',
-        source: INTERACTION_SOURCE,
-        'source-layer': 'water',
-        paint: { 'fill-opacity': 0.01 },
-        minzoom: 10,
-      },
-      {
-        // Generous invisible POI targets — satellite labels sit offset from the point.
-        id: `${HIT_LAYER_PREFIX}poi`,
-        type: 'circle',
-        source: INTERACTION_SOURCE,
-        'source-layer': 'poi_label',
-        paint: {
-          'circle-radius': [
-            'interpolate',
-            ['linear'],
-            ['zoom'],
-            12,
-            14,
-            15,
-            18,
-            17,
-            22,
-            19,
-            26,
-            20,
-            30,
-          ],
-          'circle-opacity': 0.02,
-          'circle-stroke-width': 0,
-        },
-        minzoom: 11,
-      },
-      // NOTE: Do not add a second vector POI label layer on Standard — it doubles
-      // Mapbox's own labels at mid zoom. High-zoom shops use DENSE_POI GeoJSON instead.
-    ];
-
-    // Drop legacy layers (roads + old overlapping POI label overlay).
-    for (const legacyId of [`${HIT_LAYER_PREFIX}road`, POI_LABEL_LAYER]) {
       if (safeGetLayer(map, legacyId)) {
         try {
           map.removeLayer(legacyId);
@@ -457,9 +385,123 @@ export function ensureInteractionHitLayers(map: MapboxMap, styleId: string) {
         }
       }
     }
+    if (safeGetSource(map, DENSE_POI_SOURCE)) {
+      try {
+        map.removeSource(DENSE_POI_SOURCE);
+      } catch {
+        /* style mid-swap */
+      }
+    }
+
+    if (styleNeedsStreetsHitOverlay(styleId)) {
+      const theme =
+        (map as MapboxMap & { __hgHoverTheme?: 'light' | 'dark' }).__hgHoverTheme ?? 'light';
+      ensureSatelliteBuildingHoverLayer(map, styleId, theme);
+    }
+
+    const hitCirclePaint = {
+      'circle-radius': [
+        'interpolate',
+        ['linear'],
+        ['zoom'],
+        12,
+        10,
+        15,
+        14,
+        17,
+        16,
+        19,
+        18,
+        20,
+        20,
+        22,
+        24,
+      ],
+      'circle-color': '#FFFFFF',
+      'circle-opacity': 0.001,
+      'circle-stroke-width': 0,
+    } as const;
+
+    // Mobile-parity invisible POI hit circles (MapCanvas CircleLayer).
+    const poiHitLayer: LayerWithSlot = {
+      id: `${HIT_LAYER_PREFIX}poi`,
+      type: 'circle',
+      source: INTERACTION_SOURCE,
+      'source-layer': 'poi_label',
+      minzoom: 11,
+      paint: { ...hitCirclePaint },
+    };
+
+    // Bus / rail / metro / bike-share — not in poi_label; needed on Standard/outdoors/etc.
+    const transitHitLayer: LayerWithSlot = {
+      id: `${HIT_LAYER_PREFIX}transit`,
+      type: 'circle',
+      source: INTERACTION_SOURCE,
+      'source-layer': 'transit_stop_label',
+      minzoom: 10,
+      paint: { ...hitCirclePaint },
+    };
+
+    const areaLayers: LayerWithSlot[] = styleNeedsStreetsHitOverlay(styleId)
+      ? [
+          {
+            id: `${HIT_LAYER_PREFIX}park`,
+            type: 'fill',
+            source: INTERACTION_SOURCE,
+            'source-layer': 'landuse',
+            filter: [
+              'match',
+              ['get', 'class'],
+              [
+                'park',
+                'cemetery',
+                'pitch',
+                'recreation_ground',
+                'garden',
+                'playground',
+                'golf_course',
+                'zoo',
+              ],
+              true,
+              false,
+            ],
+            paint: { 'fill-opacity': 0.01 },
+            minzoom: 12,
+          },
+          {
+            id: `${HIT_LAYER_PREFIX}water`,
+            type: 'fill',
+            source: INTERACTION_SOURCE,
+            'source-layer': 'water',
+            paint: { 'fill-opacity': 0.01 },
+            minzoom: 10,
+          },
+        ]
+      : [];
+
+    const layers: LayerWithSlot[] = [...areaLayers, poiHitLayer, transitHitLayer];
 
     for (const layer of layers) {
-      if (safeGetLayer(map, layer.id)) continue;
+      if (safeGetLayer(map, layer.id)) {
+        if (
+          (layer.id === `${HIT_LAYER_PREFIX}poi` ||
+            layer.id === `${HIT_LAYER_PREFIX}transit`) &&
+          layer.paint
+        ) {
+          try {
+            for (const [key, value] of Object.entries(layer.paint)) {
+              map.setPaintProperty(
+                layer.id,
+                key as Parameters<MapboxMap['setPaintProperty']>[1],
+                value as never,
+              );
+            }
+          } catch {
+            /* style mid-swap */
+          }
+        }
+        continue;
+      }
       const definition = slot ? { ...layer, slot } : layer;
       try {
         map.addLayer(definition as Parameters<MapboxMap['addLayer']>[0]);
@@ -467,286 +509,62 @@ export function ensureInteractionHitLayers(map: MapboxMap, styleId: string) {
         // Parallel ensure* / style.load races — "already exists" is safe to ignore.
       }
     }
+
+    promoteStreetsPoiHitLayer(map);
+    try {
+      if (safeGetLayer(map, `${HIT_LAYER_PREFIX}transit`)) {
+        map.moveLayer(`${HIT_LAYER_PREFIX}transit`);
+      }
+    } catch {
+      /* style mid-swap */
+    }
   } catch {
     // Style can disappear mid-ensure during setStyle / HMR — never crash the map shell.
   }
-
-  ensureDensePoiLayers(map, styleId);
 }
 
-const SHOP_MAKI = new Set([
-  'restaurant',
-  'restaurant-pizza',
-  'restaurant-noodle',
-  'restaurant-seafood',
-  'fast-food',
-  'cafe',
-  'bakery',
-  'bar',
-  'beer',
-  'grocery',
-  'shop',
-  'clothing-store',
-  'convenience',
-  'pharmacy',
-  'fitness-centre',
-  'alcohol-shop',
-  'ice-cream',
-  'confectionery',
-  'furniture',
-  'jewelry-store',
-  'shoe',
-  'music',
-  'bookstore',
-]);
-
-const NOISY_MAKI = new Set([
-  'bus',
-  'rail',
-  'rail-metro',
-  'rail-light',
-  'entrance',
-  'door',
-  'toilet',
-  'parking',
-  'parking-garage',
-  'elevator',
-]);
-
-function densePoiPriority(maki: string, name: string): number {
-  const key = maki.toLowerCase();
-  if (SHOP_MAKI.has(key) || key.includes('restaurant') || key.includes('shop')) return 0;
-  if (NOISY_MAKI.has(key) || /asema|station|entrance|wc/i.test(name)) return 2;
-  return 1;
-}
-
-/**
- * GeoJSON label layer for max-zoom only — one copy per shop, no stack on basemap labels.
- */
-export function ensureDensePoiLayers(map: MapboxMap, styleId: string) {
-  if (!isMapStyleReady(map)) return;
-
-  if (styleId !== 'standard') {
-    if (safeGetLayer(map, DENSE_POI_LAYER)) {
+/** @deprecated Dense / custom POI text overlays removed — Standard draws labels. */
+function clearDensePoiOverlay(map: MapboxMap) {
+  for (const layerId of [DENSE_POI_DOTS_LAYER, DENSE_POI_LAYER, POI_LABEL_LAYER]) {
+    if (safeGetLayer(map, layerId)) {
       try {
-        map.removeLayer(DENSE_POI_LAYER);
+        map.removeLayer(layerId);
       } catch {
         /* style mid-swap */
       }
     }
-    return;
   }
-
-  try {
-    if (!safeGetSource(map, DENSE_POI_SOURCE)) {
-      map.addSource(DENSE_POI_SOURCE, {
-        type: 'geojson',
-        data: { type: 'FeatureCollection', features: [] },
-      });
+  if (safeGetSource(map, DENSE_POI_SOURCE)) {
+    try {
+      map.removeSource(DENSE_POI_SOURCE);
+    } catch {
+      /* style mid-swap */
     }
+  }
+}
 
-    if (safeGetLayer(map, DENSE_POI_LAYER)) return;
+/** @deprecated Custom POI text overlays removed — Standard draws labels. */
+export function ensureDensePoiLayers(map: MapboxMap, _styleId: string) {
+  clearDensePoiOverlay(map);
+}
 
-    const slot = styleSlot(styleId);
-    const layerDef = {
-      id: DENSE_POI_LAYER,
-      type: 'symbol' as const,
-      source: DENSE_POI_SOURCE,
-      layout: {
-        'text-field': ['coalesce', ['get', 'name'], ''],
-        'text-size': ['interpolate', ['linear'], ['zoom'], 17, 12, 18.5, 13, 20, 14],
-        'text-font': ['Open Sans Semibold', 'Arial Unicode MS Regular'],
-        'text-offset': [0, 1.05],
-        'text-anchor': 'top',
-        'text-max-width': 9,
-        // Collision among our own labels — we already hard-dedupe identical names.
-        'text-allow-overlap': false,
-        'text-ignore-placement': false,
-        'text-optional': true,
-        'icon-image': ['coalesce', ['get', 'maki'], 'marker'],
-        'icon-size': 0.85,
-        'icon-anchor': 'bottom',
-        'icon-allow-overlap': false,
-        'icon-ignore-placement': false,
-        'icon-optional': true,
-      },
-      paint: {
-        'text-color': '#1f2933',
-        'text-halo-color': '#ffffff',
-        'text-halo-width': 1.5,
-        'text-halo-blur': 0.3,
-        'icon-opacity': 0.95,
-      },
-    };
-
-    const withSlot = slot ? { ...layerDef, slot } : layerDef;
-    map.addLayer(withSlot as Parameters<MapboxMap['addLayer']>[0]);
+/** Keep streets-v8 POI hit circles near the top of the stack (mobile `slot: top`). */
+function promoteStreetsPoiHitLayer(map: MapboxMap) {
+  const hitLayerId = `${HIT_LAYER_PREFIX}poi`;
+  if (!safeGetLayer(map, hitLayerId)) return;
+  try {
+    map.moveLayer(hitLayerId);
   } catch {
     /* style mid-swap */
   }
 }
 
-type DensePoiCandidate = {
-  name: string;
-  maki: string;
-  lng: number;
-  lat: number;
-  priority: number;
-};
-
 /**
- * Repopulate dense POI labels (zoom ≥ 17 only). Dedupes same-name piles (bus stops, etc.).
+ * Kept for DiscoveryMap call sites — re-ensures invisible streets-v8 hit circles only.
+ * Visible POI names/icons are Mapbox Standard’s job (collision / declutter).
  */
 export function syncDensePoiLabels(map: MapboxMap, styleId: string) {
-  if (!isMapStyleReady(map)) return;
-  if (styleId !== 'standard') {
-    const source = safeGetSource(map, DENSE_POI_SOURCE) as GeoJSONSource | undefined;
-    source?.setData({ type: 'FeatureCollection', features: [] });
-    return;
-  }
-
-  ensureDensePoiLayers(map, styleId);
-  const source = safeGetSource(map, DENSE_POI_SOURCE) as GeoJSONSource | undefined;
-  if (!source) return;
-
-  const zoom = map.getZoom();
-  if (zoom < DENSE_POI_MIN_ZOOM) {
-    source.setData({ type: 'FeatureCollection', features: [] });
-    return;
-  }
-
-  const canvas = map.getCanvas();
-  const box: [PointLike, PointLike] = [
-    [0, 0],
-    [canvas.width, canvas.height],
-  ];
-
-  const raw: DensePoiCandidate[] = [];
-
-  const absorb = (features: HoverableFeature[]) => {
-    for (const feature of features) {
-      const name = extractMapFeatureName(feature.properties);
-      if (!name) continue;
-      let lng: number | null = null;
-      let lat: number | null = null;
-      const coords = coordinatesFromFeature(feature);
-      if (coords) {
-        lng = coords.longitude;
-        lat = coords.latitude;
-      } else if (feature.geometry?.type === 'Point') {
-        lng = feature.geometry.coordinates[0];
-        lat = feature.geometry.coordinates[1];
-      }
-      if (lng == null || lat == null) continue;
-
-      const makiRaw =
-        typeof feature.properties?.maki === 'string'
-          ? feature.properties.maki
-          : typeof feature.properties?.class === 'string'
-            ? feature.properties.class
-            : 'marker';
-      const maki = makiRaw.replace(/_/g, '-').toLowerCase();
-      raw.push({
-        name,
-        maki,
-        lng,
-        lat,
-        priority: densePoiPriority(maki, name),
-      });
-    }
-  };
-
-  // Prefer Standard featureset (actual visible shops) then streets hit tiles.
-  absorb(
-    safeQueryRenderedFeatures(map, box, {
-      target: { featuresetId: 'poi', importId: 'basemap' },
-    }) as HoverableFeature[],
-  );
-  absorb(
-    safeQueryRenderedFeatures(map, box, {
-      target: { featuresetId: 'poi' },
-    }) as HoverableFeature[],
-  );
-
-  const hitPoiId = `${HIT_LAYER_PREFIX}poi`;
-  if (safeGetLayer(map, hitPoiId)) {
-    absorb(safeQueryRenderedFeatures(map, box, { layers: [hitPoiId] }) as HoverableFeature[]);
-  }
-
-  if (raw.length < 12 && safeGetSource(map, INTERACTION_SOURCE)) {
-    try {
-      const fromSource = map.querySourceFeatures(INTERACTION_SOURCE, {
-        sourceLayer: 'poi_label',
-      }) as HoverableFeature[];
-      const bounds = map.getBounds();
-      const west = bounds.getWest();
-      const east = bounds.getEast();
-      const south = bounds.getSouth();
-      const north = bounds.getNorth();
-      absorb(
-        fromSource.filter((feature) => {
-          if (feature.geometry?.type !== 'Point') return false;
-          const [lng, lat] = feature.geometry.coordinates;
-          return lng >= west && lng <= east && lat >= south && lat <= north;
-        }),
-      );
-    } catch {
-      /* source not ready */
-    }
-  }
-
-  raw.sort((a, b) => a.priority - b.priority || a.name.localeCompare(b.name));
-
-  const accepted: DensePoiCandidate[] = [];
-  const minScreenDistSq = 26 * 26;
-  const sameNameDistSq = 48 * 48;
-
-  for (const candidate of raw) {
-    let projected: { x: number; y: number };
-    try {
-      projected = map.project([candidate.lng, candidate.lat]);
-    } catch {
-      continue;
-    }
-
-    let blocked = false;
-    for (const other of accepted) {
-      let otherProj: { x: number; y: number };
-      try {
-        otherProj = map.project([other.lng, other.lat]);
-      } catch {
-        continue;
-      }
-      const dx = projected.x - otherProj.x;
-      const dy = projected.y - otherProj.y;
-      const distSq = dx * dx + dy * dy;
-      const sameName =
-        candidate.name.trim().toLowerCase() === other.name.trim().toLowerCase();
-      if (sameName && distSq < sameNameDistSq) {
-        blocked = true;
-        break;
-      }
-      if (distSq < minScreenDistSq) {
-        blocked = true;
-        break;
-      }
-    }
-    if (blocked) continue;
-    accepted.push(candidate);
-    if (accepted.length >= 40) break;
-  }
-
-  source.setData({
-    type: 'FeatureCollection',
-    features: accepted.map((item) => ({
-      type: 'Feature' as const,
-      properties: { name: item.name, maki: item.maki },
-      geometry: {
-        type: 'Point' as const,
-        coordinates: [item.lng, item.lat] as [number, number],
-      },
-    })),
-  });
+  ensureInteractionHitLayers(map, styleId);
 }
 
 export function readLocationOptIn(): boolean {
@@ -1081,11 +899,33 @@ export function ensureHoverLayers(
           ['==', ['geometry-type'], 'MultiPoint'],
         ],
         paint: {
-          'circle-radius': 8,
+          // POI hover (`__hgPoiHover`) gets a clear ring so shops beat roofs visually.
+          'circle-radius': [
+            'case',
+            ['==', ['get', '__hgPoiHover'], true],
+            16,
+            8,
+          ],
           'circle-color': paint.circle,
-          'circle-opacity': 0.4,
-          'circle-stroke-width': 1.5,
-          'circle-stroke-color': paint.circleStroke,
+          'circle-opacity': [
+            'case',
+            ['==', ['get', '__hgPoiHover'], true],
+            0.22,
+            0.4,
+          ],
+          'circle-stroke-width': [
+            'case',
+            ['==', ['get', '__hgPoiHover'], true],
+            3.5,
+            1.5,
+          ],
+          'circle-stroke-color': [
+            'case',
+            ['==', ['get', '__hgPoiHover'], true],
+            '#ffffff',
+            paint.circleStroke,
+          ],
+          'circle-stroke-opacity': 1,
         },
       },
       slot,
@@ -1117,8 +957,7 @@ export function applyHoverTheme(map: MapboxMap, theme: 'light' | 'dark') {
       map.setPaintProperty(HOVER_LINE_LAYER, 'line-color', paint.line);
     }
     if (safeGetLayer(map, HOVER_CIRCLE_LAYER)) {
-      map.setPaintProperty(HOVER_CIRCLE_LAYER, 'circle-color', paint.circle);
-      map.setPaintProperty(HOVER_CIRCLE_LAYER, 'circle-stroke-color', paint.circleStroke);
+      applyPoiHoverCirclePaint(map, paint);
     }
     // Satellite hit layer is invisible fill — no paint updates needed.
   } catch {
@@ -1248,18 +1087,47 @@ function applyHoverPaintProps(
       );
     }
     if (safeGetLayer(map, HOVER_CIRCLE_LAYER)) {
-      map.setPaintProperty(HOVER_CIRCLE_LAYER, 'circle-color', paint.circle);
-      map.setPaintProperty(HOVER_CIRCLE_LAYER, 'circle-stroke-color', paint.circleStroke);
-      map.setPaintProperty(
-        HOVER_CIRCLE_LAYER,
-        'circle-radius',
-        styleId === 'satellite' ? 9 : 8,
-      );
+      applyPoiHoverCirclePaint(map, paint, styleId === 'satellite' ? 9 : 8);
     }
   } catch {
     /* style mid-swap */
   }
 }
+
+/** Keep POI hover ring expressions when theme/style paint is reapplied. */
+function applyPoiHoverCirclePaint(
+  map: MapboxMap,
+  paint: ReturnType<typeof hoverColorsForAppTheme>,
+  baseRadius = 8,
+) {
+  map.setPaintProperty(HOVER_CIRCLE_LAYER, 'circle-color', paint.circle);
+  map.setPaintProperty(HOVER_CIRCLE_LAYER, 'circle-opacity', [
+    'case',
+    ['==', ['get', '__hgPoiHover'], true],
+    0.22,
+    0.4,
+  ]);
+  map.setPaintProperty(HOVER_CIRCLE_LAYER, 'circle-radius', [
+    'case',
+    ['==', ['get', '__hgPoiHover'], true],
+    16,
+    baseRadius,
+  ]);
+  map.setPaintProperty(HOVER_CIRCLE_LAYER, 'circle-stroke-width', [
+    'case',
+    ['==', ['get', '__hgPoiHover'], true],
+    3.5,
+    1.5,
+  ]);
+  map.setPaintProperty(HOVER_CIRCLE_LAYER, 'circle-stroke-color', [
+    'case',
+    ['==', ['get', '__hgPoiHover'], true],
+    '#ffffff',
+    paint.circleStroke,
+  ]);
+  map.setPaintProperty(HOVER_CIRCLE_LAYER, 'circle-stroke-opacity', 1);
+}
+
 
 /** Paint one or more hover features (building extrusion + POI circle can stack). */
 function paintHoverFeatures(
@@ -1337,13 +1205,10 @@ export function setHoverFeature(map: MapboxMap, feature: HoverableFeature, style
 /**
  * Hover at a map point.
  *
- * Priority by pointer target (not a blanket POI>building rule):
- * - Named POI under the cursor → POI circle (+ keep building tint if still over building)
+ * Priority:
+ * - Named POI under the cursor → clear building tint, paint a strong POI ring
  * - Else building under the cursor → building highlight/extrusion
  * - Else park/water area fill
- *
- * Classic styles (incl. satellite) stack building + POI in one GeoJSON collection
- * so selecting a shop does not erase the mall highlight.
  */
 export function syncHoverAtPoint(
   map: MapboxMap,
@@ -1363,11 +1228,13 @@ export function syncHoverAtPoint(
   }
 
   const poi = pickPoiHoverFeature(map, point, styleId);
-  const building = pickBuildingHoverFeature(map, point, styleId);
+  const building = !poi ? pickBuildingHoverFeature(map, point, styleId) : null;
   const area = !poi && !building ? pickHoverFeature(map, point, styleId) : null;
 
-  // Standard: featureset feature-state. Satellite: GeoJSON flat fill only (no always-on 3D).
-  if (building && styleNeedsHitOverlay(styleId)) {
+  // Named POI under cursor → clear building tint so the shop ring is obvious.
+  if (poi) {
+    clearStandardBuildingHover(map);
+  } else if (building && styleNeedsHitOverlay(styleId)) {
     setStandardBuildingHighlight(map, building as FeaturesetFeature, styleId);
   } else {
     clearStandardBuildingHover(map);
@@ -1378,20 +1245,17 @@ export function syncHoverAtPoint(
     return poi ? featureIdentity(poi) : building ? featureIdentity(building) : null;
   }
 
-  const stacked: HoverableFeature[] = [];
+  if (poi) {
+    const ring = poiHoverPointFeature(poi);
+    if (ring) {
+      paintHoverFeatures(map, [ring], styleId, theme);
+      return `poi:${featureIdentity(poi)}`;
+    }
+  }
 
-  // Paint footprint when we have geometry — including Standard 3D (theme-colored extrusion).
   if (building?.geometry) {
-    stacked.push(building);
-  }
-
-  if (poi?.geometry) {
-    stacked.push(poi);
-  }
-
-  if (stacked.length > 0) {
-    paintHoverFeatures(map, stacked, styleId, theme);
-    return `poi:${poi ? featureIdentity(poi) : 'none'}+bldg:${building ? featureIdentity(building) : 'none'}`;
+    paintHoverFeatures(map, [building], styleId, theme);
+    return featureIdentity(building);
   }
 
   if (building && styleNeedsHitOverlay(styleId)) {
@@ -1409,11 +1273,193 @@ export function syncHoverAtPoint(
   return null;
 }
 
+/** Point ring for POI hover — synthesizes geometry when featureset omits it. */
+function poiHoverPointFeature(poi: HoverableFeature): HoverableFeature | null {
+  const name = extractMapFeatureName(poi.properties);
+  const coords = coordinatesFromFeature(poi);
+  if (coords) {
+    return {
+      type: 'Feature',
+      id: poi.id,
+      properties: {
+        ...(poi.properties ?? {}),
+        __hgPoiHover: true,
+        ...(name ? { name } : {}),
+      },
+      geometry: {
+        type: 'Point',
+        coordinates: [coords.longitude, coords.latitude],
+      },
+    } as unknown as HoverableFeature;
+  }
+  if (poi.geometry?.type === 'Point' || poi.geometry?.type === 'MultiPoint') {
+    return {
+      ...poi,
+      properties: {
+        ...(poi.properties ?? {}),
+        __hgPoiHover: true,
+      },
+    } as HoverableFeature;
+  }
+  return null;
+}
+
+/**
+ * Prefer our dense/gap-fill POI layer under the cursor.
+ * Text is offset below the point — distance filters used to miss the label and
+ * fall through to the building footprint underneath.
+ */
+function pickDensePoiAtPoint(map: MapboxMap, point: PointLike): HoverableFeature | null {
+  if (!safeGetLayer(map, DENSE_POI_LAYER)) return null;
+  const direct = safeQueryRenderedFeatures(map, point, {
+    layers: [DENSE_POI_LAYER],
+  }) as HoverableFeature[];
+  const namedDirect = direct.find((feature) => extractMapFeatureName(feature.properties));
+  if (namedDirect) return namedDirect;
+
+  const pad = pitchAwarePad(map, 44);
+  const padded = safeQueryRenderedFeatures(map, pointHitBox(point, pad), {
+    layers: [DENSE_POI_LAYER],
+  }) as HoverableFeature[];
+  // Generous — click on label text is far from the Point geometry.
+  return closestNamedFeature(padded, point, map, 120 * 120);
+}
+
+const STREETS_HIT_LAYER_IDS = [
+  `${HIT_LAYER_PREFIX}poi`,
+  `${HIT_LAYER_PREFIX}transit`,
+] as const;
+
+/**
+ * Invisible streets-v8 hit circles (`poi_label` + `transit_stop_label`).
+ * - hover: generous (pad + nearby source) so rings feel sticky
+ * - click: strict screen proximity only — free-map clicks must not steal a shop
+ */
+function pickStreetsHitPoiAtPoint(
+  map: MapboxMap,
+  point: PointLike,
+  intent: 'hover' | 'click' = 'hover',
+): HoverableFeature | null {
+  const { x, y } = pointToXY(point);
+  let tapLat: number;
+  let tapLng: number;
+  try {
+    const ll = map.unproject([x, y]);
+    tapLat = ll.lat;
+    tapLng = ll.lng;
+  } catch {
+    return null;
+  }
+
+  const hitLayers = STREETS_HIT_LAYER_IDS.filter((id) => Boolean(safeGetLayer(map, id)));
+  const pad = pitchAwarePad(map, intent === 'click' ? 16 : 32);
+  const maxScreenDistSq = intent === 'click' ? 26 * 26 : 90 * 90;
+
+  if (hitLayers.length > 0) {
+    const hits = safeQueryRenderedFeatures(map, pointHitBox(point, pad), {
+      layers: [...hitLayers],
+    }) as HoverableFeature[];
+    const fromRendered = closestStreetsHitByScreen(hits, point, map, maxScreenDistSq);
+    if (fromRendered) return fromRendered;
+
+    if (intent === 'click') {
+      const atPoint = safeQueryRenderedFeatures(map, point, {
+        layers: [...hitLayers],
+      }) as HoverableFeature[];
+      return closestStreetsHitByScreen(atPoint, point, map, maxScreenDistSq);
+    }
+
+    const atPoint = safeQueryRenderedFeatures(map, point, {
+      layers: [...hitLayers],
+    }) as HoverableFeature[];
+    const fromPoint = closestStreetsHitByGeo(atPoint, tapLat, tapLng);
+    if (fromPoint) return fromPoint;
+  }
+
+  // Hover only: source fallback when circles aren't painted yet.
+  if (intent === 'click' || !safeGetSource(map, INTERACTION_SOURCE)) return null;
+  const zoom = map.getZoom();
+  const maxMeters = zoom >= 18 ? 55 : zoom >= 16 ? 70 : zoom >= 14 ? 90 : 120;
+  let best: HoverableFeature | null = null;
+  let bestMeters = Number.POSITIVE_INFINITY;
+
+  for (const sourceLayer of ['transit_stop_label', 'poi_label'] as const) {
+    let sourceFeatures: HoverableFeature[] = [];
+    try {
+      sourceFeatures = map.querySourceFeatures(INTERACTION_SOURCE, {
+        sourceLayer,
+      }) as HoverableFeature[];
+    } catch {
+      continue;
+    }
+    for (const feature of sourceFeatures) {
+      if (!extractMapFeatureName(feature.properties)) continue;
+      if (feature.geometry?.type !== 'Point') continue;
+      const [lng, lat] = feature.geometry.coordinates;
+      if (typeof lng !== 'number' || typeof lat !== 'number') continue;
+      const meters = approxMetersBetween(tapLat, tapLng, lat, lng);
+      if (meters > maxMeters || meters >= bestMeters) continue;
+      bestMeters = meters;
+      best = feature;
+    }
+  }
+  return best;
+}
+
+/** Closest named streets POI by lat/lng — mirrors mobile `pickNamedPoiHit`. */
+function closestStreetsHitByGeo(
+  features: HoverableFeature[],
+  tapLat: number,
+  tapLng: number,
+): HoverableFeature | null {
+  let best: HoverableFeature | null = null;
+  let bestDist = Number.POSITIVE_INFINITY;
+  for (const feature of features) {
+    if (!extractMapFeatureName(feature.properties)) continue;
+    const coords = coordinatesFromFeature(feature);
+    if (!coords) continue;
+    const dist =
+      (coords.longitude - tapLng) ** 2 + (coords.latitude - tapLat) ** 2;
+    if (dist < bestDist) {
+      bestDist = dist;
+      best = feature;
+    }
+  }
+  return best;
+}
+
+/** Screen-space closest named hit — used for strict click picking. */
+function closestStreetsHitByScreen(
+  features: HoverableFeature[],
+  point: PointLike,
+  map: MapboxMap,
+  maxDistSq: number,
+): HoverableFeature | null {
+  let best: HoverableFeature | null = null;
+  let bestDist = Number.POSITIVE_INFINITY;
+  for (const feature of features) {
+    if (!extractMapFeatureName(feature.properties)) continue;
+    const dist = featurePointDistanceSq(feature, point, map);
+    if (!Number.isFinite(dist) || dist > maxDistSq || dist >= bestDist) continue;
+    bestDist = dist;
+    best = feature;
+  }
+  return best;
+}
+
 function pickPoiHoverFeature(
   map: MapboxMap,
   point: PointLike,
   styleId?: string,
 ): HoverableFeature | null {
+  // 1) streets-v8 hit layer — same as mobile, full tile POIs at any zoom.
+  const fromStreetsHit = pickStreetsHitPoiAtPoint(map, point);
+  if (fromStreetsHit) return fromStreetsHit;
+
+  // 2) Our gap-fill icons/labels (high-zoom visual overlay).
+  const dense = pickDensePoiAtPoint(map, point);
+  if (dense) return dense;
+
   // Tighter at high zoom so adjacent mall shops don't steal each other.
   const zoom = map.getZoom();
   const basePad = zoom >= 18 ? 16 : zoom >= 17 ? 20 : zoom >= 15.5 ? 26 : zoom >= 14 ? 32 : 38;
@@ -1421,6 +1467,7 @@ function pickPoiHoverFeature(
   const box = pointHitBox(point, poiPad);
   const maxDistSq = poiMaxHitDistSq(map, styleId);
 
+  // 3) Visible Standard featureset (what the user sees painted).
   if (!styleId || styleNeedsHitOverlay(styleId)) {
     let basemapPois = safeQueryRenderedFeatures(map, box, {
       target: { featuresetId: 'poi', importId: 'basemap' },
@@ -1434,14 +1481,16 @@ function pickPoiHoverFeature(
     if (fromBasemap) return fromBasemap;
   }
 
-  const overlayLayers = [`${HIT_LAYER_PREFIX}poi`, POI_LABEL_LAYER, DENSE_POI_LAYER].filter(
-    (id) => Boolean(safeGetLayer(map, id)),
-  );
+  const overlayLayers = [
+    POI_LABEL_LAYER,
+    DENSE_POI_LAYER,
+    DENSE_POI_DOTS_LAYER,
+  ].filter((id) => Boolean(safeGetLayer(map, id)));
   if (overlayLayers.length > 0) {
     const overlayPois = safeQueryRenderedFeatures(map, box, {
       layers: overlayLayers,
     }) as HoverableFeature[];
-    const fromOverlay = closestNamedFeature(overlayPois, point, map, maxDistSq);
+    const fromOverlay = closestNamedFeature(overlayPois, point, map, Math.max(maxDistSq, 90 * 90));
     if (fromOverlay) return fromOverlay;
   }
 
@@ -1924,6 +1973,7 @@ export function safeQueryRenderedFeatures(
 }
 
 const HOVER_HIT_LAYERS = [
+  `${HIT_LAYER_PREFIX}transit`,
   SAT_BUILDING_LAYER,
   `${HIT_LAYER_PREFIX}building`,
   `${HIT_LAYER_PREFIX}building-fill`,
@@ -2042,16 +2092,33 @@ function coordinatesFromFeature(feature: HoverableFeature): Coordinates | null {
 
 /** Screen-space POI gate — looser on satellite / high pitch (labels sit offset). */
 function poiMaxHitDistSq(map: MapboxMap, styleId?: string): number {
-  let px = 52;
-  if (styleId === 'satellite') px = 76;
+  // Prefer shops over roofs — generous pixel budget, especially top-down / high zoom.
+  let px = 72;
+  if (styleId === 'satellite') px = 96;
   try {
+    const zoom = map.getZoom();
+    if (zoom >= 18) px += 24;
+    else if (zoom >= 16.5) px += 14;
     const pitch = map.getPitch();
     if (pitch > 45) px += 28;
     else if (pitch > 25) px += 16;
+    else px += 10; // top-down: labels sit offset from the point
   } catch {
     /* map mid-destroy */
   }
   return px * px;
+}
+
+function approxMetersBetween(
+  lat1: number,
+  lng1: number,
+  lat2: number,
+  lng2: number,
+): number {
+  const latMid = ((lat1 + lat2) / 2) * (Math.PI / 180);
+  const dx = (lng1 - lng2) * 111_320 * Math.cos(latMid);
+  const dy = (lat1 - lat2) * 110_540;
+  return Math.hypot(dx, dy);
 }
 
 function closestNamedFeature(
@@ -2092,8 +2159,7 @@ function clickFeatureFromHoverable(feature: HoverableFeature | null): ClickMapFe
 }
 
 /**
- * Prefer the visible Standard/Satellite basemap POI featureset, then our
- * streets-v8 hit/label overlays. Featureset matches what the user actually sees.
+ * Visible basemap / label overlays near a point (no loose streets source vacuum).
  */
 function pickNamedPoiFeatureNear(
   map: MapboxMap,
@@ -2102,7 +2168,8 @@ function pickNamedPoiFeatureNear(
   styleId?: string,
 ): ClickMapFeature | null {
   const box = pointHitBox(point, pad);
-  const maxDistSq = poiMaxHitDistSq(map, styleId);
+  // Tight screen gate for click paths that reuse this helper.
+  const maxDistSq = Math.min(poiMaxHitDistSq(map, styleId), 36 * 36);
 
   if (!styleId || styleNeedsHitOverlay(styleId)) {
     let basemapPois = safeQueryRenderedFeatures(map, box, {
@@ -2119,9 +2186,11 @@ function pickNamedPoiFeatureNear(
     if (fromBasemap) return fromBasemap;
   }
 
-  const overlayLayers = [`${HIT_LAYER_PREFIX}poi`, POI_LABEL_LAYER, DENSE_POI_LAYER].filter(
-    (id) => Boolean(safeGetLayer(map, id)),
-  );
+  const overlayLayers = [
+    POI_LABEL_LAYER,
+    DENSE_POI_LAYER,
+    DENSE_POI_DOTS_LAYER,
+  ].filter((id) => Boolean(safeGetLayer(map, id)));
   if (overlayLayers.length > 0) {
     const overlayPois = safeQueryRenderedFeatures(map, box, {
       layers: overlayLayers,
@@ -2148,8 +2217,8 @@ function pickNamedPoiFeatureNear(
 }
 
 /**
- * Prefer a labeled POI / named map feature under the click.
- * Buildings often have no name; POI labels (e.g. school names) should win for spot titles.
+ * Labeled POI under a click — strict. Empty map must return null so the pin
+ * drops at the click (no nearby-shop steal).
  */
 export function pickClickFeature(
   map: MapboxMap,
@@ -2158,31 +2227,31 @@ export function pickClickFeature(
 ): ClickMapFeature | null {
   if (!isMapStyleReady(map)) return null;
 
-  // Same POI picker as hover — closest named shop wins even on a tinted mall roof.
-  const poi = pickPoiHoverFeature(map, point, styleId);
-  const fromPoi = clickFeatureFromHoverable(poi);
-  if (fromPoi) return fromPoi;
+  // Strict streets hit only (small pad + screen distance). No meter-radius vacuum.
+  const fromStreetsHit = clickFeatureFromHoverable(
+    pickStreetsHitPoiAtPoint(map, point, 'click'),
+  );
+  if (fromStreetsHit) return fromStreetsHit;
 
-  const pad = pitchAwarePad(map, 36);
+  // Visible basemap / label under the pointer — still screen-gated inside picker.
+  const pad = pitchAwarePad(map, 16);
   const namedPoi = pickNamedPoiFeatureNear(map, point, pad, styleId);
-  if (namedPoi) return namedPoi;
+  if (!namedPoi?.coordinates) return null;
 
-  const hover = pickHoverFeature(map, point, styleId);
-  const hoverName = extractMapFeatureName(hover?.properties);
-  if (hoverName && hover && !isBuildingHoverFeature(hover)) {
-    return {
-      name: hoverName,
-      coordinates: coordinatesFromFeature(hover),
-      properties: hover.properties ?? null,
-    };
-  }
-
-  // Building footprint hit with no name — wider POI search (indoor labels offset).
-  if (hover && isBuildingHoverFeature(hover)) {
-    return pickNamedPoiFeatureNear(map, point, pad + 20, styleId);
-  }
-
-  return null;
+  const dist = featurePointDistanceSq(
+    {
+      type: 'Feature',
+      geometry: {
+        type: 'Point',
+        coordinates: [namedPoi.coordinates.longitude, namedPoi.coordinates.latitude],
+      },
+      properties: namedPoi.properties,
+    } as HoverableFeature,
+    point,
+    map,
+  );
+  if (!Number.isFinite(dist) || dist > 26 * 26) return null;
+  return namedPoi;
 }
 
 export function pickClickFeatureName(
@@ -2216,7 +2285,13 @@ export function pickHoverFeature(
   const poiPad = pitchAwarePad(map, 34);
   const box = pointHitBox(point, poiPad);
 
-  // 1) Named POIs first — never let a building swallow a shop/label.
+  // 1) Named POIs first — streets-v8 hit (mobile parity), then dense / featureset.
+  const streetsHover = pickStreetsHitPoiAtPoint(map, point);
+  if (streetsHover) return streetsHover;
+
+  const denseHover = pickDensePoiAtPoint(map, point);
+  if (denseHover) return denseHover;
+
   if (!styleId || styleNeedsHitOverlay(styleId)) {
     let basemapPois = safeQueryRenderedFeatures(map, box, {
       target: { featuresetId: 'poi', importId: 'basemap' },
@@ -2226,18 +2301,20 @@ export function pickHoverFeature(
         target: { featuresetId: 'poi' },
       }) as HoverableFeature[];
     }
-    const fromBasemap = closestNamedFeature(basemapPois, point, map);
+    const fromBasemap = closestNamedFeature(basemapPois, point, map, 90 * 90);
     if (fromBasemap) return fromBasemap;
   }
 
-  const overlayLayers = [`${HIT_LAYER_PREFIX}poi`, POI_LABEL_LAYER, DENSE_POI_LAYER].filter(
-    (id) => Boolean(safeGetLayer(map, id)),
-  );
+  const overlayLayers = [
+    POI_LABEL_LAYER,
+    DENSE_POI_LAYER,
+    DENSE_POI_DOTS_LAYER,
+  ].filter((id) => Boolean(safeGetLayer(map, id)));
   if (overlayLayers.length > 0) {
     const overlayPois = safeQueryRenderedFeatures(map, box, {
       layers: overlayLayers,
     }) as HoverableFeature[];
-    const fromOverlay = closestNamedFeature(overlayPois, point, map);
+    const fromOverlay = closestNamedFeature(overlayPois, point, map, 90 * 90);
     if (fromOverlay) return fromOverlay;
   }
 

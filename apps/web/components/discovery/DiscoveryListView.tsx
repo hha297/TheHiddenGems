@@ -11,15 +11,28 @@ import {
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useTranslation } from 'react-i18next';
 import {
+  ArrowDownAZ,
+  ArrowUpAZ,
+  BadgeCheck,
+  Bookmark,
   Check,
   ChevronLeft,
   ChevronRight,
+  Clock3,
   Filter,
+  Heart,
+  History,
+  Images,
+  RefreshCw,
   RotateCcw,
   Search,
+  Sparkles,
+  TrendingUp,
   X,
+  type LucideIcon,
 } from 'lucide-react';
 import { PLACE_CATEGORIES, type PlaceCategorySlug } from '@hiddengems/categories';
+import { buildPaginationItems } from '@hiddengems/core';
 import { PlaceCard, type PlaceCardData } from '@/components/place/PlaceCard';
 import { ViewModeToggle } from '@/components/maps/ViewModeToggle';
 import { PublicFooter } from '@/components/marketing/PublicFooter';
@@ -39,7 +52,21 @@ import { fetchCities, fetchRegions, prefetchCities, prefetchRegions } from '@/li
 import { geoProvider, SPECIAL_LOCATION, type GeoCity, type GeoRegion } from '@/lib/geo';
 import { cn } from '@/lib/utils';
 
-const PAGE_SIZE = 24;
+const PAGE_SIZE = 20;
+
+const SORT_ICONS: Record<BrowseSort, LucideIcon> = {
+  recommended: Sparkles,
+  trending: TrendingUp,
+  newest: Clock3,
+  updated: RefreshCw,
+  popular: Heart,
+  most_saved: Bookmark,
+  most_contributed: Images,
+  recently_verified: BadgeCheck,
+  oldest: History,
+  name_asc: ArrowDownAZ,
+  name_desc: ArrowUpAZ,
+};
 
 type DiscoveryListViewProps = {
   onSwitchToMap: () => void;
@@ -628,7 +655,7 @@ export function DiscoveryListView({ onSwitchToMap, initialQuery = '' }: Discover
                 ) : null}
               </Button>
 
-              <div className="min-w-0 w-full sm:min-w-[11rem] sm:w-auto">
+              <div className="min-w-0 w-full sm:min-w-[17rem] sm:w-auto">
                 <Select
                   value={sort}
                   onValueChange={(value) => writeParams({ sort: value })}
@@ -636,6 +663,7 @@ export function DiscoveryListView({ onSwitchToMap, initialQuery = '' }: Discover
                   options={BROWSE_SORT_OPTIONS.map((option) => ({
                     value: option.value,
                     label: t(`places:${option.labelKey}`),
+                    icon: SORT_ICONS[option.value],
                   }))}
                 />
               </div>
@@ -853,51 +881,68 @@ function Pagination({
   onChange: (page: number) => void;
 }) {
   const { t } = useTranslation(['common', 'places']);
-  const windowStart = Math.max(1, page - 2);
-  const windowEnd = Math.min(pageCount, windowStart + 4);
-  const pages = Array.from({ length: windowEnd - windowStart + 1 }, (_, i) => windowStart + i);
+  const items = buildPaginationItems(page, pageCount);
 
   return (
     <nav
-      className="mt-8 flex flex-wrap items-center justify-center gap-2"
+      className="mt-8 flex flex-wrap items-center justify-center gap-1.5"
       aria-label={t('places:browsePagination')}
     >
-      <Button
-        variant="outline"
-        size="sm"
+      <button
+        type="button"
+        aria-label={t('common:previous')}
         disabled={page <= 1}
-        className={iconLabelClass}
         onClick={() => onChange(page - 1)}
+        className={cn(
+          'inline-flex size-9 items-center justify-center rounded-[var(--radius-sm)] border border-[var(--color-border)]',
+          'bg-[var(--color-surface)] text-[var(--color-ink)] shadow-[var(--shadow-low)] transition',
+          'hover:bg-[var(--color-surface-soft)] disabled:cursor-not-allowed disabled:opacity-45',
+        )}
       >
         <ChevronLeft className="h-4 w-4" aria-hidden />
-        <span>{t('common:previous')}</span>
-      </Button>
-      {pages.map((p) => (
-        <button
-          key={p}
-          type="button"
-          aria-current={p === page ? 'page' : undefined}
-          onClick={() => onChange(p)}
-          className={cn(
-            'inline-flex h-9 min-w-9 items-center justify-center rounded-[var(--radius-sm)] px-2 text-sm font-semibold transition',
-            p === page
-              ? 'bg-[var(--color-primary)] text-[var(--color-on-primary)]'
-              : 'text-[var(--color-body)] hover:bg-[var(--color-surface-soft)]',
-          )}
-        >
-          {p}
-        </button>
-      ))}
-      <Button
-        variant="outline"
-        size="sm"
+      </button>
+
+      {items.map((item, idx) =>
+        item === 'ellipsis' ? (
+          <span
+            key={`e-${idx}`}
+            className="inline-flex h-9 min-w-5 items-center justify-center px-1 text-sm text-[var(--color-muted)]"
+            aria-hidden
+          >
+            …
+          </span>
+        ) : (
+          <button
+            key={item}
+            type="button"
+            aria-label={t('places:browsePage', { page: item, defaultValue: `Page ${item}` })}
+            aria-current={item === page ? 'page' : undefined}
+            onClick={() => onChange(item)}
+            className={cn(
+              'inline-flex h-9 min-w-9 items-center justify-center rounded-[var(--radius-sm)] border px-2 text-sm font-semibold transition',
+              item === page
+                ? 'border-[var(--color-primary)] bg-[var(--color-primary)] text-[var(--color-on-primary)] shadow-[var(--shadow-low)]'
+                : 'border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-ink)] hover:bg-[var(--color-surface-soft)]',
+            )}
+          >
+            {item}
+          </button>
+        ),
+      )}
+
+      <button
+        type="button"
+        aria-label={t('common:next')}
         disabled={page >= pageCount}
-        className={iconLabelClass}
         onClick={() => onChange(page + 1)}
+        className={cn(
+          'inline-flex size-9 items-center justify-center rounded-[var(--radius-sm)] border border-[var(--color-border)]',
+          'bg-[var(--color-surface)] text-[var(--color-ink)] shadow-[var(--shadow-low)] transition',
+          'hover:bg-[var(--color-surface-soft)] disabled:cursor-not-allowed disabled:opacity-45',
+        )}
       >
-        <span>{t('common:next')}</span>
         <ChevronRight className="h-4 w-4" aria-hidden />
-      </Button>
+      </button>
     </nav>
   );
 }

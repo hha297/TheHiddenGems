@@ -1,16 +1,10 @@
 const { getDefaultConfig } = require('expo/metro-config');
-const path = require('path');
 
-const projectRoot = __dirname;
-const workspaceRoot = path.resolve(projectRoot, '../..');
-
-const config = getDefaultConfig(projectRoot);
-
-config.watchFolders = [workspaceRoot];
-config.resolver.nodeModulesPaths = [
-  path.resolve(projectRoot, 'node_modules'),
-  path.resolve(workspaceRoot, 'node_modules'),
-];
-config.resolver.disableHierarchicalLookup = true;
+/**
+ * Expo SDK 52+ auto-configures monorepo resolution.
+ * Do NOT set disableHierarchicalLookup / custom nodeModulesPaths —
+ * with pnpm those overrides break transitive deps (invariant, whatwg-fetch, …).
+ */
+const config = getDefaultConfig(__dirname);
 
 module.exports = config;

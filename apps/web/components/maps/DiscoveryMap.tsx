@@ -1,6 +1,7 @@
 'use client';
 
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import type {
   GeoJSONSource,
   Map as MapboxMap,
@@ -272,6 +273,7 @@ export const DiscoveryMap = forwardRef<DiscoveryMapHandle, DiscoveryMapProps>(fu
   },
   ref,
 ) {
+  const { t } = useTranslation('map');
   const { theme } = useAppChrome();
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<MapboxMap | null>(null);
@@ -585,7 +587,9 @@ export const DiscoveryMap = forwardRef<DiscoveryMapHandle, DiscoveryMapProps>(fu
           style: config.styles[styleId].styleUri,
           center: [initialCenter.longitude, initialCenter.latitude],
           zoom: initialZoom,
+          // Match mobile — no artificial zoom ceiling below Mapbox's tile max.
           maxZoom: MAP_MAX_ZOOM,
+          minZoom: 0,
           attributionControl: true,
           projection: projectionRef.current,
           // Theme building highlight at init (light forest / dark lime). Color-only —
@@ -648,7 +652,7 @@ export const DiscoveryMap = forwardRef<DiscoveryMapHandle, DiscoveryMapProps>(fu
             styleIdRef.current,
             () => gen === placesSyncGenRef.current,
           );
-          syncTempPin(map, temporaryPinRef.current);
+          syncTempPin(map, temporaryPinRef.current, themeRef.current);
           syncRouteSegments(map, routeSegmentsRef.current, styleIdRef.current, themeRef.current);
           syncUserLocation(map, userLocationRef.current, styleIdRef.current);
           syncDensePoiLabels(map, styleIdRef.current);
@@ -731,7 +735,7 @@ export const DiscoveryMap = forwardRef<DiscoveryMapHandle, DiscoveryMapProps>(fu
         });
 
         map.on('error', (event) => {
-          const message = event.error?.message ?? 'Map failed to load';
+          const message = event.error?.message ?? t('loadFailed');
           // Layer-missing / style-swap worker noise must not blank the whole map UI.
           if (
             /does not exist in the map's style/i.test(message) ||
@@ -780,6 +784,8 @@ export const DiscoveryMap = forwardRef<DiscoveryMapHandle, DiscoveryMapProps>(fu
           refreshDensePois();
         });
         map.on('zoomend', refreshDensePois);
+        // Top-down vs pitched packs mall POIs differently — resync spacing.
+        map.on('pitchend', refreshDensePois);
         // Tiles often finish after zoomend — one more pass when the map goes idle.
         map.on('idle', refreshDensePois);
 
@@ -1032,7 +1038,7 @@ export const DiscoveryMap = forwardRef<DiscoveryMapHandle, DiscoveryMapProps>(fu
         })();
       } catch (err) {
         if (!cancelled) {
-          setError(err instanceof Error ? err.message : 'Failed to initialize map');
+          setError(err instanceof Error ? err.message : t('initFailed'));
         }
       }
     }
@@ -1127,6 +1133,7 @@ export const DiscoveryMap = forwardRef<DiscoveryMapHandle, DiscoveryMapProps>(fu
       if (cancelled || restored || !isMapStyleReady(map)) return;
       restored = true;
       map.jumpTo({ center, zoom, bearing, pitch });
+      map.setMaxZoom(MAP_MAX_ZOOM);
       map.setProjection(projectionRef.current);
 
       // setStyle() drops runtime sources/images and leaves stale slot flags on the
@@ -1155,9 +1162,10 @@ export const DiscoveryMap = forwardRef<DiscoveryMapHandle, DiscoveryMapProps>(fu
       hoverIdRef.current = null;
 
       reinstallPlaces();
-      syncTempPin(map, temporaryPinRef.current);
+      syncTempPin(map, temporaryPinRef.current, themeRef.current);
       syncRouteSegments(map, routeSegmentsRef.current, styleId, themeRef.current);
       syncUserLocation(map, userLocationRef.current, styleId);
+      syncDensePoiLabels(map, styleId);
 
       if (styleId === 'outdoors' && config.styles.outdoors.terrainExaggeration) {
         if (!safeGetSource(map, 'mapbox-dem')) {
@@ -1187,7 +1195,7 @@ export const DiscoveryMap = forwardRef<DiscoveryMapHandle, DiscoveryMapProps>(fu
         applyBasemapBuildingHighlightColors(map, themeRef.current, { restampOnIdle: true });
         reinstallPlaces();
         syncRouteSegments(map, routeSegmentsRef.current, styleId, themeRef.current);
-        syncTempPin(map, temporaryPinRef.current);
+        syncTempPin(map, temporaryPinRef.current, themeRef.current);
         syncUserLocation(map, userLocationRef.current, styleId);
         setMapEpoch((value) => value + 1);
       });
@@ -1276,10 +1284,10 @@ export const DiscoveryMap = forwardRef<DiscoveryMapHandle, DiscoveryMapProps>(fu
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !ready) return;
-    const apply = () => syncTempPin(map, temporaryPin);
+    const apply = () => syncTempPin(map, temporaryPin, themeRef.current);
     if (isMapStyleReady(map)) apply();
     else map.once('style.load', apply);
-  }, [temporaryPin, ready, mapEpoch]);
+  }, [temporaryPin, ready, mapEpoch, theme]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -1321,11 +1329,11 @@ export const DiscoveryMap = forwardRef<DiscoveryMapHandle, DiscoveryMapProps>(fu
         ref={containerRef}
         className="absolute inset-0 h-full w-full"
         role="application"
-        aria-label="Map"
+        aria-label={t('ariaLabel')}
       />
       {!ready && !error ? (
         <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center bg-[var(--color-surface-soft)] text-sm text-[var(--color-muted)]">
-          Loading map…
+          {t('loading')}
         </div>
       ) : null}
       {error ? (
@@ -1969,7 +1977,82 @@ function syncRouteSegments(
   }
 }
 
-function syncTempPin(map: MapboxMap, temporaryPin: Coordinates | null) {
+const TEMP_PIN_ICON = 'hg-temp-teardrop';
+const TEMP_PIN_LAYER_VERSION = 3;
+
+function tempPinColors(theme: 'light' | 'dark') {
+  // Brand forest / lime — light: forest pin + lime accent; dark: lime pin + forest edge.
+  if (theme === 'dark') {
+    return { fill: '#A8D96C', stroke: '#FFFFFF', dot: '#174C3C' };
+  }
+  return { fill: '#174C3C', stroke: '#FFFFFF', dot: '#A8D96C' };
+}
+
+/**
+ * Classic map pin: round head + pointed tip (same language as mobile TeardropTempPin).
+ */
+function ensureTempPinTeardropImage(map: MapboxMap, theme: 'light' | 'dark') {
+  const imageId = `${TEMP_PIN_ICON}-v3-${theme}`;
+  if (map.hasImage(imageId)) return imageId;
+
+  // 2× retina bitmap; icon-size 1 → ~40×52 CSS px on the map.
+  const dpr = 2;
+  const w = 40 * dpr;
+  const h = 52 * dpr;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+
+  const { fill, stroke, dot } = tempPinColors(theme);
+  const cx = w / 2;
+  const headR = 15 * dpr;
+  const headCy = 15 * dpr;
+  const tipY = h - 2 * dpr;
+  const tipHalf = 10 * dpr;
+  const border = 2.5 * dpr;
+
+  // Soft ground shadow
+  ctx.beginPath();
+  ctx.ellipse(cx, h - 3 * dpr, 5 * dpr, 2 * dpr, 0, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(0,0,0,0.22)';
+  ctx.fill();
+
+  // Tip (triangle under the head)
+  ctx.beginPath();
+  ctx.moveTo(cx - tipHalf, headCy + headR * 0.55);
+  ctx.lineTo(cx + tipHalf, headCy + headR * 0.55);
+  ctx.lineTo(cx, tipY);
+  ctx.closePath();
+  ctx.fillStyle = fill;
+  ctx.fill();
+
+  // Head disc
+  ctx.beginPath();
+  ctx.arc(cx, headCy, headR, 0, Math.PI * 2);
+  ctx.fillStyle = fill;
+  ctx.fill();
+  ctx.lineWidth = border;
+  ctx.strokeStyle = stroke;
+  ctx.stroke();
+
+  // Inner accent dot
+  ctx.beginPath();
+  ctx.arc(cx, headCy, 4 * dpr, 0, Math.PI * 2);
+  ctx.fillStyle = dot;
+  ctx.fill();
+
+  const imageData = ctx.getImageData(0, 0, w, h);
+  map.addImage(imageId, imageData, { pixelRatio: dpr });
+  return imageId;
+}
+
+function syncTempPin(
+  map: MapboxMap,
+  temporaryPin: Coordinates | null,
+  theme: 'light' | 'dark' = 'light',
+) {
   if (!isMapStyleReady(map)) return;
   try {
     if (!safeGetSource(map, TEMP_SOURCE)) {
@@ -1978,18 +2061,44 @@ function syncTempPin(map: MapboxMap, temporaryPin: Coordinates | null) {
         data: { type: 'FeatureCollection', features: [] },
       });
     }
-    if (!map.getLayer(TEMP_LAYER)) {
+
+    const imageId = ensureTempPinTeardropImage(map, theme);
+    const mapFlag = map as MapboxMap & { __hgTempPinLayerVersion?: number };
+    const existing = map.getLayer(TEMP_LAYER) as { type?: string } | undefined;
+    if (
+      existing &&
+      (existing.type !== 'symbol' || mapFlag.__hgTempPinLayerVersion !== TEMP_PIN_LAYER_VERSION)
+    ) {
+      try {
+        map.removeLayer(TEMP_LAYER);
+      } catch {
+        /* style mid-swap */
+      }
+    }
+
+    if (!map.getLayer(TEMP_LAYER) && imageId) {
       map.addLayer({
         id: TEMP_LAYER,
-        type: 'circle',
+        type: 'symbol',
         source: TEMP_SOURCE,
-        paint: {
-          'circle-color': '#A8D96C',
-          'circle-radius': 9,
-          'circle-stroke-width': 3,
-          'circle-stroke-color': '#174C3C',
+        layout: {
+          'icon-image': imageId,
+          'icon-size': 1,
+          'icon-anchor': 'bottom',
+          'icon-offset': [0, 2],
+          'icon-allow-overlap': true,
+          'icon-ignore-placement': true,
         },
       });
+      mapFlag.__hgTempPinLayerVersion = TEMP_PIN_LAYER_VERSION;
+    } else if (map.getLayer(TEMP_LAYER) && imageId) {
+      try {
+        map.setLayoutProperty(TEMP_LAYER, 'icon-image', imageId);
+        map.setLayoutProperty(TEMP_LAYER, 'icon-anchor', 'bottom');
+        map.setLayoutProperty(TEMP_LAYER, 'icon-offset', [0, 2]);
+      } catch {
+        /* style mid-swap */
+      }
     }
 
     const source = safeGetSource(map, TEMP_SOURCE) as GeoJSONSource | undefined;

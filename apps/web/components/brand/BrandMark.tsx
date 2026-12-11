@@ -16,7 +16,7 @@ type BrandMarkProps = {
 
 /**
  * Logo image + brand wordmark (logo font).
- * Light → `/logo.png` + primary; dark → `/logo-accent.png` + accent.
+ * Light → `/logo.png` + primary; dark → `/logo-accent.jpeg` + accent.
  */
 export function BrandMark({
   href = '/',
@@ -28,7 +28,7 @@ export function BrandMark({
 }: BrandMarkProps) {
   const { theme } = useAppChrome();
   const dim = size === 'md' ? 50 : 36;
-  const logoSrc = theme === 'dark' ? '/logo-accent.png' : '/logo.png';
+  const logoSrc = theme === 'dark' ? '/logo-accent.jpeg' : '/logo.png';
 
   return (
     <Link href={href} className={cn('inline-flex shrink-0 items-center gap-2', className)}>

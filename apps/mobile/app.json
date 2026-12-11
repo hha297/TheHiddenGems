@@ -4,12 +4,12 @@
     "slug": "the-hidden-gems",
     "version": "0.0.1",
     "orientation": "portrait",
-    "icon": "./assets/icon.png",
+    "icon": "./assets/AppIcons/appstore.png",
     "scheme": "hiddengems",
     "userInterfaceStyle": "light",
     "newArchEnabled": true,
     "splash": {
-      "image": "./assets/splash-icon.png",
+      "image": "./assets/AppIcons/playstore.png",
       "resizeMode": "contain",
       "backgroundColor": "#F3F2EA"
     },
@@ -22,10 +22,8 @@
     },
     "android": {
       "adaptiveIcon": {
-        "backgroundColor": "#174C3C",
-        "foregroundImage": "./assets/android-icon-foreground.png",
-        "backgroundImage": "./assets/android-icon-background.png",
-        "monochromeImage": "./assets/android-icon-monochrome.png"
+        "backgroundColor": "#ffffff",
+        "foregroundImage": "./assets/AppIcons/android/adaptive-foreground.png"
       },
       "package": "com.hiddengems.app",
       "permissions": [
@@ -34,16 +32,23 @@
       ]
     },
     "web": {
-      "favicon": "./assets/favicon.png",
+      "favicon": "./assets/AppIcons/playstore.png",
       "bundler": "metro"
     },
     "plugins": [
       "expo-router",
       "expo-font",
       "expo-secure-store",
+      "expo-web-browser",
       "@rnmapbox/maps",
       "expo-splash-screen",
-      "expo-status-bar"
+      "expo-status-bar",
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "The Hidden Gems uses your location to show nearby places on the map."
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true

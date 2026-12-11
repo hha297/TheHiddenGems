@@ -136,10 +136,14 @@ async function enrichPlaceCards(
     if (slug) catByPlace.set(placeId, slug);
   }
 
-  const coverByPlace = new Map<string, string>();
+  const mediaUrlsByPlace = new Map<string, string[]>();
   for (const row of covers ?? []) {
     const ownerId = row.owner_id as string;
-    if (!coverByPlace.has(ownerId)) coverByPlace.set(ownerId, row.url as string);
+    const url = typeof row.url === 'string' ? row.url.trim() : '';
+    if (!url) continue;
+    const list = mediaUrlsByPlace.get(ownerId) ?? [];
+    if (!list.includes(url)) list.push(url);
+    mediaUrlsByPlace.set(ownerId, list);
   }
 
   const likeCountByPlace = new Map<string, number>();
@@ -150,27 +154,31 @@ async function enrichPlaceCards(
 
   const likedByMe = new Set((myLikes ?? []).map((row) => row.target_id as string));
 
-  return rows.map((row) => ({
-    id: row.id,
-    slug: row.slug,
-    name: row.name,
-    locality: row.locality,
-    countryCode: row.country_code,
-    region: row.region ?? null,
-    addressLine: row.address_line ?? null,
-    primaryCategorySlug: catByPlace.get(row.id) ?? null,
-    coverMediaUrl: coverByPlace.get(row.id) ?? null,
-    savedByMe: options?.savedByMe,
-    likeCount: likeCountByPlace.get(row.id) ?? 0,
-    likedByMe: likedByMe.has(row.id),
-    verificationStatus:
-      row.verification_status === 'verified' ||
-      row.verification_status === 'needs_review' ||
-      row.verification_status === 'unverified'
-        ? row.verification_status
-        : null,
-    hasPendingSuggestion: Boolean(row.has_pending_suggestion),
-  }));
+  return rows.map((row) => {
+    const mediaUrls = mediaUrlsByPlace.get(row.id) ?? [];
+    return {
+      id: row.id,
+      slug: row.slug,
+      name: row.name,
+      locality: row.locality,
+      countryCode: row.country_code,
+      region: row.region ?? null,
+      addressLine: row.address_line ?? null,
+      primaryCategorySlug: catByPlace.get(row.id) ?? null,
+      coverMediaUrl: mediaUrls[0] ?? null,
+      mediaUrls,
+      savedByMe: options?.savedByMe,
+      likeCount: likeCountByPlace.get(row.id) ?? 0,
+      likedByMe: likedByMe.has(row.id),
+      verificationStatus:
+        row.verification_status === 'verified' ||
+        row.verification_status === 'needs_review' ||
+        row.verification_status === 'unverified'
+          ? row.verification_status
+          : null,
+      hasPendingSuggestion: Boolean(row.has_pending_suggestion),
+    };
+  });
 }
 
 export async function getCollectionById(

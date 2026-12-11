@@ -21,7 +21,7 @@ export function AppLoadingScreen({ className, compact = false, label }: Props) {
   const { theme } = useAppChrome();
   const text = label ?? t('common:loading').replace(/[.…]+$/u, '');
   const letters = Array.from(text);
-  const logoSrc = theme === 'dark' ? '/logo-accent.png' : '/logo.png';
+  const logoSrc = theme === 'dark' ? '/logo-accent.jpeg' : '/logo.png';
   const dim = compact ? 40 : 56;
 
   return (

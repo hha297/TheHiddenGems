@@ -8,7 +8,7 @@ import {
   clientIpFromRequest,
   rateLimitHeaders,
 } from '@/lib/rate-limit';
-import { createClient } from '@/lib/supabase/server';
+import { getRouteUser } from '@/lib/supabase/route-user';
 
 type PendingBody = {
   action?: 'register' | 'commit';
@@ -35,12 +35,9 @@ function normalizePublicIds(raw: unknown): string[] {
  * Register uploads as pending (pre-commit) or mark them committed after DB success.
  */
 export async function POST(request: Request) {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const { user, supabase } = await getRouteUser(request);
 
-  if (!user) {
+  if (!user || !supabase) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
