@@ -330,14 +330,14 @@ export function PlaceDetailMap({
 
         map.on('error', (event) => {
           if (!cancelled) {
-            setError(event.error?.message ?? 'Map failed to load');
+            setError(event.error?.message ?? t('loadFailed'));
           }
         });
 
         mapRef.current = map;
       } catch (err) {
         if (!cancelled) {
-          setError(err instanceof Error ? err.message : 'Failed to initialize map');
+          setError(err instanceof Error ? err.message : t('initFailed'));
         }
       }
     }

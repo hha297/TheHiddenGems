@@ -10,7 +10,7 @@ import {
   rateLimitHeaders,
 } from '@/lib/rate-limit';
 import { createAdminClient } from '@/lib/supabase/admin';
-import { createClient } from '@/lib/supabase/server';
+import { getRouteUser } from '@/lib/supabase/route-user';
 
 /**
  * Permanently delete the signed-in account and owned content.
@@ -23,12 +23,9 @@ import { createClient } from '@/lib/supabase/server';
  * 4. Best-effort Cloudinary destroy (ref-checked); failures stay queued
  */
 export async function POST(request: Request) {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const { user, supabase } = await getRouteUser(request);
 
-  if (!user) {
+  if (!user || !supabase) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 

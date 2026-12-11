@@ -40,6 +40,7 @@ export function createSupabaseMobileClient(
       persistSession: true,
       autoRefreshToken: true,
       detectSessionInUrl: false,
+      flowType: 'pkce',
       storage: options?.authStorage,
     },
   });

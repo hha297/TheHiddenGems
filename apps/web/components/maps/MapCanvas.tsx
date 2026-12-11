@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import type { Map as MapboxMap, MapMouseEvent } from 'mapbox-gl';
 import 'mapbox-gl/dist/mapbox-gl.css';
 import {
@@ -31,6 +32,7 @@ export function MapCanvas({
   onViewportChange,
   onPress,
 }: MapCanvasProps) {
+  const { t } = useTranslation('map');
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<MapboxMap | null>(null);
   const onViewportChangeRef = useRef(onViewportChange);
@@ -80,9 +82,7 @@ export function MapCanvas({
         if (map.loaded()) markReady();
 
         map.on('error', (event) => {
-          const message =
-            event.error?.message ??
-            'Map failed to load. Check the Mapbox token and network connection.';
+          const message = event.error?.message ?? t('loadFailed');
           if (!cancelled) setError(message);
         });
 
@@ -119,7 +119,7 @@ export function MapCanvas({
         mapRef.current = map;
       } catch (err) {
         if (!cancelled) {
-          setError(err instanceof Error ? err.message : 'Failed to initialize map');
+          setError(err instanceof Error ? err.message : t('initFailed'));
         }
       }
     }
@@ -131,14 +131,19 @@ export function MapCanvas({
       mapRef.current?.remove();
       mapRef.current = null;
     };
-  }, [accessToken, initialCenter, initialZoom, styleId]);
+  }, [accessToken, initialCenter, initialZoom, styleId, t]);
 
   return (
     <div className={className ?? 'relative h-full w-full overflow-hidden rounded-[var(--radius-lg)]'}>
-      <div ref={containerRef} className="absolute inset-0 h-full w-full" role="application" aria-label="Map" />
+      <div
+        ref={containerRef}
+        className="absolute inset-0 h-full w-full"
+        role="application"
+        aria-label={t('ariaLabel')}
+      />
       {!ready && !error ? (
         <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center bg-[var(--color-surface-soft)] text-sm text-[var(--color-muted)]">
-          Loading map…
+          {t('loading')}
         </div>
       ) : null}
       {error ? (

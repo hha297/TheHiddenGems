@@ -183,7 +183,7 @@
   "moderationTarget_post": "Đóng góp",
   "moderationTarget_comment": "Bình luận",
   "moderationTarget_user": "Người dùng",
-  "moderationTarget_media": "Media",
+  "moderationTarget_media": "Đa phương tiện",
   "moderationMessageToReporter": "Tin nhắn tới người báo cáo",
   "moderationMessageToReporterHint": "Giải thích kết quả rõ ràng. Tin này gửi cho người đã gửi báo cáo.",
   "moderationMessageToOwner": "Tin nhắn tới chủ nội dung",
@@ -227,6 +227,10 @@
   "coverUpdated": "Đã cập nhật ảnh bìa",
   "collectionPlacesCount": "{{count}} địa điểm",
   "contributionAt": "tại {{place}}",
-  "removeAvatar": "Remove photo",
-  "avatarUploadHint": "JPEG, PNG, WebP, or GIF · max {{maxMb}} MB"
+  "removeAvatar": "Xóa ảnh",
+  "avatarUploadHint": "JPEG, PNG, WebP hoặc GIF · tối đa {{maxMb}} MB",
+  "collection": "Bộ sưu tập",
+  "notificationNewFollowerTitle": "Người theo dõi mới",
+  "notificationFollowedPlaceTitle": "Địa điểm mới từ người bạn theo dõi",
+  "notificationFollowedContributionTitle": "Ghi chú mới từ người bạn theo dõi"
 }

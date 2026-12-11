@@ -16,7 +16,8 @@ export const nativeFontFamilies = {
   sansMedium: 'JetBrainsMono-Medium',
   sansSemiBold: 'JetBrainsMono-SemiBold',
   sansBold: 'JetBrainsMono-Bold',
-  serif: 'JetBrainsMono-Regular',
+  /** Same face as sans — product UI is mono-only; kept for token completeness. */
+  serif: 'JetBrainsMono',
   logo: 'Tiny5-Regular',
 } as const;
 

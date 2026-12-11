@@ -272,6 +272,10 @@ export function DiscoveryShell({ mapboxToken }: DiscoveryShellProps) {
   } | null>(null);
   /** Prevents hover-clear from dismissing a deep-linked place preview. */
   const selectionPinnedRef = useRef(false);
+  /** Bumps on inspect open/close so late reverse-geocode cannot revive a dismissed pin. */
+  const inspectSessionRef = useRef(0);
+  /** Ignore map clicks briefly after closing the spot card (X click-through). */
+  const suppressMapClickUntilRef = useRef(0);
   const focusPlaceHandledRef = useRef<string | null>(null);
   /** Keeps a deep-linked place in marker data before the preview selection opens. */
   const [focusInjectPlace, setFocusInjectPlace] = useState<PlaceSummary | null>(null);
@@ -1094,6 +1098,8 @@ export function DiscoveryShell({ mapboxToken }: DiscoveryShellProps) {
       setSelectedPlaceId(null);
       flyToSpot(coordinates);
 
+      const session = ++inspectSessionRef.current;
+
       const cached = getCachedReverseGeocode(coordinates);
       if (cached) {
         setInspectSpot({
@@ -1134,6 +1140,7 @@ export function DiscoveryShell({ mapboxToken }: DiscoveryShellProps) {
           coordinates,
           language: locale,
         });
+        if (inspectSessionRef.current !== session) return;
         setInspectSpot({
           coordinates,
           featureName: featureName || result.placeName || null,
@@ -1153,6 +1160,7 @@ export function DiscoveryShell({ mapboxToken }: DiscoveryShellProps) {
           countryCode: result.countryCode,
         });
       } catch {
+        if (inspectSessionRef.current !== session) return;
         setInspectSpot((prev) =>
           prev
             ? {
@@ -1189,6 +1197,7 @@ export function DiscoveryShell({ mapboxToken }: DiscoveryShellProps) {
       featureName?: string | null;
       properties?: Record<string, unknown> | null;
     }) => {
+      if (Date.now() < suppressMapClickUntilRef.current) return;
       if (quickOpen && draftDirty) {
         setConfirmMove(payload);
         return;
@@ -1404,8 +1413,11 @@ export function DiscoveryShell({ mapboxToken }: DiscoveryShellProps) {
   }
 
   function closeInspectSpot() {
+    inspectSessionRef.current += 1;
+    suppressMapClickUntilRef.current = Date.now() + 450;
     setInspectSpot(null);
-    if (!quickOpen) setTempPin(null);
+    // Always drop the temp map pin when dismissing the spot card (X / close).
+    setTempPin(null);
   }
 
   function buildSessionDraft(pin = tempPin): QuickAddSessionDraft | null {
@@ -1858,6 +1870,7 @@ export function DiscoveryShell({ mapboxToken }: DiscoveryShellProps) {
               <MapSpotCard
                 spot={inspectSpot}
                 anchor={cardAnchor}
+                styleId={styleId}
                 onClose={closeInspectSpot}
                 onAddPlace={() => {
                   void applyPin(inspectSpot.coordinates, inspectSpot.featureName, {

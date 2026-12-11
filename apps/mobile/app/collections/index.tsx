@@ -6,13 +6,14 @@ import {
   Pressable,
   StyleSheet,
   Text,
-  TextInput,
   View,
 } from 'react-native';
 import { Stack, useRouter } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 import { ArrowLeft, Search } from 'lucide-react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { useAppChrome } from '@/components/providers/AppProviders';
+import { AppTextInput } from '@/components/ui/AppTextInput';
 import {
   browseCollections,
   formatCollectionGeoLine,
@@ -21,6 +22,7 @@ import {
 import { theme } from '@/constants/theme';
 
 export default function CollectionsDiscoveryScreen() {
+  const { colors } = useAppChrome();
   const { t } = useTranslation(['places', 'common']);
   const router = useRouter();
   const [query, setQuery] = useState('');
@@ -58,30 +60,42 @@ export default function CollectionsDiscoveryScreen() {
   }, [load]);
 
   return (
-    <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
+    <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]} edges={['top', 'bottom']}>
       <Stack.Screen options={{ headerShown: false }} />
       <View style={styles.header}>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={t('common:close')}
           onPress={() => router.back()}
-          style={styles.backButton}
+          style={[
+            styles.backButton,
+            { backgroundColor: colors.surface, borderColor: colors.border },
+          ]}
         >
-          <ArrowLeft size={20} color={theme.color.text} />
+          <ArrowLeft size={20} color={colors.text} />
         </Pressable>
         <View style={styles.headerCopy}>
-          <Text style={styles.title}>{t('places:collectionsDiscoverTitle')}</Text>
-          <Text style={styles.subtitle}>{t('places:collectionsDiscoverSubtitle')}</Text>
+          <Text style={[styles.title, { color: colors.text }]}>
+            {t('places:collectionsDiscoverTitle')}
+          </Text>
+          <Text style={[styles.subtitle, { color: colors.textMuted }]}>
+            {t('places:collectionsDiscoverSubtitle')}
+          </Text>
         </View>
       </View>
 
-      <View style={styles.searchRow}>
-        <Search size={16} color={theme.color.textMuted} />
-        <TextInput
+      <View
+        style={[
+          styles.searchRow,
+          { borderColor: colors.border, backgroundColor: colors.surface },
+        ]}
+      >
+        <Search size={16} color={colors.textMuted} />
+        <AppTextInput
           value={query}
           onChangeText={setQuery}
           placeholder={t('places:collectionsSearchPlaceholder')}
-          placeholderTextColor={theme.color.textMuted}
+          placeholderTextColor={colors.textSubtle}
           style={styles.searchInput}
           autoCorrect={false}
           autoCapitalize="none"
@@ -91,13 +105,16 @@ export default function CollectionsDiscoveryScreen() {
 
       {loading ? (
         <View style={styles.centered}>
-          <ActivityIndicator color={theme.color.primary} />
+          <ActivityIndicator color={colors.primary} />
         </View>
       ) : error ? (
         <View style={styles.centered}>
-          <Text style={styles.error}>{error}</Text>
-          <Pressable onPress={() => void load()} style={styles.retry}>
-            <Text style={styles.retryText}>{t('common:retry')}</Text>
+          <Text style={[styles.error, { color: colors.danger }]}>{error}</Text>
+          <Pressable
+            onPress={() => void load()}
+            style={[styles.retry, { backgroundColor: colors.primarySoft }]}
+          >
+            <Text style={[styles.retryText, { color: colors.primary }]}>{t('common:retry')}</Text>
           </Pressable>
         </View>
       ) : (
@@ -107,8 +124,12 @@ export default function CollectionsDiscoveryScreen() {
           contentContainerStyle={styles.list}
           ListEmptyComponent={
             <View style={styles.centered}>
-              <Text style={styles.emptyTitle}>{t('places:collectionsEmptyTitle')}</Text>
-              <Text style={styles.emptyBody}>{t('places:collectionsEmptyBody')}</Text>
+              <Text style={[styles.emptyTitle, { color: colors.text }]}>
+                {t('places:collectionsEmptyTitle')}
+              </Text>
+              <Text style={[styles.emptyBody, { color: colors.textMuted }]}>
+                {t('places:collectionsEmptyBody')}
+              </Text>
             </View>
           }
           renderItem={({ item }) => {
@@ -119,7 +140,10 @@ export default function CollectionsDiscoveryScreen() {
               : item.ownerDisplayName || '';
             return (
               <Pressable
-                style={styles.card}
+                style={[
+                  styles.card,
+                  { backgroundColor: colors.surface, borderColor: colors.border },
+                ]}
                 onPress={() =>
                   router.push({ pathname: '/collections/[id]', params: { id: item.id } })
                 }
@@ -129,22 +153,24 @@ export default function CollectionsDiscoveryScreen() {
                 {image ? (
                   <Image source={{ uri: image }} style={styles.cover} />
                 ) : (
-                  <View style={[styles.cover, styles.coverFallback]} />
+                  <View style={[styles.cover, { backgroundColor: colors.primarySoft }]} />
                 )}
                 <View style={styles.cardBody}>
-                  <Text style={styles.cardTitle} numberOfLines={2}>
+                  <Text style={[styles.cardTitle, { color: colors.text }]} numberOfLines={2}>
                     {item.name}
                   </Text>
                   {item.description ? (
-                    <Text style={styles.cardDescription} numberOfLines={2}>
+                    <Text style={[styles.cardDescription, { color: colors.textMuted }]} numberOfLines={2}>
                       {item.description}
                     </Text>
                   ) : null}
-                  <Text style={styles.meta}>
+                  <Text style={[styles.meta, { color: colors.textMuted }]}>
                     {t('places:collectionPlaceCount', { count: item.placeCount })}
                     {geo ? ` · ${geo}` : ''}
                   </Text>
-                  {creator ? <Text style={styles.creator}>{creator}</Text> : null}
+                  {creator ? (
+                    <Text style={[styles.creator, { color: colors.primary }]}>{creator}</Text>
+                  ) : null}
                 </View>
               </Pressable>
             );
@@ -156,7 +182,7 @@ export default function CollectionsDiscoveryScreen() {
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: theme.color.background },
+  safe: { flex: 1 },
   header: {
     flexDirection: 'row',
     gap: theme.spacing.sm,
@@ -171,21 +197,17 @@ const styles = StyleSheet.create({
     borderRadius: theme.radii.sm,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: theme.color.surface,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: theme.color.border,
   },
   headerCopy: { flex: 1, gap: 4 },
   title: {
-    fontFamily: 'DMSerifDisplay-Regular',
+    fontFamily: theme.fonts.sansBold,
     fontSize: 28,
-    color: theme.color.text,
   },
   subtitle: {
-    fontFamily: 'Manrope',
+    fontFamily: theme.fonts.sans,
     fontSize: 14,
     lineHeight: 20,
-    color: theme.color.textMuted,
   },
   searchRow: {
     marginHorizontal: theme.spacing.md,
@@ -194,17 +216,12 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: theme.spacing.sm,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: theme.color.border,
-    backgroundColor: theme.color.surface,
     borderRadius: theme.radii.md,
     paddingHorizontal: theme.spacing.md,
     height: 44,
   },
   searchInput: {
     flex: 1,
-    fontFamily: 'Manrope',
-    fontSize: 14,
-    color: theme.color.text,
   },
   list: {
     paddingHorizontal: theme.spacing.md,
@@ -214,33 +231,26 @@ const styles = StyleSheet.create({
   card: {
     borderRadius: theme.radii.lg,
     overflow: 'hidden',
-    backgroundColor: theme.color.surface,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: theme.color.border,
   },
   cover: { width: '100%', height: 168 },
-  coverFallback: { backgroundColor: theme.color.primarySoft },
   cardBody: { padding: theme.spacing.md, gap: 6 },
   cardTitle: {
-    fontFamily: 'Manrope-SemiBold',
+    fontFamily: theme.fonts.sansSemiBold,
     fontSize: 17,
-    color: theme.color.text,
   },
   cardDescription: {
-    fontFamily: 'Manrope',
+    fontFamily: theme.fonts.sans,
     fontSize: 13,
     lineHeight: 18,
-    color: theme.color.textMuted,
   },
   meta: {
-    fontFamily: 'Manrope',
+    fontFamily: theme.fonts.sans,
     fontSize: 12,
-    color: theme.color.textMuted,
   },
   creator: {
-    fontFamily: 'Manrope-SemiBold',
+    fontFamily: theme.fonts.sansSemiBold,
     fontSize: 12,
-    color: theme.color.primary,
   },
   centered: {
     flex: 1,
@@ -250,30 +260,25 @@ const styles = StyleSheet.create({
     gap: theme.spacing.sm,
   },
   error: {
-    fontFamily: 'Manrope',
-    color: theme.color.danger,
+    fontFamily: theme.fonts.sans,
     textAlign: 'center',
   },
   retry: {
     paddingHorizontal: theme.spacing.md,
     paddingVertical: theme.spacing.sm,
     borderRadius: theme.radii.sm,
-    backgroundColor: theme.color.primarySoft,
   },
   retryText: {
-    fontFamily: 'Manrope-SemiBold',
-    color: theme.color.primary,
+    fontFamily: theme.fonts.sansSemiBold,
   },
   emptyTitle: {
-    fontFamily: 'Manrope-SemiBold',
+    fontFamily: theme.fonts.sansSemiBold,
     fontSize: 16,
-    color: theme.color.text,
     textAlign: 'center',
   },
   emptyBody: {
-    fontFamily: 'Manrope',
+    fontFamily: theme.fonts.sans,
     fontSize: 13,
-    color: theme.color.textMuted,
     textAlign: 'center',
   },
 });

@@ -4,7 +4,7 @@ import {
   clientIpFromRequest,
   rateLimitHeaders,
 } from '@/lib/rate-limit';
-import { createClient } from '@/lib/supabase/server';
+import { getRouteUser } from '@/lib/supabase/route-user';
 
 type QueryResult<T> = {
   data: T | null;
@@ -23,12 +23,9 @@ function requireQuery<T>(label: string, result: QueryResult<T>): T {
  * Does not include other users' private information.
  */
 export async function GET(request: Request) {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const { user, supabase } = await getRouteUser(request);
 
-  if (!user) {
+  if (!user || !supabase) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 

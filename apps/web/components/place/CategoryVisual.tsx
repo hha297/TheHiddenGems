@@ -52,20 +52,20 @@ export function CategoryVisual({
         className,
       )}
       style={{
-        backgroundColor: `${color}14`,
+        backgroundColor: `${color}12`,
         backgroundImage: [
-          `linear-gradient(145deg, ${color}28 0%, transparent 42%)`,
-          `linear-gradient(325deg, ${color}1f 0%, transparent 48%)`,
-          `repeating-linear-gradient(90deg, transparent, transparent 11px, ${color}0d 11px, ${color}0d 12px)`,
-          `repeating-linear-gradient(0deg, transparent, transparent 11px, ${color}0a 11px, ${color}0a 12px)`,
+          `linear-gradient(145deg, ${color}22 0%, transparent 55%)`,
+          `linear-gradient(325deg, ${color}18 0%, transparent 58%)`,
+          `repeating-linear-gradient(90deg, transparent, transparent 11px, ${color}0a 11px, ${color}0a 12px)`,
+          `repeating-linear-gradient(0deg, transparent, transparent 11px, ${color}08 11px, ${color}08 12px)`,
         ].join(', '),
       }}
       aria-hidden
     >
       <div
-        className="pointer-events-none absolute inset-0 opacity-40"
+        className="pointer-events-none absolute inset-0 opacity-30"
         style={{
-          backgroundImage: `radial-gradient(ellipse at 70% 20%, ${color}33, transparent 55%)`,
+          backgroundImage: `radial-gradient(ellipse at 70% 18%, ${color}28, transparent 60%)`,
         }}
       />
       <div

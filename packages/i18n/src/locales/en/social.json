@@ -228,5 +228,9 @@
   "avatarUpdated": "Profile photo updated",
   "coverUpdated": "Cover image updated",
   "collectionPlacesCount": "{{count}} places",
-  "contributionAt": "at {{place}}"
+  "contributionAt": "at {{place}}",
+  "collection": "Collection",
+  "notificationNewFollowerTitle": "New follower",
+  "notificationFollowedPlaceTitle": "New place from someone you follow",
+  "notificationFollowedContributionTitle": "New note from someone you follow"
 }

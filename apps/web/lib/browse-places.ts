@@ -179,7 +179,7 @@ export async function browsePlaces(query: BrowsePlacesQuery): Promise<BrowsePlac
 
   const rpcHasAddress = rows.some((row) => typeof row.address_line !== 'undefined');
 
-  const [owners, likesResult, savesResult, addressResult] = await Promise.all([
+  const [owners, likesResult, savesResult, addressResult, mediaResult] = await Promise.all([
     fetchOwnersByPlaceIds(supabase, ids),
     userId && ids.length > 0
       ? supabase
@@ -196,6 +196,15 @@ export async function browsePlaces(query: BrowsePlacesQuery): Promise<BrowsePlac
     !rpcHasAddress && ids.length > 0
       ? supabase.from('places').select('id, address_line').in('id', ids)
       : Promise.resolve({ data: null }),
+    ids.length > 0
+      ? supabase
+          .from('media')
+          .select('owner_id, url, sort_order, created_at, kind')
+          .eq('owner_type', 'place')
+          .in('owner_id', ids)
+          .order('sort_order', { ascending: true })
+          .order('created_at', { ascending: true })
+      : Promise.resolve({ data: null }),
   ]);
 
   likedByMe = new Set((likesResult.data ?? []).map((row) => row.target_id as string));
@@ -206,25 +215,53 @@ export async function browsePlaces(query: BrowsePlacesQuery): Promise<BrowsePlac
     addressById.set(row.id as string, (row.address_line as string | null) ?? null);
   }
 
-  const places: PlaceCardData[] = rows.map((row) => ({
-    id: row.id,
-    slug: row.slug,
-    name: row.name,
-    addressLine: row.address_line ?? addressById.get(row.id) ?? null,
-    locality: row.locality,
-    region: row.region,
-    countryCode: row.country_code,
-    primaryCategorySlug: row.category_slug,
-    coverMediaUrl: row.cover_url,
-    createdAt: row.created_at,
-    createdBy: owners.get(row.id) ?? null,
-    likeCount: toCount(row.like_count),
-    contributionCount: toCount(row.contribution_count),
-    likedByMe: likedByMe.has(row.id),
-    savedByMe: savedByMe.has(row.id),
-    verificationStatus: toVerificationStatus(row.verification_status),
-    hasPendingSuggestion: Boolean(row.has_pending_suggestion),
-  }));
+  const mediaUrlsById = new Map<string, string[]>();
+  for (const row of mediaResult.data ?? []) {
+    const ownerId = row.owner_id as string;
+    if (row.kind && row.kind !== 'image') continue;
+    const url = typeof row.url === 'string' ? row.url.trim() : '';
+    if (!url) continue;
+    const list = mediaUrlsById.get(ownerId) ?? [];
+    if (!list.includes(url)) list.push(url);
+    mediaUrlsById.set(ownerId, list);
+  }
+
+  const toSecureCover = (raw: string | null | undefined): string | null => {
+    const value = raw?.trim() || null;
+    if (!value) return null;
+    if (/^http:\/\/([^/]*\.)?cloudinary\.com\//i.test(value)) {
+      return `https://${value.slice('http://'.length)}`;
+    }
+    return value;
+  };
+
+  const places: PlaceCardData[] = rows.map((row) => {
+    const fromMedia = (mediaUrlsById.get(row.id) ?? [])
+      .map(toSecureCover)
+      .filter((u): u is string => Boolean(u));
+    const rpcCover = toSecureCover(row.cover_url);
+    const mediaUrls = fromMedia.length > 0 ? fromMedia : rpcCover ? [rpcCover] : [];
+    return {
+      id: row.id,
+      slug: row.slug,
+      name: row.name,
+      addressLine: row.address_line ?? addressById.get(row.id) ?? null,
+      locality: row.locality,
+      region: row.region,
+      countryCode: row.country_code,
+      primaryCategorySlug: row.category_slug,
+      coverMediaUrl: mediaUrls[0] ?? null,
+      mediaUrls,
+      createdAt: row.created_at,
+      createdBy: owners.get(row.id) ?? null,
+      likeCount: toCount(row.like_count),
+      contributionCount: toCount(row.contribution_count),
+      likedByMe: likedByMe.has(row.id),
+      savedByMe: savedByMe.has(row.id),
+      verificationStatus: toVerificationStatus(row.verification_status),
+      hasPendingSuggestion: Boolean(row.has_pending_suggestion),
+    };
+  });
 
   return { places, total, page, pageSize, pageCount };
 }

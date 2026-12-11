@@ -1,6 +1,6 @@
-import { Redirect } from 'expo-router';
+import { Redirect, type Href } from 'expo-router';
 
-/** Explore is now the map-first homepage. */
-export default function ExploreScreen() {
-  return <Redirect href="/" />;
+/** Explore is the primary tab at `/`. */
+export default function ExploreRedirect() {
+  return <Redirect href={'/' as Href} />;
 }
