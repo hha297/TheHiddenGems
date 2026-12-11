@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
+import process from 'node:process';
 
 /** Resolve Next from workspace root (pnpm hoisted) or local install. */
 const require = createRequire(import.meta.url);
